@@ -44,11 +44,18 @@ class AnneeAcademique extends Model
      * App\Models\Depense casserait cette mutualisation. Même principe que
      * App\Models\Document::booted() (déjà un hook sur le modèle dans ce
      * projet), pas une nouveauté d'architecture.
+     *
+     * "Document INGRIDD" (demande explicite du client, "un menu pour
+     * Document INGRIDD") réutilise EXACTEMENT le même hook pour ses deux
+     * volets scopés par année — voir App\Models\StatistiqueIngridd/RapportIngridd::
+     * synchroniserPourAnnee().
      */
     protected static function booted(): void
     {
         static::created(function (self $anneeAcademique) {
             TypeDepense::synchroniserPourAnnee($anneeAcademique);
+            StatistiqueIngridd::synchroniserPourAnnee($anneeAcademique);
+            RapportIngridd::synchroniserPourAnnee($anneeAcademique);
         });
     }
 

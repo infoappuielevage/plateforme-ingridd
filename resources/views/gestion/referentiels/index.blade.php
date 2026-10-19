@@ -44,6 +44,34 @@
     </div>
 </div>
 
+{{-- Résumé de l'import Excel (voir App\Http\Controllers\ReferentielController::
+     import()) — le flash "resultatImport" existait déjà (créés/mis à jour/
+     lignes ignorées) mais n'était affiché QUE sur resources/views/gestion/
+     referentiels/import.blade.php, jamais ici, alors qu'import() redirige
+     justement vers CET écran (gestion.referentiels.index) une fois l'import
+     terminé : le résultat n'était donc jamais vu par personne — même bug
+     que PvSoutenanceController::import(), remonté par le client pour cet
+     écran-là ("il n'y a pas de notification qui montre si c'était un
+     succès ou pas ou combien a été enregistré") et corrigé ici par
+     cohérence. Même bloc, recopié tel quel depuis import.blade.php. --}}
+@if (session('resultatImport'))
+    @php $resultatImport = session('resultatImport'); @endphp
+    <div class="alert alert-{{ empty($resultatImport['erreurs']) ? 'success' : 'warning' }}">
+        <p class="mb-1">
+            <strong>{{ $resultatImport['crees'] }}</strong> créé(s),
+            <strong>{{ $resultatImport['mis_a_jour'] }}</strong> mis à jour.
+        </p>
+        @if (! empty($resultatImport['erreurs']))
+            <p class="mb-1">{{ count($resultatImport['erreurs']) }} ligne(s) ignorée(s) :</p>
+            <ul class="mb-0 small">
+                @foreach ($resultatImport['erreurs'] as $erreur)
+                    <li>{{ $erreur }}</li>
+                @endforeach
+            </ul>
+        @endif
+    </div>
+@endif
+
 @if ($errors->any())
     <div class="alert alert-danger">
         @foreach ($errors->all() as $erreur)
@@ -132,7 +160,10 @@
                         <x-th-triable cle="ordre" libelle="Ordre" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.referentiels.index" :parametres="['referentiel' => $referentiel]" />
                     @endif
                     <x-th-triable cle="actif" libelle="Actif" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.referentiels.index" :parametres="['referentiel' => $referentiel]" />
-                    <x-th-triable cle="documents_count" libelle="Documents" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.referentiels.index" :parametres="['referentiel' => $referentiel]" />
+                    {{-- Pas de colonne "Documents" pour un référentiel 'sans_documents' (ex. Grades) — voir ReferentielController::colonnesTriables(). --}}
+                    @unless ($definition['sans_documents'] ?? false)
+                        <x-th-triable cle="documents_count" libelle="Documents" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.referentiels.index" :parametres="['referentiel' => $referentiel]" />
+                    @endunless
                     <th class="text-end">Actions</th>
                 </tr>
             </thead>
@@ -159,7 +190,9 @@
                                 <span class="badge text-bg-secondary">Inactif</span>
                             @endif
                         </td>
-                        <td class="text-muted small">{{ $item->documents_count }}</td>
+                        @unless ($definition['sans_documents'] ?? false)
+                            <td class="text-muted small">{{ $item->documents_count }}</td>
+                        @endunless
                         <td class="text-end">
                             <div class="btn-group btn-group-sm">
                                 @if (! $corbeille)
@@ -204,7 +237,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="{{ $peutSupprimerReferentiel ? 7 : 6 }}">
+                        <td colspan="{{ ($peutSupprimerReferentiel ? 7 : 6) - (($definition['sans_documents'] ?? false) ? 1 : 0) }}">
                             <div class="empty-state text-center py-5">
                                 <i class="bi bi-inbox fs-1 text-muted"></i>
                                 <p class="text-muted mb-0">

@@ -158,6 +158,16 @@ class TypeDocumentSeeder extends Seeder
     protected const CODES_ACTIFS_PAR_DEFAUT = [
         'PV_SOUTENANCE', 'PV_DELIBERATION', 'RELEVE_NOTES', 'PV_REUNION', 'DOSSIER_ETUDIANT',
         'ETAT_FINANCIER', 'RECETTE', 'DEPENSE', 'LISTE_ETUDIANTS_FINANCES', 'CONTRAT', 'AUTRE',
+        'DOSSIER_PERSONNEL', 'DOSSIER_ENSEIGNANT',
+        // "Document INGRIDD" (demande explicite du client, "un menu pour
+        // Document INGRIDD") — voir App\Support\TypesEcranDedie.
+        // SYLLABUS_FILIERES existait déjà dans $types ci-dessous ; sur une
+        // base déjà en service, sa réactivation passe par la migration
+        // 2026_10_29_000003_activer_syllabus_filieres.php (voir le docblock
+        // de la classe : ce tableau ne s'applique qu'à une ligne qui
+        // n'existe pas encore).
+        'STATISTIQUE_INGRIDD', 'RAPPORT_RENTREE', 'RAPPORT_FIN_ANNEE', 'CANEVAS_MEMOIRE',
+        'CURRICULUM', 'SYLLABUS_FILIERES', 'CONSEIL_SCIENTIFIQUE', 'CONSEIL_ETABLISSEMENT',
     ];
 
     public function run(): void
@@ -194,6 +204,20 @@ class TypeDocumentSeeder extends Seeder
             ['code' => 'RECETTE', 'libelle' => 'Recette', 'ordre' => 29],
             ['code' => 'DEPENSE', 'libelle' => 'Dépense', 'ordre' => 30],
             ['code' => 'LISTE_ETUDIANTS_FINANCES', 'libelle' => 'Liste des étudiants (finances)', 'ordre' => 31],
+            // Ressources humaines — demande explicite du client, voir le
+            // docblock de App\Http\Controllers\PersonnelController/EnseignantController.
+            ['code' => 'DOSSIER_PERSONNEL', 'libelle' => 'Dossier personnel', 'ordre' => 32],
+            ['code' => 'DOSSIER_ENSEIGNANT', 'libelle' => 'Dossier enseignant', 'ordre' => 33],
+            // "Document INGRIDD" — demande explicite du client, "un menu
+            // pour Document INGRIDD" (voir App\Support\TypesEcranDedie pour
+            // la liste complète des cinq volets). SYLLABUS_FILIERES existe
+            // déjà plus haut (ordre 18, voir sa réactivation dans
+            // 2026_10_29_000003_activer_syllabus_filieres.php).
+            ['code' => 'STATISTIQUE_INGRIDD', 'libelle' => 'Statistiques INGRIDD', 'ordre' => 34],
+            ['code' => 'RAPPORT_RENTREE', 'libelle' => 'Rapport de rentrée', 'ordre' => 35],
+            ['code' => 'RAPPORT_FIN_ANNEE', 'libelle' => "Rapport de fin d'année", 'ordre' => 36],
+            ['code' => 'CANEVAS_MEMOIRE', 'libelle' => 'Canevas de mémoire', 'ordre' => 37],
+            ['code' => 'CURRICULUM', 'libelle' => 'Curriculum', 'ordre' => 38],
             ['code' => 'AUTRE', 'libelle' => 'Autre', 'ordre' => 99],
         ];
 

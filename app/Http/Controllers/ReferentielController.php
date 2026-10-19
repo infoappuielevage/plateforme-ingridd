@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Concerns\ListeTriable;
 use App\Models\AnneeAcademique;
 use App\Models\Filiere;
+use App\Models\Grade;
 use App\Models\Niveau;
 use App\Support\FichiersExcel;
 use App\Support\ResourceAccess;
@@ -107,6 +108,24 @@ class ReferentielController extends Controller
                 'recette_scolarites', 'recette_dossiers', 'depenses', 'listes_finances_etudiants',
             ],
         ],
+        // Grades académiques (demande explicite du client, "mettre en place
+        // une liste déroulante et permettre à l'enseignant de sélectionner
+        // son grade") — voir le docblock de 2026_10_30_000001_create_grades_table.php.
+        // 'sans_documents' => true : un grade ne classe jamais de document
+        // (contrairement aux trois référentiels ci-dessus), voir
+        // encoreUtilise() plus bas, seul endroit qui en tient compte.
+        'grades' => [
+            'modele' => Grade::class,
+            'cle' => 'grades',
+            'singulier' => 'grade',
+            'pluriel' => 'Grades',
+            'a_code' => true,
+            'tri' => ['ordre', 'asc'],
+            'aide_actif' => 'Un grade inactif n\'apparaît plus dans la liste déroulante "Grade" du dossier enseignant, sans modifier les fiches déjà rattachées à ce grade.',
+            'sans_documents' => true,
+            'colonne_fk' => 'grade_id',
+            'tables_referencees' => ['enseignants'],
+        ],
     ];
 
     public function index(Request $request, string $referentiel): View
@@ -177,8 +196,10 @@ class ReferentielController extends Controller
         // ne s'en sert pas) — nécessaire pour que l'alias `documents_count`
         // existe déjà quand colonnesTriables() trie dessus (voir
         // ListeTriable), même principe que TypeDocumentController::requeteListe().
+        // Sauté pour un référentiel 'sans_documents' (ex. Grades, voir
+        // DEFINITIONS) : son modèle n'a pas de relation documents().
         $query = $definition['modele']::query()
-            ->withCount('documents')
+            ->when(! ($definition['sans_documents'] ?? false), fn ($q) => $q->withCount('documents'))
             ->when($corbeille, fn ($q) => $q->onlyTrashed())
             ->when($request->filled('recherche'), function ($q) use ($request) {
                 $terme = '%'.$request->string('recherche').'%';
@@ -205,7 +226,13 @@ class ReferentielController extends Controller
      */
     protected function colonnesTriables(array $definition): array
     {
-        $colonnes = ['libelle' => 'libelle', 'actif' => 'actif', 'documents_count' => 'documents_count'];
+        $colonnes = ['libelle' => 'libelle', 'actif' => 'actif'];
+
+        // Pas de colonne "Documents" pour un référentiel 'sans_documents'
+        // (ex. Grades) — voir requeteListe() ci-dessus.
+        if (! ($definition['sans_documents'] ?? false)) {
+            $colonnes['documents_count'] = 'documents_count';
+        }
 
         if ($definition['a_code']) {
             $colonnes['code'] = 'code';
@@ -350,7 +377,10 @@ class ReferentielController extends Controller
      */
     protected function encoreUtilise(Model $item, array $definition): bool
     {
-        if ($item->documents()->withTrashed()->exists()) {
+        // Pas de relation documents() pour un référentiel 'sans_documents'
+        // (ex. Grades, voir DEFINITIONS) — seul le `tables_referencees`
+        // ci-dessous s'applique.
+        if (! ($definition['sans_documents'] ?? false) && $item->documents()->withTrashed()->exists()) {
             return true;
         }
 
@@ -534,7 +564,7 @@ class ReferentielController extends Controller
         $message = "{$traites} élément(s) {$action}.";
 
         if ($ignores > 0) {
-            $message .= " {$ignores} ignoré(s) car encore utilisé(s) par au moins un document.";
+            $message .= " {$ignores} ignoré(s) car encore utilisé(s) ailleurs dans l'application.";
         }
 
         return $message;

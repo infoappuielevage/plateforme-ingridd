@@ -1,0 +1,651 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\AuditLog;
+use App\Models\Document;
+use App\Models\Enseignant;
+use App\Models\Parametre;
+use App\Models\Personnel;
+use App\Models\PersonnelFichier;
+use App\Models\Role;
+use App\Models\TypeDocument;
+use App\Models\TypePiecePersonnel;
+use App\Models\User;
+use App\Notifications\CompteCreeNotification;
+use App\Notifications\DossierPersonnelDisponibleNotification;
+use App\Notifications\DossierRhValideNotification;
+use App\Notifications\MotDePasseReinitialiseParAdminNotification;
+use App\Support\AlerteDossierRh;
+use App\Support\ResourceAccess;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password as BrokerMotDePasse;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+
+/**
+ * Module "Ressources humaines" > Personnel — demande explicite du client :
+ * "créer une gestion des ressources humaines, pour gérer la liste des
+ * personnel de INGRIDD... on pourra ainsi avoir leur information
+ * personnelle, photos, leur document (cnib, diplôme, acte de naissance,
+ * numéro cnss, CV, son contrat, etc...), chaque personnel aura son compte
+ * sur la plateforme auquel on va affecter un rôle et les permissions en
+ * fonction de ses autorisations à INGRIDD".
+ *
+ * Module séparé de App\Http\Controllers\EnseignantController (choix
+ * explicite du client, deux modules distincts) — voir le docblock de la
+ * migration 2026_10_15_000002_create_personnels_table.php.
+ *
+ * Les pièces du dossier (uploaderFichier()/supprimerFichier()/
+ * creerCasesIdentite()) suivent le MÊME PRINCIPE que
+ * App\Http\Controllers\EtudiantController : une liste FIXE de cases,
+ * pilotée par le référentiel App\Models\TypePiecePersonnel (voir
+ * Référentiels > Types de pièces (personnel),
+ * App\Http\Controllers\TypePiecePersonnelController), pré-créées vides à la
+ * création de la fiche.
+ *
+ * Le compte de connexion (voir App\Models\User) est créé AUTOMATIQUEMENT en
+ * même temps que la fiche (store()), avec le rôle choisi dans le
+ * formulaire — contrairement à App\Http\Controllers\EnseignantController,
+ * où le rôle est TOUJOURS App\Models\User::ROLE_ENSEIGNANT (pas de choix).
+ * Comme UserController::store(), le mot de passe n'est jamais choisi par
+ * l'administrateur : un lien de réinitialisation standard (même broker
+ * Password que "mot de passe oublié") part par email, la personne choisit
+ * elle-même son mot de passe en le suivant.
+ */
+class PersonnelController extends Controller
+{
+    /** Jamais SVG — même liste et même raisonnement que PvSoutenanceController::TYPES_PHOTO_ACCEPTES. */
+    protected const TYPES_PHOTO_ACCEPTES = ['image/png', 'image/jpeg', 'image/webp'];
+
+    public function __construct()
+    {
+        abort_unless(ResourceAccess::can('personnel', 'view'), 403);
+    }
+
+    public function index(Request $request): View
+    {
+        $corbeille = $request->boolean('corbeille');
+
+        $requete = Personnel::query()
+            ->with('utilisateur')
+            ->when($corbeille, fn ($q) => $q->onlyTrashed())
+            ->when($request->filled('recherche'), function ($q) use ($request) {
+                $terme = $request->string('recherche');
+                $q->where(function ($q2) use ($terme) {
+                    $q2->where('nom', 'like', "%{$terme}%")
+                        ->orWhere('prenoms', 'like', "%{$terme}%")
+                        ->orWhere('email', 'like', "%{$terme}%")
+                        ->orWhere('fonction', 'like', "%{$terme}%");
+                });
+            })
+            ->orderBy('nom')->orderBy('prenoms');
+
+        $personnels = $requete->paginate(8)->withQueryString();
+
+        return view('gestion.personnel.index', [
+            'personnels' => $personnels,
+            'corbeille' => $corbeille,
+            'corbeillePeutEtreVidee' => $corbeille && Personnel::onlyTrashed()->exists(),
+        ]);
+    }
+
+    public function create(): View
+    {
+        abort_unless(ResourceAccess::can('personnel', 'create'), 403);
+
+        return view('gestion.personnel.form', [
+            'personnel' => null,
+            'roles' => Role::query()->orderBy('name')->pluck('name', 'slug'),
+            'comptesDisponibles' => $this->comptesDisponiblesPourLiaison(),
+        ]);
+    }
+
+    /**
+     * Comptes NI déjà liés à une fiche Personnel, NI à une fiche Enseignant
+     * (évite qu'un même compte se retrouve rattaché à deux fiches à la
+     * fois — l'unicité de `personnels.user_id` empêcherait de toute façon
+     * un doublon Personnel/Personnel en base, mais pas un doublon
+     * Personnel/Enseignant), NI de rôle "enseignant" (ce rôle est réservé
+     * au module Enseignant, toujours restreint à /mon-espace — voir
+     * App\Http\Middleware\RedirigerEnseignantVersPortail — jamais un rôle
+     * qu'on choisirait ici "en plus" d'un autre usage de la plateforme).
+     * Alimente le sélecteur "Lier un compte déjà existant" du formulaire
+     * (voir validerModeCompte() ci-dessous).
+     *
+     * @return \Illuminate\Support\Collection<int, User>
+     */
+    protected function comptesDisponiblesPourLiaison(): \Illuminate\Support\Collection
+    {
+        return User::query()
+            ->where('role', '!=', User::ROLE_ENSEIGNANT)
+            ->whereNotIn('id', Personnel::query()->whereNotNull('user_id')->pluck('user_id'))
+            ->whereNotIn('id', Enseignant::query()->whereNotNull('user_id')->pluck('user_id'))
+            ->orderBy('name')
+            ->get(['id', 'name', 'email', 'role']);
+    }
+
+    /**
+     * Crée la fiche, puis traite le compte de connexion selon le choix fait
+     * dans le formulaire — demande explicite du client : "il y a des
+     * personnel qui ont d'autres rôles dans le système (secrétaire, chargée
+     * de cours...), il faudrait permettre à un utilisateur d'avoir un autre
+     * rôle pour les personnel". Deux cas (voir validerModeCompte()) :
+     *
+     * - "nouveau" (comportement historique, par défaut) : un compte est créé
+     *   EN MÊME TEMPS que la fiche ("automatique avec la fiche"), avec le
+     *   rôle choisi, et un lien de définition de mot de passe part par
+     *   email — JAMAIS de mot de passe choisi par l'administrateur.
+     * - "existant" : la fiche est simplement LIÉE à un compte qui a déjà un
+     *   usage ailleurs sur la plateforme (secrétariat, chargée de cours...)
+     *   — aucun second compte créé, aucun lien de mot de passe envoyé (la
+     *   personne en a déjà un), juste une notification dans sa cloche.
+     *
+     * Le type de document DOSSIER_PERSONNEL doit déjà exister (voir
+     * TypeDocumentSeeder) ; les cases de pièces sont pré-créées vides juste
+     * après (voir creerCasesIdentite()), dans les deux cas.
+     */
+    public function store(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('personnel', 'create'), 403);
+
+        $donnees = $this->validerIdentite($request, null);
+        $modeCompte = $this->validerModeCompte($request);
+
+        $fichierPhoto = $request->file('photo');
+        unset($donnees['photo']);
+
+        $personnel = DB::transaction(function () use ($donnees, $modeCompte, $fichierPhoto) {
+            if ($modeCompte['mode'] === 'existant') {
+                $donnees['user_id'] = $modeCompte['compteExistant']->id;
+                $donnees['compte_cree_automatiquement'] = false;
+            } else {
+                $utilisateur = User::create([
+                    'name' => trim("{$donnees['prenoms']} {$donnees['nom']}"),
+                    'email' => $donnees['email'],
+                    'password' => Hash::make(Str::random(40)),
+                    'role' => $modeCompte['role'],
+                ]);
+
+                $donnees['user_id'] = $utilisateur->id;
+                $donnees['compte_cree_automatiquement'] = true;
+            }
+
+            $donnees['created_by'] = Auth::id();
+
+            $personnel = Personnel::create($donnees);
+
+            if ($fichierPhoto) {
+                $personnel->forceFill(['photo' => $fichierPhoto->store('personnel-photos', 'public')])->save();
+            }
+
+            $this->creerCasesIdentite($personnel);
+
+            return $personnel;
+        });
+
+        if ($modeCompte['mode'] === 'existant') {
+            $personnel->utilisateur?->notify(new DossierPersonnelDisponibleNotification);
+
+            AuditLog::create([
+                'user_id' => Auth::id(),
+                'user_name' => Auth::user()?->name,
+                'action' => 'dossier_personnel_associe_compte_existant',
+                'model_type' => Personnel::class,
+                'model_id' => $personnel->id,
+                'resume' => 'Fiche personnel créée pour '.$personnel->nomComplet()." ({$personnel->email}), liée au compte existant de ".$personnel->utilisateur?->name." par ".(Auth::user()?->name ?? 'le système'),
+            ]);
+
+            return redirect()
+                ->route('gestion.personnel.show', $personnel)
+                ->with('succes', 'Fiche personnel créée et liée au compte existant de '.$personnel->utilisateur?->name.'.');
+        }
+
+        $this->envoyerInvitation($personnel);
+
+        return redirect()
+            ->route('gestion.personnel.show', $personnel)
+            ->with('succes', 'Fiche personnel créée. Un lien de définition de mot de passe a été envoyé à '.$personnel->email.'.');
+    }
+
+    public function show(Personnel $personnel): View
+    {
+        $personnel->load(['utilisateur', 'fichiers.document', 'fichiers.typePiecePersonnel']);
+
+        $fichiers = $personnel->fichiers->sortBy(fn (PersonnelFichier $f) => $f->typePiecePersonnel?->ordre ?? PHP_INT_MAX);
+
+        return view('gestion.personnel.show', [
+            'personnel' => $personnel,
+            'fichiers' => $fichiers,
+            'tailleMaxMo' => Parametre::actuel()->taille_max_document_mo,
+        ]);
+    }
+
+    public function edit(Personnel $personnel): View
+    {
+        abort_unless(ResourceAccess::can('personnel', 'edit'), 403);
+
+        return view('gestion.personnel.form', [
+            'personnel' => $personnel,
+            'roles' => Role::query()->orderBy('name')->pluck('name', 'slug'),
+        ]);
+    }
+
+    public function update(Request $request, Personnel $personnel): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('personnel', 'edit'), 403);
+
+        $donnees = $this->validerIdentite($request, $personnel);
+        $donneesCompte = $this->validerCompte($request, $personnel);
+
+        $fichierPhoto = $request->file('photo');
+        unset($donnees['photo']);
+
+        $personnel->update($donnees);
+
+        if ($fichierPhoto) {
+            $ancienne = $personnel->photo;
+            $personnel->forceFill(['photo' => $fichierPhoto->store('personnel-photos', 'public')])->save();
+
+            if ($ancienne) {
+                \Illuminate\Support\Facades\Storage::disk('public')->delete($ancienne);
+            }
+        }
+
+        // Garde le compte de connexion synchronisé avec l'identité de la
+        // fiche (nom/email/rôle) — une fiche sans compte (cas théorique
+        // d'un compte supprimé depuis Administration > Utilisateurs,
+        // user_id alors remis à NULL par nullOnDelete()) n'a simplement
+        // rien à synchroniser.
+        $personnel->utilisateur?->update([
+            'name' => $personnel->nomComplet(),
+            'email' => $personnel->email,
+            'role' => $donneesCompte['role'],
+        ]);
+
+        return redirect()->route('gestion.personnel.show', $personnel)->with('succes', 'Fiche personnel modifiée.');
+    }
+
+    public function destroy(Personnel $personnel): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('personnel', 'delete'), 403);
+
+        $personnel->delete();
+        $this->mettreFichiersALaCorbeille($personnel);
+
+        return redirect()->route('gestion.personnel.index')->with('succes', 'Fiche personnel mise à la corbeille.');
+    }
+
+    public function restore(int $personnel): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('personnel', 'delete'), 403);
+
+        $personnelTrouve = Personnel::onlyTrashed()->findOrFail($personnel);
+        $personnelTrouve->restore();
+        $this->restaurerFichiers($personnelTrouve);
+
+        return back()->with('succes', 'Fiche personnel restaurée.');
+    }
+
+    /**
+     * Suppression définitive : supprime aussi (mise à la corbeille) chaque
+     * document encore attaché, ET le compte de connexion lié — MAIS
+     * UNIQUEMENT s'il a été créé automatiquement pour cette fiche
+     * (`compte_cree_automatiquement`, voir son docblock de migration) :
+     * un compte lié à une fiche déjà existante (secrétariat, chargée de
+     * cours...) a un usage sur la plateforme qui dépasse cette seule fiche
+     * — le supprimer couperait aussi cet autre accès, jamais voulu ici.
+     */
+    public function forceDestroy(int $personnel): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('personnel', 'delete_definitif'), 403);
+
+        $personnelTrouve = Personnel::onlyTrashed()->with('fichiers')->findOrFail($personnel);
+
+        foreach ($personnelTrouve->fichiers as $fichier) {
+            if ($fichier->document_id) {
+                Document::query()->find($fichier->document_id)?->delete();
+            }
+        }
+
+        $utilisateurId = $personnelTrouve->user_id;
+        $compteCreeAutomatiquement = $personnelTrouve->compte_cree_automatiquement;
+        $personnelTrouve->forceDelete();
+
+        if ($utilisateurId && $compteCreeAutomatiquement) {
+            User::query()->find($utilisateurId)?->delete();
+        }
+
+        return redirect()->route('gestion.personnel.index', ['corbeille' => 1])->with('succes', 'Fiche personnel supprimée définitivement.');
+    }
+
+    public function viderCorbeille(): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('personnel', 'delete_definitif'), 403);
+
+        $personnels = Personnel::onlyTrashed()->with('fichiers')->get();
+
+        foreach ($personnels as $personnel) {
+            foreach ($personnel->fichiers as $fichier) {
+                if ($fichier->document_id) {
+                    Document::query()->find($fichier->document_id)?->delete();
+                }
+            }
+
+            $utilisateurId = $personnel->user_id;
+            $compteCreeAutomatiquement = $personnel->compte_cree_automatiquement;
+            $personnel->forceDelete();
+
+            if ($utilisateurId && $compteCreeAutomatiquement) {
+                User::query()->find($utilisateurId)?->delete();
+            }
+        }
+
+        return redirect()
+            ->route('gestion.personnel.index', ['corbeille' => 1])
+            ->with('succes', $personnels->count().' fiche(s) personnel supprimée(s) définitivement.');
+    }
+
+    /**
+     * Renvoie le lien de définition de mot de passe — utile si l'email de
+     * bienvenue n'est jamais arrivé, ou si la personne a perdu son lien.
+     * MÊME PRINCIPE que UserController::reinitialiserMotDePasse().
+     */
+    public function renvoyerInvitation(Personnel $personnel): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('personnel', 'edit'), 403);
+        abort_unless($personnel->user_id, 404, 'Cette fiche n\'a pas de compte de connexion.');
+
+        $this->envoyerInvitation($personnel, reenvoi: true);
+
+        return back()->with('succes', "Lien envoyé à {$personnel->email}.");
+    }
+
+    /**
+     * Envoie le lien via le broker "mot de passe oublié" standard — AU
+     * COMPTE lié (`$personnel->utilisateur->email`), jamais à `$personnel
+     * ->email` directement : ce sont normalement la même valeur (store()/
+     * update() les gardent synchronisées), mais seul l'email RÉELLEMENT
+     * enregistré sur la ligne `users` peut être reconnu par le broker, qui
+     * cherche l'utilisateur par email dans cette table. Utiliser celui du
+     * compte évite tout envoi silencieusement perdu si jamais les deux
+     * valeurs venaient à diverger.
+     */
+    protected function envoyerInvitation(Personnel $personnel, bool $reenvoi = false): void
+    {
+        $compte = $personnel->utilisateur;
+
+        BrokerMotDePasse::sendResetLink(['email' => $compte?->email ?? $personnel->email]);
+
+        if ($compte) {
+            $compte->notify($reenvoi ? new MotDePasseReinitialiseParAdminNotification : new CompteCreeNotification);
+        }
+
+        AuditLog::create([
+            'user_id' => Auth::id(),
+            'user_name' => Auth::user()?->name,
+            'action' => $reenvoi ? 'invitation_personnel_renvoyee' : 'invitation_personnel_envoyee',
+            'model_type' => Personnel::class,
+            'model_id' => $personnel->id,
+            'resume' => ($reenvoi ? 'Lien de définition de mot de passe renvoyé à ' : 'Compte créé, lien de définition de mot de passe envoyé à ')
+                .$personnel->nomComplet()." ({$personnel->email}) par ".(Auth::user()?->name ?? 'le système'),
+        ]);
+    }
+
+    /** Pré-crée, VIDES, les cases de tous les types actifs — voir App\Models\TypePiecePersonnel::synchroniserCasesRetroactives() pour le pendant "type ajouté après coup". */
+    protected function creerCasesIdentite(Personnel $personnel): void
+    {
+        $numero = 0;
+
+        TypePiecePersonnel::query()
+            ->where('actif', true)
+            ->orderBy('ordre')
+            ->get()
+            ->each(function (TypePiecePersonnel $type) use ($personnel, &$numero) {
+                PersonnelFichier::create([
+                    'personnel_id' => $personnel->id,
+                    'numero' => ++$numero,
+                    'type_piece_personnel_id' => $type->id,
+                    'document_id' => null,
+                ]);
+            });
+    }
+
+    /** Dépose (ou remplace) le fichier d'une case déjà existante — MÊME PRINCIPE que EtudiantController::uploaderFichier(). */
+    public function uploaderFichier(Request $request, Personnel $personnel, PersonnelFichier $fichier): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('personnel', 'edit'), 403);
+        abort_if($fichier->personnel_id !== $personnel->id, 404);
+
+        $document = $this->creerDocumentDepose($request, $personnel, $fichier);
+
+        $ancienDocumentId = $fichier->document_id;
+        $fichier->update(['document_id' => $document->id]);
+
+        if ($ancienDocumentId) {
+            Document::query()->find($ancienDocumentId)?->delete();
+        }
+
+        AlerteDossierRh::apresModificationDossier($personnel);
+
+        return back()->with('succes', 'Fichier déposé.');
+    }
+
+    /** Vide une case — la case elle-même reste disponible pour un nouveau dépôt. */
+    public function supprimerFichier(Personnel $personnel, PersonnelFichier $fichier): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('personnel', 'delete'), 403);
+        abort_if($fichier->personnel_id !== $personnel->id, 404);
+
+        if ($fichier->document_id) {
+            Document::query()->find($fichier->document_id)?->delete();
+            $fichier->update(['document_id' => null]);
+        }
+
+        AlerteDossierRh::apresModificationDossier($personnel);
+
+        return back()->with('succes', 'Fichier retiré. La case reste disponible pour un nouveau dépôt.');
+    }
+
+    /**
+     * Valide le dossier (demande explicite du client : "permettre à
+     * l'administrateur de valider le dossier d'un agent... si le dossier
+     * est complet") — refusé si une pièce manque encore. Réutilise le droit
+     * "edit" déjà existant sur la ressource "personnel" (pas de droit dédié :
+     * voir le docblock de la migration 2026_10_28_000001_add_validation_to_personnels_table.php).
+     */
+    public function valider(Personnel $personnel): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('personnel', 'edit'), 403);
+
+        if (! $personnel->estComplet()) {
+            return back()->withErrors(['dossier' => 'Ce dossier est encore incomplet — impossible de le valider.']);
+        }
+
+        $personnel->forceFill([
+            'valide_le' => now(),
+            'valide_par_id' => Auth::id(),
+        ])->save();
+
+        AuditLog::create([
+            'user_id' => Auth::id(),
+            'user_name' => Auth::user()?->name,
+            'action' => 'dossier_personnel_valide',
+            'model_type' => Personnel::class,
+            'model_id' => $personnel->id,
+            'resume' => "Dossier personnel de {$personnel->nomComplet()} validé",
+        ]);
+
+        $personnel->utilisateur?->notify(new DossierRhValideNotification($personnel));
+
+        return back()->with('succes', 'Dossier validé.');
+    }
+
+    /** Annule la validation — par exemple si une erreur a été remarquée après coup. */
+    public function invalider(Personnel $personnel): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('personnel', 'edit'), 403);
+
+        $personnel->forceFill([
+            'valide_le' => null,
+            'valide_par_id' => null,
+        ])->save();
+
+        AuditLog::create([
+            'user_id' => Auth::id(),
+            'user_name' => Auth::user()?->name,
+            'action' => 'dossier_personnel_invalide',
+            'model_type' => Personnel::class,
+            'model_id' => $personnel->id,
+            'resume' => "Validation du dossier personnel de {$personnel->nomComplet()} annulée",
+        ]);
+
+        return back()->with('succes', 'Validation annulée.');
+    }
+
+    protected function creerDocumentDepose(Request $request, Personnel $personnel, PersonnelFichier $fichier): Document
+    {
+        $type = TypeDocument::query()->where('code', 'DOSSIER_PERSONNEL')->first();
+        abort_if(! $type, 500, "Le type de document \"DOSSIER_PERSONNEL\" est introuvable — contactez l'administrateur.");
+
+        $parametres = Parametre::actuel();
+        $tailleMaxKo = $parametres->taille_max_document_mo * 1024;
+        $mimesAutorises = \App\Support\TypesFichiers::mimesPour($parametres->types_fichiers_autorises);
+
+        $donnees = $request->validate([
+            'fichier' => [
+                'required', 'file', 'max:'.$tailleMaxKo,
+                Rule::when(! empty($mimesAutorises), ['mimetypes:'.implode(',', $mimesAutorises)]),
+            ],
+        ]);
+
+        $fichierUploade = $donnees['fichier'];
+        $chemin = $fichierUploade->store('uploads', 'documents');
+
+        return Document::create([
+            'description' => $personnel->nomComplet().' — '.$fichier->libelle(),
+            'type_document_id' => $type->id,
+            'chemin' => $chemin,
+            'nom_original' => $fichierUploade->getClientOriginalName(),
+            'extension' => pathinfo($fichierUploade->getClientOriginalName(), PATHINFO_EXTENSION),
+            'taille' => $fichierUploade->getSize(),
+            'uploaded_by' => Auth::id(),
+        ]);
+    }
+
+    protected function mettreFichiersALaCorbeille(Personnel $personnel): void
+    {
+        $personnel->loadMissing('fichiers');
+
+        foreach ($personnel->fichiers as $fichier) {
+            if (! $fichier->document_id) {
+                continue;
+            }
+
+            $document = Document::query()->find($fichier->document_id);
+            if ($document && ! $document->trashed()) {
+                $document->delete();
+            }
+        }
+    }
+
+    protected function restaurerFichiers(Personnel $personnel): void
+    {
+        $personnel->loadMissing('fichiers');
+
+        foreach ($personnel->fichiers as $fichier) {
+            if ($fichier->document_id) {
+                Document::onlyTrashed()->find($fichier->document_id)?->restore();
+            }
+        }
+    }
+
+    /** @return array<string, mixed> */
+    protected function validerIdentite(Request $request, ?Personnel $personnel): array
+    {
+        $parametres = Parametre::actuel();
+        $tailleMaxPhotoKo = $parametres->taille_max_avatar_mo * 1024;
+
+        $donnees = $request->validate([
+            'nom' => ['required', 'string', 'max:150'],
+            'prenoms' => ['required', 'string', 'max:150'],
+            'email' => ['required', 'email', 'max:150', Rule::unique('personnels', 'email')->ignore($personnel?->id)],
+            'telephone' => ['nullable', 'string', 'max:50'],
+            'date_naissance' => ['nullable', 'date'],
+            'lieu_naissance' => ['nullable', 'string', 'max:150'],
+            'adresse' => ['nullable', 'string', 'max:255'],
+            'fonction' => ['nullable', 'string', 'max:150'],
+            'date_embauche' => ['nullable', 'date'],
+            'photo' => ['nullable', 'image', 'mimetypes:'.implode(',', self::TYPES_PHOTO_ACCEPTES), 'max:'.$tailleMaxPhotoKo],
+        ]);
+
+        return $donnees;
+    }
+
+    /** @return array{role: string} */
+    protected function validerCompte(Request $request, ?Personnel $personnel): array
+    {
+        return $request->validate([
+            'role' => ['required', 'string', Rule::exists('roles', 'slug')],
+            // L'email du compte de connexion est TOUJOURS celui de la
+            // fiche (voir update()/store() ci-dessus) : un compte ne doit
+            // jamais avoir un email différent de celui par lequel on
+            // contacte la personne. On vérifie donc ici qu'aucun AUTRE
+            // compte n'utilise déjà cet email (le compte lié à CETTE fiche,
+            // lui, est ignoré) — en plus de la vérification "personnels" déjà
+            // faite dans validerIdentite().
+            'email' => [Rule::unique('users', 'email')->ignore($personnel?->user_id)],
+        ]);
+    }
+
+    /**
+     * Branche "nouveau compte" vs "compte déjà existant" — UNIQUEMENT pour
+     * store() (voir son docblock) : update() garde validerCompte() ci-dessus
+     * tel quel, inchangé, pas de changement de mode après coup (une fiche
+     * déjà créée garde le même compte lié, qu'il ait été créé pour elle ou
+     * non — seuls son nom/email/rôle restent synchronisables, voir
+     * update()). `mode_compte` absent du formulaire (anciens tests, clients
+     * API...) retombe sur "nouveau" — comportement historique inchangé.
+     *
+     * @return array{mode: 'nouveau', role: string}|array{mode: 'existant', compteExistant: User}
+     */
+    protected function validerModeCompte(Request $request): array
+    {
+        $mode = $request->validate([
+            'mode_compte' => ['nullable', 'string', Rule::in(['nouveau', 'existant'])],
+        ])['mode_compte'] ?? 'nouveau';
+
+        if ($mode === 'existant') {
+            $comptesDejaLies = Personnel::query()->whereNotNull('user_id')->pluck('user_id')
+                ->merge(Enseignant::query()->whereNotNull('user_id')->pluck('user_id'));
+
+            $donnees = $request->validate([
+                'compte_existant_id' => [
+                    'required',
+                    Rule::exists('users', 'id'),
+                    Rule::notIn($comptesDejaLies->all()),
+                ],
+            ], [
+                'compte_existant_id.required' => 'Choisissez le compte à lier.',
+                'compte_existant_id.not_in' => 'Ce compte est déjà lié à une autre fiche.',
+            ]);
+
+            return [
+                'mode' => 'existant',
+                'compteExistant' => User::query()->findOrFail($donnees['compte_existant_id']),
+            ];
+        }
+
+        $donnees = $this->validerCompte($request, null);
+
+        return [
+            'mode' => 'nouveau',
+            'role' => $donnees['role'],
+        ];
+    }
+}

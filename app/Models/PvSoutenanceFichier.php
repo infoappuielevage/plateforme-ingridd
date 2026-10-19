@@ -19,6 +19,15 @@ class PvSoutenanceFichier extends Model
 
     public const ROLE_DIPLOME = 'diplome';
 
+    /**
+     * Demande explicite du client ("intégrer également l'attestation de
+     * succès, comme pour le diplôme") — voir le docblock de la migration
+     * 2026_10_29_000002_add_retrait_attestation_succes_to_pv_soutenances_table.php
+     * pour le détail du suivi de retrait (qui/quand), identique à celui du
+     * diplôme mais sur ses propres colonnes dédiées sur App\Models\PvSoutenance.
+     */
+    public const ROLE_ATTESTATION_SUCCES = 'attestation_succes';
+
     public const ROLE_IMAGE_REGISTRE = 'image_registre';
 
     /** Case d'un champ supplémentaire ajouté depuis l'administration — voir App\Models\ChampSupplementaire. */
@@ -27,6 +36,7 @@ class PvSoutenanceFichier extends Model
     /** @var array<string, string> valeur enregistrée => libellé affiché (rôles fixes uniquement). */
     public const ROLES_FIXES = [
         self::ROLE_DIPLOME => 'Diplôme',
+        self::ROLE_ATTESTATION_SUCCES => 'Attestation de succès',
         self::ROLE_IMAGE_REGISTRE => 'Image du PV (registre)',
     ];
 

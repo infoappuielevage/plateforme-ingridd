@@ -5,10 +5,12 @@
     "Mon profil", configuration mail SMTP...).
 
     Le bouton lui-même (.toggle-mot-de-passe) ne fait rien en JS ici : le
-    comportement est délégué sur `document` dans layouts/gestion.blade.php
-    ET layouts/invite.blade.php (ce composant est utilisé par des pages des
-    deux layouts) — un seul script partagé, qui retrouve l'input à partir du
-    `.input-group` englobant, plutôt qu'un script par écran.
+    comportement est délégué sur `document` dans layouts/gestion.blade.php,
+    layouts/invite.blade.php ET layouts/portail.blade.php (ce composant est
+    utilisé par des pages des trois layouts — "Mon profil" de l'espace
+    enseignant depuis la demande client "intègre la gestion des mots de
+    passe") — un seul script partagé par layout, qui retrouve l'input à
+    partir du `.input-group` englobant, plutôt qu'un script par écran.
 
     Premier composant Blade de ce projet (jusqu'ici en Blade "plat", sans
     composants) : justifié ici par la répétition EXACTE du même balisage

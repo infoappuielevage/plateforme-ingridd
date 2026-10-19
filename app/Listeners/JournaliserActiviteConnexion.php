@@ -4,6 +4,7 @@ namespace App\Listeners;
 
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Support\AlerteDossierRh;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Auth\Events\Login;
@@ -48,6 +49,10 @@ class JournaliserActiviteConnexion
             'model_id' => $utilisateur->id,
             'resume' => "Connexion de {$utilisateur->name}",
         ]);
+
+        // Alerte "dossier RH incomplet" (demande explicite du client,
+        // "Affichage à la connexion") — voir App\Support\AlerteDossierRh.
+        AlerteDossierRh::verifierEtNotifier($utilisateur);
     }
 
     public function gererDeconnexion(Logout $event): void

@@ -90,6 +90,7 @@ class ContratControllerTest extends TestCase
                 'partenaire_prestataire' => 'Association XYZ',
                 'objet' => 'Partenariat pédagogique',
                 'statut' => Contrat::STATUT_ACTIF,
+                'type_contrat_id' => $typeContrat->id,
             ])
             ->assertRedirect();
 
@@ -108,8 +109,15 @@ class ContratControllerTest extends TestCase
         $admin = User::factory()->admin()->create();
         $typeContrat = TypeContrat::factory()->create();
 
+        // `type_contrat_id` est fourni (valide) pour que la requête dépasse
+        // la validation dédiée de ContratController::store() (voir son
+        // docblock) et atteigne $this->valider($request) — sinon la
+        // ValidationException lancée sur `type_contrat_id` empêcherait les
+        // trois autres champs ci-dessous d'être validés dans la même requête.
         $this->actingAs($admin)
-            ->post(route('gestion.contrats.store', ['typeContrat' => $typeContrat->code]), [])
+            ->post(route('gestion.contrats.store', ['typeContrat' => $typeContrat->code]), [
+                'type_contrat_id' => $typeContrat->id,
+            ])
             ->assertRedirect()
             ->assertSessionHasErrors(['partenaire_prestataire', 'objet', 'statut']);
 
@@ -128,6 +136,7 @@ class ContratControllerTest extends TestCase
                 'objet' => 'Partenariat pédagogique',
                 'statut' => Contrat::STATUT_ACTIF,
                 'montant' => '',
+                'type_contrat_id' => $typeContrat->id,
             ])
             ->assertRedirect();
 
@@ -148,6 +157,7 @@ class ContratControllerTest extends TestCase
                 'statut' => Contrat::STATUT_ACTIF,
                 'date_debut' => '2026-10-01',
                 'date_fin' => '2026-01-01',
+                'type_contrat_id' => $typeContrat->id,
             ])
             ->assertRedirect()
             ->assertSessionHasErrors('date_fin');
@@ -167,6 +177,7 @@ class ContratControllerTest extends TestCase
                 'objet' => 'Bail',
                 'statut' => Contrat::STATUT_ACTIF,
                 'date_fin' => '2026-01-01',
+                'type_contrat_id' => $typeContrat->id,
             ])
             ->assertRedirect()
             ->assertSessionHasNoErrors();

@@ -31,6 +31,21 @@ class User extends Authenticatable
     public const ROLE_CONSULTATION = 'consultation';
 
     /**
+     * Rôle réservé aux comptes créés automatiquement par
+     * App\Http\Controllers\EnseignantController::store() (module "Ressources
+     * humaines" > Enseignant, demande explicite du client) — contrairement
+     * aux autres rôles, celui-ci n'ouvre JAMAIS l'espace de gestion
+     * (`/gestion/*`, voir App\Http\Middleware\RedirigerEnseignantVersPortail)
+     * : un enseignant n'accède qu'à son propre espace restreint
+     * (`/mon-espace`, voir App\Http\Controllers\Portail\PortailController),
+     * quelle que soit la matrice de permissions de son rôle en base (laissée
+     * entièrement à "false" par App\Database\Seeders\RoleSeeder — elle ne
+     * sert donc à rien ici, le blocage se fait AVANT toute vérification
+     * ResourceAccess).
+     */
+    public const ROLE_ENSEIGNANT = 'enseignant';
+
+    /**
      * `avatar`, `derniere_connexion_at`, `derniere_connexion_ip` et
      * `bloque_at` sont volontairement absents : ils ne doivent jamais être
      * modifiables via un simple ->update() de masse (voir ModifierProfil et
@@ -100,6 +115,7 @@ class User extends Authenticatable
             self::ROLE_ADMIN => 'Administrateur',
             self::ROLE_GESTIONNAIRE => 'Gestionnaire',
             self::ROLE_CONSULTATION => 'Consultation',
+            self::ROLE_ENSEIGNANT => 'Enseignant',
             'direction' => 'Direction',
             'secretariat' => 'Secrétariat',
             'comptabilite' => 'Comptabilité',

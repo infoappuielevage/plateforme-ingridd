@@ -41,10 +41,43 @@ class ResourceAccess
         'filieres' => 'Filières',
         'niveaux' => 'Niveaux',
         'annees_academiques' => 'Années académiques',
+        // Référentiel des grades académiques (demande explicite du client,
+        // voir le docblock de 2026_10_30_000001_create_grades_table.php).
+        'grades' => 'Grades (enseignants)',
         'champs_supplementaires' => 'Champs supplémentaires',
         'types_pieces_etudiants' => 'Types de pièces (dossier étudiant)',
         'types_depenses' => 'Catégories de dépenses',
         'types_contrats' => 'Catégories de contrats',
+        // Ressources humaines — demande explicite du client ("créer une
+        // gestion des ressources humaines"), voir le docblock de
+        // App\Http\Controllers\PersonnelController/EnseignantController.
+        // Deux modules séparés (choix explicite du client), donc deux clés
+        // distinctes plutôt qu'une seule "ressources_humaines" — même
+        // principe que "etudiants"/"types_pieces_etudiants" déjà présents
+        // ci-dessus.
+        'personnel' => 'Dossier personnel',
+        'enseignants' => 'Dossier enseignant',
+        'types_pieces_personnel' => 'Types de pièces (personnel)',
+        'types_pieces_enseignant' => 'Types de pièces (enseignant)',
+        // "Document INGRIDD" (demande explicite du client, "comme pour les
+        // PV de soutenance, je veux un menu pour Document INGRIDD") — cinq
+        // droits distincts, un par volet (décision explicite du client :
+        // un rôle peut voir/modifier certains volets sans les autres), voir
+        // le docblock de App\Http\Controllers\StatistiqueIngriddController
+        // et consorts.
+        'statistiques_ingridd' => 'Statistiques INGRIDD',
+        'rapports_ingridd' => "Rapports de rentrée et de fin d'année",
+        'canevas_memoires' => 'Canevas des mémoires',
+        'curricula' => 'Curricula',
+        'syllabus' => 'Syllabus',
+        // Sixième et septième volets de "Document INGRIDD" (demande
+        // explicite du client, "on a la gestion du conseil scientifique et
+        // la gestion du conseil d'établissement") — voir le docblock de
+        // App\Http\Controllers\ConseilController. Deux droits distincts
+        // malgré un seul contrôleur (même raisonnement que les cinq volets
+        // ci-dessus).
+        'conseil_scientifique' => 'Conseil scientifique',
+        'conseil_etablissement' => "Conseil d'établissement",
         // Historique : toujours en lecture seule pour tout le monde, même
         // "admin" — seul le droit "Voir" a un effet ici (voir AuditLogResource).
         'audit_logs' => 'Historique (audit)',
@@ -55,6 +88,15 @@ class ResourceAccess
         // toujours ce droit (voir can() ci-dessous), qu'il soit coché ou non
         // pour lui dans la matrice.
         'verrouillage_documents' => 'Verrouillage des documents',
+        // Alertes "dossier RH incomplet" (demande explicite du client,
+        // "intégrer également dans les rôles et permissions") : un seul
+        // geste possible (recevoir l'alerte ou pas), donc seul le droit
+        // "Voir" a un effet ici — même principe que "audit_logs"/
+        // "verrouillage_documents" ci-dessus (voir RoleController::valider()
+        // et gestion/roles/form.blade.php). Le rôle "admin" reçoit de toute
+        // façon toujours ces alertes (voir App\Support\AlerteDossierRh),
+        // qu'il soit coché ou non ici.
+        'alertes_rh' => 'Alertes dossiers RH incomplets',
     ];
 
     public const ACTIONS = [
@@ -105,19 +147,68 @@ class ResourceAccess
         'filieres' => 'bi-diagram-3-fill',
         'niveaux' => 'bi-bar-chart-steps',
         'annees_academiques' => 'bi-calendar-range-fill',
+        'grades' => 'bi-award-fill',
         'champs_supplementaires' => 'bi-file-earmark-plus-fill',
         'types_pieces_etudiants' => 'bi-folder2-open',
         'types_depenses' => 'bi-credit-card-2-front-fill',
         'types_contrats' => 'bi-vector-pen',
+        'personnel' => 'bi-person-badge-fill',
+        'enseignants' => 'bi-easel2-fill',
+        'types_pieces_personnel' => 'bi-folder2-open',
+        'types_pieces_enseignant' => 'bi-folder2-open',
+        'statistiques_ingridd' => 'bi-graph-up-arrow',
+        'rapports_ingridd' => 'bi-file-earmark-bar-graph-fill',
+        'canevas_memoires' => 'bi-journal-richtext',
+        'curricula' => 'bi-signpost-split-fill',
+        'syllabus' => 'bi-book-half',
+        'conseil_scientifique' => 'bi-flask-fill',
+        'conseil_etablissement' => 'bi-bank2',
         'audit_logs' => 'bi-clock-history',
         'verrouillage_documents' => 'bi-lock',
+        'alertes_rh' => 'bi-exclamation-diamond-fill',
     ];
 
     /** Cache mémoire (durée d'une requête) pour éviter une requête SQL répétée par ressource/action. */
     protected static array $cache = [];
 
+    /**
+     * Bascule utilisée UNIQUEMENT par App\Console\Commands\PurgerCorbeilles
+     * (tâche planifiée) : chaque contrôleur vérifie déjà ce droit dans SON
+     * CONSTRUCTEUR (abort_unless(ResourceAccess::can(...), 403), voir
+     * __construct() de chacun) — donc même purgerAnciennes(), qui ne doit
+     * JAMAIS être soumise à ce contrôle (voir le docblock de
+     * PurgerCorbeilles, "aucun utilisateur authentifié dans ce contexte"),
+     * déclenche quand même cette vérification dès que
+     * app(XxxController::class) instancie le contrôleur, avant même
+     * d'appeler purgerAnciennes(). Plutôt que de retirer ce contrôle des 17
+     * constructeurs (risque de régression sur leurs actions HTTP normales,
+     * déjà couvertes par leurs propres tests), cette bascule fait répondre
+     * can() "oui" sans condition, strictement pendant l'appel englobé par
+     * pendantTachePlanifiee() ci-dessous. Elle n'affecte PAS Auth::user() :
+     * App\Models\Concerns\Auditable continue donc de journaliser ces
+     * suppressions sans utilisateur (user_id/user_name null), comme prévu.
+     */
+    protected static bool $viaTachePlanifiee = false;
+
+    /** @param callable(): mixed $callback */
+    public static function pendantTachePlanifiee(callable $callback): mixed
+    {
+        $precedent = self::$viaTachePlanifiee;
+        self::$viaTachePlanifiee = true;
+
+        try {
+            return $callback();
+        } finally {
+            self::$viaTachePlanifiee = $precedent;
+        }
+    }
+
     public static function can(string $resourceKey, string $action): bool
     {
+        if (self::$viaTachePlanifiee) {
+            return true;
+        }
+
         $user = Auth::user();
 
         if (! $user) {
@@ -135,6 +226,48 @@ class ResourceAccess
         return (bool) ($permissions[$resourceKey][$action] ?? false);
     }
 
+    /**
+     * Vrai dès qu'AU MOINS UN droit est accordé, sur N'IMPORTE QUELLE
+     * ressource, pour ce rôle — utilisé par App\Http\Controllers\
+     * DashboardController pour repérer un compte "agent dossier
+     * uniquement" (demande explicite du client, "pour les agents qui
+     * n'auront pas d'autre tâche à faire sur la plateforme") : un rôle créé
+     * uniquement pour qu'un membre du personnel puisse se connecter et
+     * gérer SON PROPRE dossier (voir App\Http\Controllers\
+     * MonDossierPersonnelController, qui ne passe JAMAIS par cette classe —
+     * un dossier personnel n'exige aucun droit ResourceAccess) n'a
+     * normalement aucune ligne à "true" dans sa matrice, contrairement à un
+     * rôle "secrétariat"/"chargée de cours" qui, lui, garde un tableau de
+     * bord complet. Jamais appelée pour "admin" (toujours tous les droits,
+     * voir can() ci-dessus) : à l'appelant de l'exclure en amont si
+     * nécessaire.
+     */
+    public static function roleADesDroits(string $slug): bool
+    {
+        foreach (self::permissionsPourRole($slug) as $actions) {
+            if (in_array(true, $actions, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Vrai si le rôle `$slug` a le droit `$action` sur la ressource
+     * `$resource` — utilisée par App\Support\AlerteDossierRh pour savoir
+     * quels rôles reçoivent les alertes "dossier RH incomplet" (ressource
+     * "alertes_rh", droit "view" uniquement, voir RESSOURCES ci-dessus).
+     * Contrairement à can(), ne consulte PAS l'utilisateur connecté : prend
+     * directement un slug de rôle en paramètre, pour pouvoir être testée
+     * pour N'IMPORTE QUEL utilisateur (pas seulement celui actuellement
+     * authentifié) lors d'un parcours de tous les comptes.
+     */
+    public static function roleAUnDroit(string $slug, string $resource, string $action): bool
+    {
+        return (bool) (self::permissionsPourRole($slug)[$resource][$action] ?? false);
+    }
+
     /** @return array<string, array<string, bool>> */
     protected static function permissionsPourRole(string $slug): array
     {
@@ -143,5 +276,24 @@ class ResourceAccess
         }
 
         return self::$cache[$slug];
+    }
+
+    /**
+     * Vide le cache mémoire de permissionsPourRole() — UNIQUEMENT pour les
+     * tests (appelé depuis Tests\TestCase::setUp()). Ce cache est sain en
+     * production : il vit pour la durée d'une seule requête HTTP (chaque
+     * requête PHP-FPM démarre avec un self::$cache vide), donc jamais périmé
+     * par une modification de rôle faite entre deux requêtes. Mais les
+     * tests PHPUnit s'exécutent tous dans UN SEUL processus PHP : sans ce
+     * reset, un rôle recréé avec le même `slug` dans un test suivant (
+     * RefreshDatabase vide la table `roles` entre les tests, mais pas ce
+     * cache mémoire statique) hériterait des permissions mises en cache par
+     * un test précédent ayant utilisé le même slug — bug constaté avec le
+     * slug "rh" réutilisé à la fois par PersonnelControllerTest et
+     * EnseignantControllerTest (permissions différentes, même slug).
+     */
+    public static function reinitialiserCache(): void
+    {
+        self::$cache = [];
     }
 }

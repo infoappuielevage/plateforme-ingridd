@@ -29,10 +29,10 @@ use Illuminate\View\View;
  */
 class AuthController extends Controller
 {
-    public function formulaire(): View
+    public function formulaire(): View|RedirectResponse
     {
         if (Auth::check()) {
-            return redirect()->route('gestion.dashboard');
+            return $this->destinationApresConnexion(Auth::user());
         }
 
         return view('auth.login');
@@ -87,7 +87,21 @@ class AuthController extends Controller
         RateLimiter::clear($cleThrottle);
         $request->session()->regenerate();
 
-        return redirect()->intended(route('gestion.dashboard'));
+        return redirect()->intended($this->destinationApresConnexion(Auth::user())->getTargetUrl());
+    }
+
+    /**
+     * Où envoyer un utilisateur juste après connexion (ou s'il revisite
+     * `/connexion` déjà connecté) — un compte "enseignant" (voir
+     * App\Models\User::ROLE_ENSEIGNANT) est TOUJOURS envoyé vers son espace
+     * personnel, jamais vers le tableau de bord de l'espace de gestion
+     * (demande explicite du client, voir aussi
+     * App\Http\Middleware\RedirigerEnseignantVersPortail, qui bloquerait de
+     * toute façon l'accès si ce détour n'existait pas ici).
+     */
+    protected function destinationApresConnexion(User $utilisateur): RedirectResponse
+    {
+        return redirect()->route($utilisateur->role === User::ROLE_ENSEIGNANT ? 'portail.tableau-de-bord' : 'gestion.dashboard');
     }
 
     public function deconnexion(Request $request): RedirectResponse

@@ -81,6 +81,10 @@ class DocumentController extends Controller
             'corbeillePeutEtreVidee' => $corbeille && Document::onlyTrashed()->exists(),
             'onglet' => $onglet,
             'onglets' => FamillesDocument::onglets(),
+            // Filtres Filière/Niveau + colonne "Filière / Niveau / Année" du
+            // tableau adaptés par onglet (voir App\Support\FamillesDocument::
+            // afficheFiliereNiveau()) — demande explicite du client.
+            'afficheFiliereNiveau' => FamillesDocument::afficheFiliereNiveau($onglet),
             'types' => TypeDocument::query()->orderBy('ordre')->get(),
             'filieres' => Filiere::query()->orderBy('ordre')->get(),
             'niveaux' => Niveau::query()->orderBy('ordre')->get(),

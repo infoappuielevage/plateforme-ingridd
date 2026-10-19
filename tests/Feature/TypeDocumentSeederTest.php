@@ -58,11 +58,18 @@ class TypeDocumentSeederTest extends TestCase
     {
         (new TypeDocumentSeeder)->run();
 
-        foreach (['PV_SOUTENANCE', 'PV_DELIBERATION', 'RELEVE_NOTES', 'PV_REUNION', 'DOSSIER_ETUDIANT', 'AUTRE'] as $code) {
+        // CONTRAT a rejoint les écrans dédiés depuis (voir la migration
+        // 2026_10_23_000004_activer_contrat.php et le docblock de
+        // TypeDocumentSeeder::CODES_ACTIFS_PAR_DEFAUT) : actif par défaut sur
+        // une base neuve, comme PV_REUNION/DOSSIER_ETUDIANT ci-dessous.
+        // CONSEIL_SCIENTIFIQUE/CONSEIL_ETABLISSEMENT ont rejoint la liste de
+        // la même façon (voir 2026_10_30_000005_activer_conseils.php et le
+        // docblock d'App\Http\Controllers\ConseilController).
+        foreach (['PV_SOUTENANCE', 'PV_DELIBERATION', 'RELEVE_NOTES', 'PV_REUNION', 'DOSSIER_ETUDIANT', 'CONTRAT', 'CONSEIL_SCIENTIFIQUE', 'CONSEIL_ETABLISSEMENT', 'AUTRE'] as $code) {
             $this->assertDatabaseHas('type_documents', ['code' => $code, 'actif' => true]);
         }
 
-        foreach (['ATTESTATION', 'CONTRAT', 'COURRIER', 'BORDEREAU', 'CONGE', 'LISTE_DIPLOME', 'ORGANIGRAMME'] as $code) {
+        foreach (['ATTESTATION', 'COURRIER', 'BORDEREAU', 'CONGE', 'LISTE_DIPLOME', 'ORGANIGRAMME'] as $code) {
             $this->assertDatabaseHas('type_documents', ['code' => $code, 'actif' => false]);
         }
     }

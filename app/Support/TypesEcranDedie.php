@@ -52,12 +52,46 @@ use App\Models\TypeDocument;
  * TOUTES les catégories — App\Models\TypeContrat — même raisonnement que
  * DEPENSE/RECETTE ci-dessus) a rejoint la liste à son tour — demande
  * explicite du client, "intègre à présent la gestion des contrat".
+ *
+ * DOSSIER_PERSONNEL (App\Http\Controllers\PersonnelController) et
+ * DOSSIER_ENSEIGNANT (App\Http\Controllers\EnseignantController) ont rejoint
+ * la liste à leur tour avec le module "Ressources humaines" — même raison
+ * que DOSSIER_ETUDIANT : les pièces d'un dossier personnel/enseignant se
+ * déposent uniquement depuis leur écran dédié (ou, pour l'enseignant, depuis
+ * son propre espace personnel — voir App\Http\Controllers\Portail\PortailController),
+ * jamais depuis le formulaire général "Document". Particulièrement
+ * important ici : ces documents (CNIB, acte de naissance, CV...) sont
+ * personnels et ne doivent jamais apparaître dans "Tous les documents",
+ * même pour un utilisateur ayant le droit générique "documents" -> "Voir".
+ *
+ * "Document INGRIDD" (demande explicite du client, "un menu pour Document
+ * INGRIDD") a rejoint la liste à son tour avec ses cinq volets, chacun son
+ * propre écran dédié et son propre droit App\Support\ResourceAccess — RAPPORT_RENTREE
+ * et RAPPORT_FIN_ANNEE partagent 'rapports_ingridd' (même raisonnement que
+ * RECETTE/DEPENSE/CONTRAT ci-dessus : un seul écran gère les deux).
+ * SYLLABUS_FILIERES existait déjà dans le référentiel (voir
+ * database/seeders/TypeDocumentSeeder.php) mais n'avait jusqu'ici aucun
+ * écran dédié — voir 2026_10_29_000003_activer_syllabus_filieres.php pour sa
+ * réactivation sur une base déjà en service.
+ *
+ * CONSEIL_SCIENTIFIQUE et CONSEIL_ETABLISSEMENT ont rejoint "Document
+ * INGRIDD" à leur tour (demande explicite du client, "on a la gestion du
+ * conseil scientifique et la gestion du conseil d'établissement") — MÊME
+ * STRUCTURE que PV_REUNION (voir App\Http\Controllers\ConseilController,
+ * MIROIR volontaire de ReunionController), mais CHACUN son propre droit
+ * App\Support\ResourceAccess (décision déjà actée pour les cinq volets
+ * ci-dessus : "un droit séparé par sous-section"), malgré un seul contrôleur
+ * et une seule table `conseils` (discriminées par la colonne `type`) pour
+ * les deux — voir App\Models\Conseil.
  */
 class TypesEcranDedie
 {
     public const CODES = [
         'PV_SOUTENANCE', 'PV_DELIBERATION', 'RELEVE_NOTES', 'PV_REUNION', 'DOSSIER_ETUDIANT',
         'ETAT_FINANCIER', 'RECETTE', 'DEPENSE', 'LISTE_ETUDIANTS_FINANCES', 'CONTRAT',
+        'DOSSIER_PERSONNEL', 'DOSSIER_ENSEIGNANT',
+        'STATISTIQUE_INGRIDD', 'RAPPORT_RENTREE', 'RAPPORT_FIN_ANNEE', 'CANEVAS_MEMOIRE',
+        'CURRICULUM', 'SYLLABUS_FILIERES', 'CONSEIL_SCIENTIFIQUE', 'CONSEIL_ETABLISSEMENT',
     ];
 
     /**
@@ -86,6 +120,16 @@ class TypesEcranDedie
         'DEPENSE' => 'depenses',
         'LISTE_ETUDIANTS_FINANCES' => 'listes_finances_etudiants',
         'CONTRAT' => 'contrats',
+        'DOSSIER_PERSONNEL' => 'personnel',
+        'DOSSIER_ENSEIGNANT' => 'enseignants',
+        'STATISTIQUE_INGRIDD' => 'statistiques_ingridd',
+        'RAPPORT_RENTREE' => 'rapports_ingridd',
+        'RAPPORT_FIN_ANNEE' => 'rapports_ingridd',
+        'CANEVAS_MEMOIRE' => 'canevas_memoires',
+        'CURRICULUM' => 'curricula',
+        'SYLLABUS_FILIERES' => 'syllabus',
+        'CONSEIL_SCIENTIFIQUE' => 'conseil_scientifique',
+        'CONSEIL_ETABLISSEMENT' => 'conseil_etablissement',
     ];
 
     /**

@@ -170,7 +170,7 @@
                     @method('PUT')
 
                     <div class="card shadow-sm mb-3">
-                        <div class="card-header header-danger d-flex align-items-center gap-2"><i class="bi bi-trash3-fill"></i> Corbeilles (purge automatique)</div>
+                        <div class="card-header header-danger d-flex align-items-center gap-2"><i class="bi bi-trash3-fill"></i> Purge automatique des corbeilles</div>
                         <div class="card-body">
                             <div class="alert alert-warning">
                                 <i class="bi bi-exclamation-triangle-fill"></i>
@@ -193,6 +193,40 @@
                                 (type de contrat, filière...) encore utilisé par un élément actif n'est jamais purgé,
                                 même après l'échéance. Voir <a href="{{ route('gestion.corbeilles.index') }}">Corbeilles</a>
                                 pour vider manuellement sans attendre.
+                            </div>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary">Enregistrer</button>
+                </form>
+            @break
+
+            @case('messagerie')
+                <form method="POST" action="{{ route('gestion.parametres.update', ['section' => 'messagerie']) }}">
+                    @csrf
+                    @method('PUT')
+
+                    <div class="card shadow-sm mb-3">
+                        <div class="card-header header-danger d-flex align-items-center gap-2"><i class="bi bi-chat-dots-fill"></i> Messagerie (messages éphémères)</div>
+                        <div class="card-body">
+                            <div class="alert alert-warning">
+                                <i class="bi bi-exclamation-triangle-fill"></i>
+                                Une fois purgé automatiquement, un message est remplacé par « Message supprimé » dans
+                                le fil — exactement comme le bouton <i class="bi bi-trash3"></i> sur chaque message,
+                                mais déclenché chaque jour sans intervention. Laissez le champ ci-dessous
+                                <strong>vide</strong> pour ne jamais purger automatiquement — c'est le réglage par
+                                défaut, les messages restent alors consultables sans limite de durée tant que
+                                personne ne les supprime manuellement.
+                            </div>
+                            <label class="form-label">Supprimer automatiquement les messages après</label>
+                            <div class="input-group" style="max-width: 260px;">
+                                <input type="number" name="purge_messagerie_jours" class="form-control" min="1"
+                                       value="{{ old('purge_messagerie_jours', $parametres->purge_messagerie_jours) }}" placeholder="désactivée">
+                                <span class="input-group-text">jours</span>
+                            </div>
+                            <div class="form-text">
+                                S'applique à TOUS les messages (administration comme utilisateurs), quelle que soit la
+                                conversation, dès qu'ils dépassent cette ancienneté.
                             </div>
                         </div>
                     </div>
@@ -308,7 +342,7 @@
                     @method('PUT')
 
                     <div class="card shadow-sm mb-3">
-                        <div class="card-header bg-transparent"><i class="bi bi-archive"></i> Sauvegardes</div>
+                        <div class="card-header bg-transparent"><i class="bi bi-archive"></i> Sauvegardes automatiques</div>
                         <div class="card-body">
                             <div class="row g-3">
                                 <div class="col-md-6">

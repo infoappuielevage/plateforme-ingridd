@@ -34,6 +34,12 @@ class UserFactory extends Factory
         return $this->state(fn () => ['role' => User::ROLE_GESTIONNAIRE]);
     }
 
+    /** Voir App\Models\User::ROLE_ENSEIGNANT — compte restreint à l'espace personnel (module Ressources humaines). */
+    public function enseignant(): static
+    {
+        return $this->state(fn () => ['role' => User::ROLE_ENSEIGNANT]);
+    }
+
     public function unverified(): static
     {
         return $this->state(fn () => ['email_verified_at' => null]);

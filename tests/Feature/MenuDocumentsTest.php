@@ -90,9 +90,10 @@ class MenuDocumentsTest extends TestCase
         $this->assertSame(['Succès'], $entree['enfants']->pluck('libelle')->all());
     }
 
+    /** COURRIER plutôt que CONTRAT : ce dernier a rejoint les types à écran dédié depuis (voir App\Support\TypesEcranDedie), exclus entièrement de ce menu (voir test_chaque_type_a_ecran_dedie_est_exclu() ci-dessus). */
     public function test_un_type_sans_sous_type_actif_est_range_dans_autres_types(): void
     {
-        $type = TypeDocument::factory()->create(['code' => 'CONTRAT', 'libelle' => 'Contrats', 'actif' => true]);
+        $type = TypeDocument::factory()->create(['code' => 'COURRIER', 'libelle' => 'Courrier', 'actif' => true]);
 
         $elements = MenuDocuments::elements();
 
@@ -101,7 +102,7 @@ class MenuDocumentsTest extends TestCase
         $this->assertNotNull($autres);
         $this->assertSame('Autres types', $autres['libelle']);
         $this->assertNull($autres['urlType']);
-        $this->assertContains('Contrats', $autres['enfants']->pluck('libelle')->all());
+        $this->assertContains('Courrier', $autres['enfants']->pluck('libelle')->all());
     }
 
     /** Un type dont tous les sous-types sont inactifs équivaut, pour ce menu, à un type sans sous-type. */

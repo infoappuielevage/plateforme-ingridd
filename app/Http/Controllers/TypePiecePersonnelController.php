@@ -1,0 +1,171 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Http\Controllers\Concerns\ListeTriable;
+use App\Models\TypePiecePersonnel;
+use App\Support\ResourceAccess;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+
+/**
+ * Référentiel des pièces attendues dans un dossier "Personnel" (module
+ * "Ressources humaines") — voir le docblock de la migration
+ * 2026_10_15_000001_create_types_pieces_personnel_table.php. MÊME PRINCIPE
+ * que App\Http\Controllers\TypePieceEtudiantController (contrôleur dédié
+ * plutôt que rattaché à ReferentielController, pour la même synchronisation
+ * rétroactive sur les fiches déjà existantes qu'aucun des référentiels
+ * "simples" ne fait), en version simplifiée : pas de notion `recurrente` à
+ * valider ici (voir le docblock de App\Models\TypePiecePersonnel).
+ */
+class TypePiecePersonnelController extends Controller
+{
+    use ListeTriable;
+
+    public function index(Request $request): View
+    {
+        abort_unless(ResourceAccess::can('types_pieces_personnel', 'view'), 403);
+
+        $corbeille = $request->boolean('corbeille');
+
+        $colonnesTriables = $this->colonnesTriables();
+        $triResolu = $this->resoudreTri($request, $colonnesTriables, 'ordre', 'asc');
+
+        $requete = TypePiecePersonnel::query()->when($corbeille, fn ($q) => $q->onlyTrashed());
+        $this->appliquerTri($requete, $colonnesTriables, $triResolu);
+
+        $types = $requete->paginate(8)->withQueryString();
+
+        return view('gestion.types-pieces-personnel.index', [
+            'types' => $types,
+            'corbeille' => $corbeille,
+            'corbeillePeutEtreVidee' => $corbeille && TypePiecePersonnel::onlyTrashed()->exists(),
+            'triActuel' => $triResolu[0],
+            'directionActuelle' => $triResolu[1],
+        ]);
+    }
+
+    /** @return array<string, string> */
+    protected function colonnesTriables(): array
+    {
+        return [
+            'code' => 'code',
+            'libelle' => 'libelle',
+            'ordre' => 'ordre',
+            'actif' => 'actif',
+        ];
+    }
+
+    public function create(): View
+    {
+        abort_unless(ResourceAccess::can('types_pieces_personnel', 'create'), 403);
+
+        return view('gestion.types-pieces-personnel.form', ['type' => null]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_pieces_personnel', 'create'), 403);
+
+        $type = TypePiecePersonnel::create($this->valider($request, null));
+
+        // Demande explicite du client (même principe que TypePieceEtudiant) :
+        // un type ajouté doit aussi profiter aux fiches déjà créées.
+        $type->synchroniserCasesRetroactives();
+
+        return redirect()->route('gestion.types-pieces-personnel.index')->with('succes', 'Type de pièce ajouté.');
+    }
+
+    public function edit(TypePiecePersonnel $typePiecePersonnel): View
+    {
+        abort_unless(ResourceAccess::can('types_pieces_personnel', 'edit'), 403);
+
+        return view('gestion.types-pieces-personnel.form', ['type' => $typePiecePersonnel]);
+    }
+
+    public function update(Request $request, TypePiecePersonnel $typePiecePersonnel): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_pieces_personnel', 'edit'), 403);
+
+        $typePiecePersonnel->update($this->valider($request, $typePiecePersonnel));
+
+        $typePiecePersonnel->synchroniserCasesRetroactives();
+
+        return redirect()->route('gestion.types-pieces-personnel.index')->with('succes', 'Type de pièce modifié.');
+    }
+
+    /** Mise à la corbeille — jamais si ce type est encore utilisé par au moins une case ayant un document déposé. */
+    public function destroy(TypePiecePersonnel $typePiecePersonnel): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_pieces_personnel', 'delete'), 403);
+
+        if ($typePiecePersonnel->fichiers()->whereNotNull('document_id')->exists()) {
+            return back()->withErrors([
+                'suppression' => 'Ce type est encore utilisé par au moins un document déposé : impossible de le mettre à la corbeille.',
+            ]);
+        }
+
+        $typePiecePersonnel->delete();
+
+        return back()->with('succes', 'Type de pièce mis à la corbeille.');
+    }
+
+    public function restore(int $id): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_pieces_personnel', 'delete'), 403);
+
+        $type = TypePiecePersonnel::onlyTrashed()->findOrFail($id);
+        $type->restore();
+
+        $type->synchroniserCasesRetroactives();
+
+        return back()->with('succes', 'Type de pièce restauré.');
+    }
+
+    public function forceDestroy(int $id): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_pieces_personnel', 'delete_definitif'), 403);
+
+        TypePiecePersonnel::onlyTrashed()->findOrFail($id)->forceDelete();
+
+        return back()->with('succes', 'Type de pièce supprimé définitivement.');
+    }
+
+    /** "Vider la corbeille" — même principe que DocumentController::viderCorbeille(). */
+    public function viderCorbeille(): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_pieces_personnel', 'delete_definitif'), 403);
+
+        $types = TypePiecePersonnel::onlyTrashed()->get();
+
+        foreach ($types as $type) {
+            $type->forceDelete();
+        }
+
+        return back()->with('succes', $types->count().' type(s) de pièce supprimé(s) définitivement.');
+    }
+
+    protected function valider(Request $request, ?TypePiecePersonnel $type): array
+    {
+        $donnees = $request->validate([
+            'code' => [
+                $type ? 'nullable' : 'required', 'string', 'max:50',
+                Rule::unique('types_pieces_personnel', 'code')->ignore($type?->id),
+            ],
+            'libelle' => ['required', 'string', 'max:150'],
+            'ordre' => ['required', 'integer', 'min:0'],
+        ]);
+
+        $donnees['actif'] = $request->boolean('actif');
+
+        if ($type) {
+            // `code` ne se modifie jamais après création — même principe que
+            // TypePieceEtudiantController::valider().
+            unset($donnees['code']);
+        }
+
+        return $donnees;
+    }
+}

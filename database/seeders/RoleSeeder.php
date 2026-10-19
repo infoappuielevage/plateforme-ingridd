@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Models\Role;
+use App\Models\User;
 use App\Support\ResourceAccess;
 use Illuminate\Database\Seeder;
 
@@ -69,6 +70,19 @@ class RoleSeeder extends Seeder
         Role::query()->updateOrCreate(
             ['slug' => 'consultation'],
             ['name' => 'Consultation', 'permissions' => $lectureSeule]
+        );
+
+        // Rôle "Enseignant" (voir App\Models\User::ROLE_ENSEIGNANT) — permissions
+        // TOUTES à `false` (contrairement à "Consultation" ci-dessus, pas
+        // même "Voir") : un compte enseignant n'ouvre jamais l'espace de
+        // gestion (voir App\Http\Middleware\RedirigerEnseignantVersPortail),
+        // cette matrice ne sert donc à rien en pratique — gardée malgré tout
+        // pour que App\Support\ResourceAccess::can() ait toujours une ligne
+        // Role cohérente à lire, plutôt que de dépendre uniquement du
+        // blocage côté middleware.
+        Role::query()->updateOrCreate(
+            ['slug' => User::ROLE_ENSEIGNANT],
+            ['name' => 'Enseignant', 'permissions' => array_fill_keys(array_keys(ResourceAccess::RESSOURCES), array_fill_keys(array_keys(ResourceAccess::ACTIONS), false))]
         );
 
         // `updateOrCreate` avec seulement `permissions` en cas de ligne déjà

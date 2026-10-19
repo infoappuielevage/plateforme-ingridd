@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\AnneeAcademique;
 use App\Models\ChampSupplementaire;
+use App\Models\Conseil;
 use App\Models\Contrat;
 use App\Models\Depense;
 use App\Models\Document;
@@ -12,6 +13,7 @@ use App\Models\Etudiant;
 use App\Models\Filiere;
 use App\Models\ListeFinanceEtudiant;
 use App\Models\Niveau;
+use App\Models\Programme;
 use App\Models\PvSoutenance;
 use App\Models\RecetteDossier;
 use App\Models\RecetteScolarite;
@@ -96,6 +98,13 @@ class CorbeillesGlobales
             ['ressource' => 'sessions_releves', 'compteur' => SessionReleve::onlyTrashed()->count(), 'url' => route('gestion.sessions-releves.index', ['corbeille' => 1])],
             ['ressource' => 'pv_soutenances', 'compteur' => PvSoutenance::onlyTrashed()->count(), 'url' => route('gestion.pv-soutenances.index', ['corbeille' => 1])],
             ['ressource' => 'reunions', 'compteur' => Reunion::onlyTrashed()->count(), 'url' => route('gestion.reunions.index', ['corbeille' => 1])],
+            // Conseil scientifique / Conseil d'établissement — mêmes
+            // principe que "reunions" ci-dessus (écrans simples, voir le
+            // docblock d'App\Http\Controllers\ConseilController), une ligne
+            // PAR TYPE puisque chacun garde son propre droit ResourceAccess
+            // malgré la table `conseils` partagée.
+            ['ressource' => 'conseil_scientifique', 'compteur' => Conseil::onlyTrashed()->duType(Conseil::TYPE_SCIENTIFIQUE)->count(), 'url' => route('gestion.conseils.index', ['typeConseil' => 'scientifique', 'corbeille' => 1])],
+            ['ressource' => 'conseil_etablissement', 'compteur' => Conseil::onlyTrashed()->duType(Conseil::TYPE_ETABLISSEMENT)->count(), 'url' => route('gestion.conseils.index', ['typeConseil' => 'etablissement', 'corbeille' => 1])],
             ['ressource' => 'etudiants', 'compteur' => Etudiant::onlyTrashed()->count(), 'url' => route('gestion.etudiants.index', ['corbeille' => 1])],
             ['ressource' => 'etats_financiers', 'compteur' => EtatFinancier::onlyTrashed()->count(), 'url' => route('gestion.etats-financiers.index', ['corbeille' => 1])],
             // Gestion des recettes : trois écrans distincts partageant le
@@ -116,6 +125,15 @@ class CorbeillesGlobales
             ['ressource' => 'types_pieces_etudiants', 'compteur' => TypePieceEtudiant::onlyTrashed()->count(), 'url' => route('gestion.types-pieces-etudiants.index', ['corbeille' => 1])],
             ['ressource' => 'types_depenses', 'compteur' => TypeDepense::onlyTrashed()->count(), 'url' => route('gestion.types-depenses.index', ['corbeille' => 1])],
             ['ressource' => 'types_contrats', 'compteur' => TypeContrat::onlyTrashed()->count(), 'url' => route('gestion.types-contrats.index', ['corbeille' => 1])],
+            // "Document INGRIDD" — seul le volet "Curricula" (App\Models\Programme)
+            // a une corbeille au sens de cet écran (une ligne, une URL
+            // fixe) : Statistiques/Rapports/Canevas des mémoires sont des
+            // "cases" toujours existantes (jamais supprimées elles-mêmes,
+            // voir leurs docblocks respectifs) ; Syllabus (App\Models\
+            // ProgrammeModule) est une corbeille NESTED par programme, sans
+            // URL unique — volontairement absente d'ici, voir le docblock
+            // de la classe pour la distinction "écran simple" vs "nested".
+            ['ressource' => 'curricula', 'compteur' => Programme::onlyTrashed()->count(), 'url' => route('gestion.curricula.index', ['corbeille' => 1])],
         ];
 
         return array_map(fn (array $ligne) => self::completer($ligne), $lignes);

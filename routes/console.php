@@ -72,3 +72,19 @@ Schedule::command('ingridd:verifier-alertes')->daily();
 Schedule::command('ingridd:purger-corbeilles')
     ->daily()
     ->when(fn () => \App\Models\Parametre::actuel()->purge_corbeille_jours !== null);
+
+/*
+|--------------------------------------------------------------------------
+| Purge automatique des messages de la messagerie ("messages éphémères")
+|--------------------------------------------------------------------------
+|
+| Voir App\Console\Commands\PurgerMessagesEphemeres — remplace le contenu
+| des messages plus anciens que le nombre de jours réglé dans
+| Administration > Paramètres > Messagerie (voir
+| App\Models\Parametre::$purge_messagerie_jours). DÉSACTIVÉE PAR DÉFAUT
+| (réglage vide), même principe que ->when(purge_corbeille_jours !== null)
+| ci-dessus.
+*/
+Schedule::command('ingridd:purger-messages-ephemeres')
+    ->daily()
+    ->when(fn () => \App\Models\Parametre::actuel()->purge_messagerie_jours !== null);

@@ -37,15 +37,29 @@ class ParametresController extends Controller
      * Clé de section => libellé affiché dans le sous-menu (voir
      * resources/views/gestion/parametres/index.blade.php). L'ORDRE de ce
      * tableau est celui du sous-menu.
+     *
+     * 'corbeille'/'sauvegardes' : libellés volontairement DIFFÉRENTS de
+     * "Corbeilles"/"Sauvegardes", les deux écrans de même nom du groupe
+     * "Administration" juste au-dessus dans la sidebar (voir
+     * resources/views/layouts/gestion.blade.php, routes gestion.corbeilles.*
+     * / gestion.sauvegardes.*) — demande explicite du client ("les
+     * corbeilles et les sauvegardes sont deux fois dans le menu... ça porte
+     * confusion") : ces deux-ci sont de simples RÉGLAGES (purge automatique/
+     * fréquence de sauvegarde), pas les écrans d'action eux-mêmes, d'où un
+     * libellé qui commence par un mot différent plutôt qu'un simple
+     * sous-titre entre parenthèses (ex. l'ancien "Corbeilles (purge
+     * automatique)", encore trop proche visuellement de "Corbeilles" en
+     * lecture rapide dans une liste verticale).
      */
     public const SECTIONS = [
         'identite' => "Identité de l'application",
         'fichiers' => 'Fichiers & uploads',
         'doctorat' => 'Doctorat',
         'historique' => 'Historique (audit)',
-        'corbeille' => 'Corbeilles (purge automatique)',
+        'corbeille' => 'Purge automatique des corbeilles',
+        'messagerie' => 'Messagerie (messages éphémères)',
         'verrouillage' => 'Verrouillage des documents',
-        'sauvegardes' => 'Sauvegardes',
+        'sauvegardes' => 'Sauvegardes automatiques',
         'mail' => 'Configuration mail (SMTP)',
     ];
 
@@ -144,6 +158,7 @@ class ParametresController extends Controller
             'doctorat' => $this->enregistrerDoctorat($request, $parametres),
             'historique' => $this->enregistrerHistorique($request, $parametres),
             'corbeille' => $this->enregistrerCorbeille($request, $parametres),
+            'messagerie' => $this->enregistrerMessagerie($request, $parametres),
             'verrouillage' => $this->enregistrerVerrouillage($request, $parametres),
             'sauvegardes' => $this->enregistrerSauvegardes($request, $parametres),
             'mail' => $this->enregistrerMail($request, $parametres),
@@ -250,6 +265,26 @@ class ParametresController extends Controller
     {
         $donnees = $request->validate([
             'purge_corbeille_jours' => ['nullable', 'integer', 'min:7'],
+        ]);
+
+        $parametres->fill($donnees)->save();
+    }
+
+    /**
+     * Purge automatique des messages de la messagerie ("messages
+     * éphémères") — demande explicite du client, voir le docblock de la
+     * migration qui ajoute `purge_messagerie_jours` et
+     * App\Console\Commands\PurgerMessagesEphemeres. "nullable" (laisser le
+     * champ vide désactive la purge) : même principe que
+     * enregistrerCorbeille() ci-dessus, mais min:1 plutôt que min:7 — la
+     * portée est plus restreinte (uniquement des messages de discussion,
+     * pas des documents de gestion), un délai d'un seul jour a un sens réel
+     * pour une messagerie volontairement éphémère.
+     */
+    protected function enregistrerMessagerie(Request $request, Parametre $parametres): void
+    {
+        $donnees = $request->validate([
+            'purge_messagerie_jours' => ['nullable', 'integer', 'min:1'],
         ]);
 
         $parametres->fill($donnees)->save();

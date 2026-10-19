@@ -8,6 +8,56 @@
 </div>
 
 {{--
+    "Mon dossier personnel" — demande explicite du client : un lien dans le
+    menu ET une carte sur le tableau de bord, EN PLUS du reste de l'accès
+    normal (secrétariat, chargée de cours...) — jamais conditionnée par
+    $tableauDeBordSimplifie, contrairement aux cartes "Types actifs"/
+    "Espace de stockage" plus bas : CETTE carte-ci est justement ce qui
+    remplace l'intérêt des autres pour un compte "agent dossier uniquement"
+    (voir App\Http\Controllers\DashboardController::index()).
+--}}
+@if ($monDossierPersonnel)
+    @php
+        $piecesDeposees = $monDossierPersonnel->fichiers->whereNotNull('document_id')->count();
+        $piecesTotal = $monDossierPersonnel->fichiers->count();
+    @endphp
+    <div class="row g-3 mb-4">
+        <div class="col-12">
+            <div class="card shadow-sm">
+                <div class="card-header header-primary d-flex align-items-center gap-2">
+                    <i class="bi bi-person-vcard"></i> Mon dossier personnel
+                </div>
+                <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-3">
+                    <div class="d-flex align-items-center gap-3">
+                        @if ($monDossierPersonnel->photo)
+                            <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($monDossierPersonnel->photo) }}" alt="" class="rounded-circle" style="width:48px;height:48px;object-fit:cover;">
+                        @else
+                            <div class="rounded-circle bg-secondary-subtle d-flex align-items-center justify-content-center flex-shrink-0" style="width:48px;height:48px;">
+                                <i class="bi bi-person-fill text-muted"></i>
+                            </div>
+                        @endif
+                        <div>
+                            <div class="fw-semibold">
+                                {{ $monDossierPersonnel->nomComplet() }}
+                                @if ($monDossierPersonnel->estValide())
+                                    <span class="badge text-bg-success ms-1"><i class="bi bi-patch-check-fill"></i> Validé</span>
+                                @elseif (! $monDossierPersonnel->estComplet())
+                                    <span class="badge text-bg-warning ms-1"><i class="bi bi-exclamation-diamond-fill"></i> Incomplet</span>
+                                @endif
+                            </div>
+                            <div class="text-muted small">{{ $piecesDeposees }} / {{ $piecesTotal }} pièce(s) déposée(s)</div>
+                        </div>
+                    </div>
+                    <a href="{{ route('gestion.mon-dossier-personnel.show') }}" class="btn btn-sm btn-primary">
+                        <i class="bi bi-folder2-open"></i> Voir mon dossier
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+@endif
+
+{{--
     "Mon compte" + calendrier — demande explicite du client : que la personne
     connectée voie tout de suite son nom, son rôle et ses droits d'accès
     réels (plutôt que de devoir demander), et dispose d'un calendrier du mois
@@ -30,9 +80,16 @@
             </div>
             <div class="card-body">
                 <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
-                    <span class="rounded-circle bg-primary text-white d-flex align-items-center justify-content-center fw-bold flex-shrink-0" style="width:48px;height:48px;font-size:1.1rem;">
-                        {{ \Illuminate\Support\Str::of($monCompte['nom'])->substr(0, 1) }}
-                    </span>
+                    {{-- Avatar à initiale masqué sur un tableau de bord
+                         simplifié — demande explicite du client, "ne pas
+                         afficher par exemple... l'image" pour un compte
+                         "agent dossier uniquement" (voir $tableauDeBordSimplifie
+                         dans App\Http\Controllers\DashboardController). --}}
+                    @unless ($tableauDeBordSimplifie)
+                        <span class="rounded-circle bg-primary text-white d-flex align-items-center justify-content-center fw-bold flex-shrink-0" style="width:48px;height:48px;font-size:1.1rem;">
+                            {{ \Illuminate\Support\Str::of($monCompte['nom'])->substr(0, 1) }}
+                        </span>
+                    @endunless
                     <div>
                         <div class="d-flex flex-wrap align-items-center gap-2">
                             <span class="fw-semibold">{{ $monCompte['nom'] }}</span>
@@ -51,59 +108,71 @@
                     @endif
                 </div>
 
-                <h2 class="h6 d-flex align-items-center gap-2">
-                    <i class="bi bi-shield-lock"></i> Mes droits d'accès
+                {{-- Tableau détaillé des droits masqué sur un tableau de bord
+                     simplifié : sans intérêt pour un compte "agent dossier
+                     uniquement" (voir $tableauDeBordSimplifie), dont la
+                     matrice n'a de toute façon aucun droit coché — voir
+                     App\Support\ResourceAccess::roleADesDroits(). --}}
+                @unless ($tableauDeBordSimplifie)
+                    <h2 class="h6 d-flex align-items-center gap-2">
+                        <i class="bi bi-shield-lock"></i> Mes droits d'accès
+                        @if ($monCompte['estAdmin'])
+                            <span class="badge text-bg-success">Accès complet</span>
+                        @else
+                            @php
+                                $nombreRessourcesAutorisees = collect(\App\Support\ResourceAccess::RESSOURCES)->keys()
+                                    ->filter(fn ($cle) => collect(data_get($monCompte['permissions'], $cle, []))->contains(true))
+                                    ->count();
+                            @endphp
+                            <span class="badge text-bg-info">{{ $nombreRessourcesAutorisees }} / {{ count(\App\Support\ResourceAccess::RESSOURCES) }} ressources</span>
+                        @endif
+                    </h2>
                     @if ($monCompte['estAdmin'])
-                        <span class="badge text-bg-success">Accès complet</span>
+                        <p class="text-muted small mb-0">
+                            <i class="bi bi-shield-check text-success"></i>
+                            Accès complet à toutes les fonctionnalités de la plateforme.
+                        </p>
                     @else
-                        @php
-                            $nombreRessourcesAutorisees = collect(\App\Support\ResourceAccess::RESSOURCES)->keys()
-                                ->filter(fn ($cle) => collect(data_get($monCompte['permissions'], $cle, []))->contains(true))
-                                ->count();
-                        @endphp
-                        <span class="badge text-bg-info">{{ $nombreRessourcesAutorisees }} / {{ count(\App\Support\ResourceAccess::RESSOURCES) }} ressources</span>
-                    @endif
-                </h2>
-                @if ($monCompte['estAdmin'])
-                    <p class="text-muted small mb-0">
-                        <i class="bi bi-shield-check text-success"></i>
-                        Accès complet à toutes les fonctionnalités de la plateforme.
-                    </p>
-                @else
-                    <div class="table-responsive">
-                        <table class="table table-sm align-middle mb-0">
-                            <thead>
-                                <tr>
-                                    <th>Ressource</th>
-                                    @foreach (\App\Support\ResourceAccess::ACTIONS as $libelleAction)
-                                        <th class="text-center">{{ $libelleAction }}</th>
-                                    @endforeach
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach (\App\Support\ResourceAccess::RESSOURCES as $cle => $libelle)
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle mb-0">
+                                <thead>
                                     <tr>
-                                        <td>
-                                            <i class="bi {{ \App\Support\ResourceAccess::ICONES[$cle] ?? 'bi-ui-checks' }} text-muted me-1"></i>
-                                            {{ $libelle }}
-                                        </td>
-                                        @foreach (\App\Support\ResourceAccess::ACTIONS as $action => $libelleAction)
-                                            <td class="text-center">
-                                                @if ($cle === 'audit_logs' && $action !== 'view')
-                                                    <span class="text-muted">—</span>
-                                                @elseif (data_get($monCompte['permissions'], "{$cle}.{$action}", false))
-                                                    <i class="bi bi-check-circle-fill text-success"></i>
-                                                @else
-                                                    <i class="bi bi-dash text-muted"></i>
-                                                @endif
-                                            </td>
+                                        <th>Ressource</th>
+                                        @foreach (\App\Support\ResourceAccess::ACTIONS as $libelleAction)
+                                            <th class="text-center">{{ $libelleAction }}</th>
                                         @endforeach
                                     </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                @endif
+                                </thead>
+                                <tbody>
+                                    @foreach (\App\Support\ResourceAccess::RESSOURCES as $cle => $libelle)
+                                        <tr>
+                                            <td>
+                                                <i class="bi {{ \App\Support\ResourceAccess::ICONES[$cle] ?? 'bi-ui-checks' }} text-muted me-1"></i>
+                                                {{ $libelle }}
+                                            </td>
+                                            @foreach (\App\Support\ResourceAccess::ACTIONS as $action => $libelleAction)
+                                                <td class="text-center">
+                                                    @if ($cle === 'audit_logs' && $action !== 'view')
+                                                        <span class="text-muted">—</span>
+                                                    @elseif (data_get($monCompte['permissions'], "{$cle}.{$action}", false))
+                                                        <i class="bi bi-check-circle-fill text-success"></i>
+                                                    @else
+                                                        <i class="bi bi-dash text-muted"></i>
+                                                    @endif
+                                                </td>
+                                            @endforeach
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    @endif
+                @else
+                    <p class="text-muted small mb-0">
+                        <i class="bi bi-info-circle"></i>
+                        Ce compte sert uniquement à gérer votre dossier personnel — voir ci-dessous.
+                    </p>
+                @endunless
 
                 <a href="{{ route('gestion.profil.edit') }}" class="btn btn-sm btn-outline-primary mt-3">
                     <i class="bi bi-pencil"></i> Modifier mon profil

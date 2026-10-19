@@ -46,6 +46,34 @@
     </div>
 </div>
 
+{{-- Résumé de l'import Excel (voir App\Http\Controllers\EtudiantController::
+     import()) — le flash "resultatImport" existait déjà (créés/mis à jour/
+     lignes ignorées) mais n'était affiché QUE sur resources/views/gestion/
+     etudiants/import.blade.php, jamais ici, alors qu'import() redirige
+     justement vers CET écran (gestion.etudiants.index) une fois l'import
+     terminé : le résultat n'était donc jamais vu par personne — même bug
+     que PvSoutenanceController::import(), remonté par le client pour cet
+     écran-là ("il n'y a pas de notification qui montre si c'était un
+     succès ou pas ou combien a été enregistré") et corrigé ici par
+     cohérence. Même bloc, recopié tel quel depuis import.blade.php. --}}
+@if (session('resultatImport'))
+    @php $resultatImport = session('resultatImport'); @endphp
+    <div class="alert alert-{{ empty($resultatImport['erreurs']) ? 'success' : 'warning' }}">
+        <p class="mb-1">
+            <strong>{{ $resultatImport['crees'] }}</strong> dossier(s) créé(s),
+            <strong>{{ $resultatImport['mis_a_jour'] }}</strong> mis à jour.
+        </p>
+        @if (! empty($resultatImport['erreurs']))
+            <p class="mb-1">{{ count($resultatImport['erreurs']) }} ligne(s) ignorée(s) :</p>
+            <ul class="mb-0 small">
+                @foreach ($resultatImport['erreurs'] as $erreur)
+                    <li>{{ $erreur }}</li>
+                @endforeach
+            </ul>
+        @endif
+    </div>
+@endif
+
 @if ($errors->any())
     <div class="alert alert-danger">
         @foreach ($errors->all() as $erreur)

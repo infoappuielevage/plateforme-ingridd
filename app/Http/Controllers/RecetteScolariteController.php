@@ -355,7 +355,7 @@ class RecetteScolariteController extends Controller
     }
 
     /** Retire ENTIÈREMENT un élément d'une liste libre (document + ligne). */
-    public function supprimerDocumentListe(RecetteScolarite $recetteScolarite, RecetteScolariteFichier $fichier, string $role): RedirectResponse
+    public function supprimerDocumentListe(RecetteScolarite $recetteScolarite, string $role, RecetteScolariteFichier $fichier): RedirectResponse
     {
         abort_unless(ResourceAccess::can('recettes', 'delete'), 403);
         abort_if($fichier->recette_scolarite_id !== $recetteScolarite->id, 404);

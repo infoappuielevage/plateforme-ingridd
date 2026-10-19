@@ -169,6 +169,33 @@ class PvSoutenanceControllerTest extends TestCase
         );
     }
 
+    /**
+     * Le flash "resultatImport" existait déjà côté serveur (voir les tests
+     * ->assertSessionHas('resultatImport', ...) ci-dessous) mais n'était
+     * affiché QUE sur l'écran d'import lui-même (resources/views/gestion/
+     * pv-soutenances/import.blade.php) — jamais sur la liste, alors
+     * qu'import() redirige justement vers CELLE-CI une fois terminé :
+     * personne ne voyait donc jamais ce résumé. Bug remonté par le client
+     * ("il n'y a pas de notification qui montre si c'était un succès ou pas
+     * ou combien a été enregistré"). Ce test SUIT la redirection
+     * (->followingRedirects()) pour vérifier que le résumé est désormais
+     * bien visible sur l'écran réellement affiché après un import.
+     */
+    public function test_le_resume_de_limport_est_visible_sur_la_liste_apres_redirection(): void
+    {
+        $admin = User::factory()->admin()->create();
+        Filiere::factory()->create(['code' => 'INFO']);
+
+        $fichier = $this->fichierExcelUploade($this->entetesImport(), [$this->ligneImportValide()]);
+
+        $this->actingAs($admin)
+            ->followingRedirects()
+            ->post(route('gestion.pv-soutenances.import'), ['fichier' => $fichier])
+            ->assertOk()
+            ->assertSee('1', false)
+            ->assertSee('PV créé');
+    }
+
     /** N° PV déjà connu → PV existant mis à jour, ses cases/documents déjà déposés ne sont jamais recréés. */
     public function test_import_met_a_jour_un_pv_existant_par_numero_pv(): void
     {
@@ -567,6 +594,116 @@ class PvSoutenanceControllerTest extends TestCase
         $this->assertSame(PvSoutenance::RETIRANT_AUTRE, $pv->diplome_retirant);
         $this->assertSame('Une voisine', $pv->diplome_nom_retirant);
         $this->assertSame('2026-07-03', $pv->diplome_date_retrait->format('Y-m-d'));
+    }
+
+    /**
+     * Demande explicite du client : "intégrer également l'attestation de
+     * succès, comme pour le diplôme, pour savoir quand elle a été retirée et
+     * par qui" — EXACT MIROIR des tests du diplôme ci-dessus, sur les routes
+     * gestion.pv-soutenances.retrait-attestation-succes.*.
+     */
+    public function test_enregistrer_le_retrait_de_lattestation_de_succes_par_letudiant_lui_meme(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $pv = PvSoutenance::factory()->create();
+
+        $this->actingAs($admin)
+            ->post(route('gestion.pv-soutenances.retrait-attestation-succes.store', $pv->id), [
+                'attestation_succes_retirant' => PvSoutenance::RETIRANT_ETUDIANT,
+                'attestation_succes_date_retrait' => '2026-07-01',
+            ])
+            ->assertRedirect();
+
+        $pv->refresh();
+        $this->assertTrue($pv->estAttestationSuccesRetiree());
+        $this->assertSame(PvSoutenance::RETIRANT_ETUDIANT, $pv->attestation_succes_retirant);
+        $this->assertNull($pv->attestation_succes_nom_retirant);
+        $this->assertSame('2026-07-01', $pv->attestation_succes_date_retrait->format('Y-m-d'));
+        $this->assertSame($admin->id, $pv->attestation_succes_retrait_enregistre_par_id);
+        $this->assertNotNull($pv->attestation_succes_retrait_enregistre_le);
+        // Le retrait du diplôme n'est jamais affecté par celui de l'attestation (deux mécanismes indépendants).
+        $this->assertFalse($pv->estDiplomeRetire());
+    }
+
+    /** Quand ce n'est pas l'étudiant, le nom de la personne venue est obligatoire — même règle que pour le diplôme. */
+    public function test_le_nom_est_obligatoire_pour_lattestation_quand_ce_nest_pas_letudiant(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $pv = PvSoutenance::factory()->create();
+
+        $this->actingAs($admin)
+            ->post(route('gestion.pv-soutenances.retrait-attestation-succes.store', $pv->id), [
+                'attestation_succes_retirant' => PvSoutenance::RETIRANT_AUTRE,
+                'attestation_succes_date_retrait' => '2026-07-01',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasErrors('attestation_succes_nom_retirant');
+
+        $this->assertFalse($pv->fresh()->estAttestationSuccesRetiree());
+
+        $this->actingAs($admin)
+            ->post(route('gestion.pv-soutenances.retrait-attestation-succes.store', $pv->id), [
+                'attestation_succes_retirant' => PvSoutenance::RETIRANT_AUTRE,
+                'attestation_succes_nom_retirant' => 'Moussa Ouédraogo (frère)',
+                'attestation_succes_date_retrait' => '2026-07-01',
+            ])
+            ->assertRedirect()
+            ->assertSessionDoesntHaveErrors();
+
+        $pv->refresh();
+        $this->assertTrue($pv->estAttestationSuccesRetiree());
+        $this->assertSame('Moussa Ouédraogo (frère)', $pv->attestation_succes_nom_retirant);
+        $this->assertSame('Moussa Ouédraogo (frère)', $pv->attestationSuccesRetirantLibelle());
+    }
+
+    /** Annuler un retrait enregistré par erreur remet tout à zéro — même règle que pour le diplôme. */
+    public function test_annuler_le_retrait_de_lattestation_de_succes(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $pv = PvSoutenance::factory()->create();
+        $this->actingAs($admin)->post(route('gestion.pv-soutenances.retrait-attestation-succes.store', $pv->id), [
+            'attestation_succes_retirant' => PvSoutenance::RETIRANT_ETUDIANT,
+            'attestation_succes_date_retrait' => '2026-07-01',
+        ])->assertRedirect();
+
+        $this->actingAs($admin)
+            ->delete(route('gestion.pv-soutenances.retrait-attestation-succes.destroy', $pv->id))
+            ->assertRedirect();
+
+        $pv->refresh();
+        $this->assertFalse($pv->estAttestationSuccesRetiree());
+        $this->assertNull($pv->attestation_succes_retirant);
+        $this->assertNull($pv->attestation_succes_nom_retirant);
+        $this->assertNull($pv->attestation_succes_retrait_enregistre_par_id);
+        $this->assertNull($pv->attestation_succes_retrait_enregistre_le);
+    }
+
+    /** Un nouveau PV de soutenance reçoit automatiquement sa case "Attestation de succès", au même titre que "Diplôme"/"Image du PV". */
+    public function test_un_nouveau_pv_recoit_automatiquement_la_case_attestation_de_succes(): void
+    {
+        $admin = User::factory()->admin()->create();
+        Filiere::factory()->create(['code' => 'INFO']);
+
+        $this->actingAs($admin)->post(route('gestion.pv-soutenances.store'), [
+            'niveau' => PvSoutenance::NIVEAU_LICENCE,
+            'date_soutenance' => '2026-06-15',
+            'numero_ordre_registre' => '99',
+            'nom' => 'Ouédraogo',
+            'prenoms' => 'Aïcha',
+            'date_naissance' => '2000-01-01',
+            'lieu_naissance' => 'Ouagadougou',
+            'numero_pv' => 'PV-ATTESTATION-TEST',
+            'filiere_id' => Filiere::where('code', 'INFO')->value('id'),
+            'theme' => 'Thème de test',
+            'decision_jury' => PvSoutenance::DECISION_ADMIS,
+            'moyenne' => '14.5',
+            'mention' => PvSoutenance::MENTION_BIEN,
+            'president_jury' => 'Pr. Test',
+        ])->assertRedirect();
+
+        $pv = PvSoutenance::query()->where('numero_pv', 'PV-ATTESTATION-TEST')->firstOrFail();
+
+        $this->assertTrue($pv->fichiers()->where('role', PvSoutenanceFichier::ROLE_ATTESTATION_SUCCES)->exists());
     }
 
     /** La liste peut être filtrée par statut de retrait du diplôme (remplace l'ancien écran Documents filtré par type). */

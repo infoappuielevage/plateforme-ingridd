@@ -3,11 +3,13 @@
 namespace App\Console\Commands;
 
 use App\Http\Controllers\ChampSupplementaireController;
+use App\Http\Controllers\ConseilController;
 use App\Http\Controllers\ContratController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\EtatFinancierController;
 use App\Http\Controllers\EtudiantController;
 use App\Http\Controllers\ListeFinanceEtudiantController;
+use App\Http\Controllers\ProgrammeController;
 use App\Http\Controllers\PvSoutenanceController;
 use App\Http\Controllers\RecetteDossierController;
 use App\Http\Controllers\RecetteScolariteController;
@@ -15,6 +17,7 @@ use App\Http\Controllers\ReferentielController;
 use App\Http\Controllers\ReunionController;
 use App\Http\Controllers\SessionDeliberationController;
 use App\Http\Controllers\SessionReleveController;
+use App\Http\Controllers\SyllabusController;
 use App\Http\Controllers\TypeContratController;
 use App\Http\Controllers\TypeDepenseController;
 use App\Http\Controllers\TypeDocumentController;
@@ -22,6 +25,7 @@ use App\Http\Controllers\TypePieceEtudiantController;
 use App\Models\Parametre;
 use App\Models\User;
 use App\Notifications\PurgeCorbeillesNotification;
+use App\Support\ResourceAccess;
 use Illuminate\Console\Command;
 
 /**
@@ -53,10 +57,17 @@ use Illuminate\Console\Command;
  * RecetteDossierController::purgerAnciennes()).
  *
  * Aucun utilisateur authentifié dans ce contexte (tâche planifiée) : les
- * méthodes purgerAnciennes() de chaque contrôleur n'exécutent donc jamais de
- * vérification ResourceAccess ni de redirection, contrairement à
- * viderCorbeille() — cette commande elle-même est le seul point de contrôle
- * (réservée à l'admin via le réglage qui l'active).
+ * méthodes purgerAnciennes() de chaque contrôleur ne doivent donc jamais
+ * échouer sur une vérification ResourceAccess ni une redirection, contrairement
+ * à viderCorbeille() — cette commande elle-même est le seul point de contrôle
+ * (réservée à l'admin via le réglage qui l'active). Chaque contrôleur vérifie
+ * pourtant ce droit dans SON CONSTRUCTEUR (pas seulement dans
+ * viderCorbeille()), donc app(XxxController::class) suffit à déclencher un
+ * abort(403) avant même d'atteindre purgerAnciennes() : voir purger()
+ * ci-dessous, qui enveloppe chaque appel dans
+ * ResourceAccess::pendantTachePlanifiee() pour neutraliser spécifiquement
+ * cette vérification, sans toucher à Auth::user() (App\Models\Concerns\
+ * Auditable continue donc de journaliser ces suppressions sans utilisateur).
  */
 class PurgerCorbeilles extends Command
 {
@@ -118,13 +129,32 @@ class PurgerCorbeilles extends Command
             'Filières' => fn () => app(ReferentielController::class)->purgerAnciennes('filieres', $jours),
             'Niveaux' => fn () => app(ReferentielController::class)->purgerAnciennes('niveaux', $jours),
             'Années académiques' => fn () => app(ReferentielController::class)->purgerAnciennes('annees-academiques', $jours),
+            // "Document INGRIDD" — Curricula (App\Models\Programme, URL
+            // propre, voir App\Support\CorbeillesGlobales) ET Syllabus
+            // (App\Models\ProgrammeModule, corbeille NESTED par programme,
+            // sans URL unique — cette purge planifiée balaie malgré tout
+            // TOUS les programmes à la fois, voir SyllabusController::
+            // purgerAnciennes()).
+            'Curricula' => fn () => app(ProgrammeController::class)->purgerAnciennes($jours),
+            'Syllabus' => fn () => app(SyllabusController::class)->purgerAnciennes($jours),
+            // Conseil scientifique / Conseil d'établissement — même principe
+            // que "Filières"/"Niveaux"/"Années académiques" ci-dessus : un
+            // seul contrôleur partagé, purgerAnciennes() prend le slug en
+            // premier argument (voir le docblock d'App\Http\Controllers\ConseilController).
+            'Conseil scientifique' => fn () => app(ConseilController::class)->purgerAnciennes('scientifique', $jours),
+            "Conseil d'établissement" => fn () => app(ConseilController::class)->purgerAnciennes('etablissement', $jours),
         ];
 
         $supprimesTotal = 0;
         $ignoresTotal = 0;
 
         foreach ($appels as $libelle => $appel) {
-            $resultat = $appel();
+            // Voir le docblock de la classe : app(XxxController::class)
+            // déclenche à lui seul le abort_unless(ResourceAccess::can(...))
+            // du constructeur du contrôleur, avant même d'atteindre
+            // purgerAnciennes() — pendantTachePlanifiee() neutralise
+            // uniquement cette vérification pour la durée de cet appel.
+            $resultat = ResourceAccess::pendantTachePlanifiee($appel);
 
             if ($resultat['supprimes'] > 0 || $resultat['ignores'] > 0) {
                 $this->info("{$libelle} : {$resultat['supprimes']} supprimé(s), {$resultat['ignores']} ignoré(s).");

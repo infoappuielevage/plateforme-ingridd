@@ -687,6 +687,37 @@ class EtudiantControllerTest extends TestCase
         $this->assertSame(1, $etudiant->inscriptions()->count());
     }
 
+    /**
+     * Le flash "resultatImport" existait déjà côté serveur mais n'était
+     * affiché QUE sur l'écran d'import lui-même (resources/views/gestion/
+     * etudiants/import.blade.php) — jamais sur la liste, alors qu'import()
+     * redirige justement vers CELLE-CI une fois terminé : personne ne
+     * voyait donc jamais ce résumé. Même bug que
+     * PvSoutenanceController::import(), corrigé ici par cohérence. Ce test
+     * SUIT la redirection (->followingRedirects()) pour vérifier que le
+     * résumé est désormais bien visible sur l'écran réellement affiché
+     * après un import.
+     */
+    public function test_le_resume_de_limport_est_visible_sur_la_liste_apres_redirection(): void
+    {
+        $admin = User::factory()->admin()->create();
+        AnneeAcademique::factory()->create(['libelle' => '2025-2026']);
+        Niveau::factory()->create(['code' => 'L1']);
+        Filiere::factory()->create(['code' => 'INFO']);
+
+        $fichier = $this->fichierExcelUploade(
+            ['Matricule', 'Nom', 'Prénoms', 'Année académique', 'Niveau', 'Filière'],
+            [['ING-NOUVEAU', 'Sawadogo', 'Ibrahim', '2025-2026', 'L1', 'INFO']]
+        );
+
+        $this->actingAs($admin)
+            ->followingRedirects()
+            ->post(route('gestion.etudiants.import'), ['fichier' => $fichier])
+            ->assertOk()
+            ->assertSee('1', false)
+            ->assertSee('dossier(s) créé');
+    }
+
     /** Matricule connu → identité mise à jour, inscription de l'année ajoutée SI elle n'existe pas déjà. */
     public function test_import_met_a_jour_un_etudiant_existant(): void
     {

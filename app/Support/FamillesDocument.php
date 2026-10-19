@@ -81,4 +81,32 @@ class FamillesDocument
     {
         return array_key_exists($onglet, self::onglets()) ? $onglet : 'tous';
     }
+
+    /**
+     * Onglets où Filière/Niveau ont un sens réel pour les documents qui s'y
+     * trouvent — demande explicite du client ("revoir les filtres pour bien
+     * adapter") : sur Gouvernance/RH-Personnel/Administratif, ces champs
+     * restent systématiquement vides (voir DocumentSeeder, section
+     * "documents administratifs génériques", explicitement commentée "sans
+     * filière/niveau/année"), si bien que les filtres Filière/Niveau et la
+     * colonne composite "Filière / Niveau / Année" du tableau (voir
+     * resources/views/gestion/documents/index.blade.php) n'y servaient à
+     * rien — et écrasaient l'en-tête du tableau sur trois lignes.
+     *
+     * "Année académique", elle, reste pertinente partout (ex. PV_REUNION,
+     * dans "Gouvernance", garde une année académique — voir
+     * App\Http\Controllers\ReunionController) : seules Filière/Niveau sont
+     * masquées ailleurs qu'ici. "Tous" les affiche également : il mélange
+     * toutes les familles, impossible de savoir à l'avance si une ligne
+     * donnée en a besoin.
+     *
+     * Les valeurs filiere_id/niveau_id restent acceptées côté serveur si
+     * elles arrivent quand même dans l'URL (ancien lien/favori) —
+     * DocumentController::requeteListe() ne change pas, seul l'AFFICHAGE du
+     * filtre/de la colonne s'adapte ici.
+     */
+    public static function afficheFiliereNiveau(string $onglet): bool
+    {
+        return in_array($onglet, ['tous', 'academique', 'diplomes_attestations'], true);
+    }
 }

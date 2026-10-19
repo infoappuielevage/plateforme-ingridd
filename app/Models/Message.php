@@ -20,7 +20,15 @@ class Message extends Model
         'auteur_id',
         'titre',
         'contenu',
+        'supprime_le',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'supprime_le' => 'datetime',
+        ];
+    }
 
     public function conversation(): BelongsTo
     {
@@ -36,5 +44,11 @@ class Message extends Model
     public function nomAuteur(): string
     {
         return $this->auteur?->name ?? 'Utilisateur supprimé';
+    }
+
+    /** Voir le docblock de la migration 2026_10_26_000001 : vrai une fois le message supprimé (manuellement ou par la purge automatique des messages éphémères). */
+    public function estSupprime(): bool
+    {
+        return $this->supprime_le !== null;
     }
 }

@@ -238,6 +238,108 @@
     </div>
 </div>
 
+{{-- Retrait PHYSIQUE de l'attestation de succès — EXACT MIROIR de la carte
+     "Retrait du diplôme" ci-dessus (demande explicite du client, "comme pour
+     le diplôme"), mêmes champs/même logique sur ses propres colonnes
+     attestation_succes_* (voir le docblock d'App\Models\PvSoutenance). Les
+     identifiants DOM (select/groupe/collapse) sont suffixés "-attestation"
+     pour ne jamais entrer en conflit avec ceux de la carte "diplôme". --}}
+<div class="card shadow-sm mb-3">
+    <div class="card-header header-accent d-flex align-items-center gap-2">
+        <i class="bi bi-patch-check"></i> Retrait de l'attestation de succès
+    </div>
+    <div class="card-body">
+        @if ($pvSoutenance->estAttestationSuccesRetiree())
+            <div class="row g-3 align-items-start">
+                <div class="col-md-3">
+                    <div class="text-muted small">Statut</div>
+                    <div><span class="badge text-bg-success">Retirée</span></div>
+                </div>
+                <div class="col-md-4">
+                    <div class="text-muted small">Retirée par</div>
+                    <div>{{ $pvSoutenance->attestationSuccesRetirantLibelle() }}</div>
+                </div>
+                <div class="col-md-3">
+                    <div class="text-muted small">Date de retrait</div>
+                    <div>{{ $pvSoutenance->attestation_succes_date_retrait?->format('d/m/Y') }}</div>
+                </div>
+                <div class="col-md-12">
+                    <span class="text-muted small">
+                        Enregistré par {{ $pvSoutenance->attestationSuccesRetraitEnregistrePar?->name ?? '—' }}
+                        le {{ $pvSoutenance->attestation_succes_retrait_enregistre_le?->format('d/m/Y à H:i') }}
+                    </span>
+                </div>
+            </div>
+            @if ($peutModifier)
+                <div class="d-flex gap-2 mt-3">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#formRetraitAttestationSucces">
+                        <i class="bi bi-pencil"></i> Corriger
+                    </button>
+                    <form method="POST" action="{{ route('gestion.pv-soutenances.retrait-attestation-succes.destroy', $pvSoutenance->id) }}"
+                          onsubmit="return confirm('Annuler le retrait de cette attestation de succès ?');">
+                        @csrf
+                        @method('DELETE')
+                        <button type="submit" class="btn btn-sm btn-outline-danger">
+                            <i class="bi bi-arrow-counterclockwise"></i> Annuler le retrait
+                        </button>
+                    </form>
+                </div>
+            @endif
+        @else
+            <span class="badge text-bg-warning">Non retirée</span>
+            @if ($peutModifier)
+                <button type="button" class="btn btn-sm btn-primary ms-2" data-bs-toggle="collapse" data-bs-target="#formRetraitAttestationSucces">
+                    <i class="bi bi-check2-circle"></i> Enregistrer le retrait
+                </button>
+            @endif
+        @endif
+
+        @if ($peutModifier)
+            <div class="collapse {{ $errors->has('attestation_succes_retirant') || $errors->has('attestation_succes_nom_retirant') || $errors->has('attestation_succes_date_retrait') ? 'show' : '' }} mt-3" id="formRetraitAttestationSucces">
+                <form method="POST" action="{{ route('gestion.pv-soutenances.retrait-attestation-succes.store', $pvSoutenance->id) }}" class="row g-3 border-top pt-3">
+                    @csrf
+                    <div class="col-md-4">
+                        <label class="form-label">Qui est venu la chercher <span class="text-danger">*</span></label>
+                        <select name="attestation_succes_retirant" id="attestation_succes_retirant" class="form-select" required>
+                            <option value="">— Choisir —</option>
+                            @foreach (\App\Models\PvSoutenance::RETIRANTS as $valeur => $libelle)
+                                <option value="{{ $valeur }}" @selected(old('attestation_succes_retirant', $pvSoutenance->attestation_succes_retirant) === $valeur)>{{ $libelle }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-md-4" id="groupe-nom-retirant-attestation">
+                        <label class="form-label">Préciser (nom) <span class="text-danger">*</span></label>
+                        <input type="text" name="attestation_succes_nom_retirant" class="form-control" maxlength="150"
+                               value="{{ old('attestation_succes_nom_retirant', $pvSoutenance->attestation_succes_nom_retirant) }}">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Date de retrait <span class="text-danger">*</span></label>
+                        <input type="date" name="attestation_succes_date_retrait" class="form-control"
+                               value="{{ old('attestation_succes_date_retrait', $pvSoutenance->attestation_succes_date_retrait?->format('Y-m-d')) }}" required>
+                    </div>
+                    <div class="col-12">
+                        <button type="submit" class="btn btn-primary btn-sm">Enregistrer</button>
+                    </div>
+                </form>
+            </div>
+            <script>
+                (function () {
+                    const select = document.getElementById('attestation_succes_retirant');
+                    const groupe = document.getElementById('groupe-nom-retirant-attestation');
+                    if (!select || !groupe) return;
+
+                    function actualiser() {
+                        groupe.style.display = select.value === '{{ \App\Models\PvSoutenance::RETIRANT_AUTRE }}' ? '' : 'none';
+                    }
+
+                    select.addEventListener('change', actualiser);
+                    actualiser();
+                })();
+            </script>
+        @endif
+    </div>
+</div>
+
 {{-- Champs ajoutés depuis Référentiels > Champs supplémentaires (voir
      App\Models\ChampSupplementaire) — n'apparaît que si au moins un champ
      s'applique à ce niveau. --}}

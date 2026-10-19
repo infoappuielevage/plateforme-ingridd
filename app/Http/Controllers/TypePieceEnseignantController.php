@@ -1,0 +1,158 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Http\Controllers\Concerns\ListeTriable;
+use App\Models\TypePieceEnseignant;
+use App\Support\ResourceAccess;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+
+/**
+ * Référentiel des pièces attendues dans un dossier "Enseignant" — MIROIR
+ * volontaire de App\Http\Controllers\TypePiecePersonnelController (voir son
+ * docblock pour le détail des choix communs). Contrôleur séparé (demande
+ * explicite du client, deux modules distincts).
+ */
+class TypePieceEnseignantController extends Controller
+{
+    use ListeTriable;
+
+    public function index(Request $request): View
+    {
+        abort_unless(ResourceAccess::can('types_pieces_enseignant', 'view'), 403);
+
+        $corbeille = $request->boolean('corbeille');
+
+        $colonnesTriables = $this->colonnesTriables();
+        $triResolu = $this->resoudreTri($request, $colonnesTriables, 'ordre', 'asc');
+
+        $requete = TypePieceEnseignant::query()->when($corbeille, fn ($q) => $q->onlyTrashed());
+        $this->appliquerTri($requete, $colonnesTriables, $triResolu);
+
+        $types = $requete->paginate(8)->withQueryString();
+
+        return view('gestion.types-pieces-enseignant.index', [
+            'types' => $types,
+            'corbeille' => $corbeille,
+            'corbeillePeutEtreVidee' => $corbeille && TypePieceEnseignant::onlyTrashed()->exists(),
+            'triActuel' => $triResolu[0],
+            'directionActuelle' => $triResolu[1],
+        ]);
+    }
+
+    /** @return array<string, string> */
+    protected function colonnesTriables(): array
+    {
+        return [
+            'code' => 'code',
+            'libelle' => 'libelle',
+            'ordre' => 'ordre',
+            'actif' => 'actif',
+        ];
+    }
+
+    public function create(): View
+    {
+        abort_unless(ResourceAccess::can('types_pieces_enseignant', 'create'), 403);
+
+        return view('gestion.types-pieces-enseignant.form', ['type' => null]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_pieces_enseignant', 'create'), 403);
+
+        $type = TypePieceEnseignant::create($this->valider($request, null));
+        $type->synchroniserCasesRetroactives();
+
+        return redirect()->route('gestion.types-pieces-enseignant.index')->with('succes', 'Type de pièce ajouté.');
+    }
+
+    public function edit(TypePieceEnseignant $typePieceEnseignant): View
+    {
+        abort_unless(ResourceAccess::can('types_pieces_enseignant', 'edit'), 403);
+
+        return view('gestion.types-pieces-enseignant.form', ['type' => $typePieceEnseignant]);
+    }
+
+    public function update(Request $request, TypePieceEnseignant $typePieceEnseignant): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_pieces_enseignant', 'edit'), 403);
+
+        $typePieceEnseignant->update($this->valider($request, $typePieceEnseignant));
+        $typePieceEnseignant->synchroniserCasesRetroactives();
+
+        return redirect()->route('gestion.types-pieces-enseignant.index')->with('succes', 'Type de pièce modifié.');
+    }
+
+    public function destroy(TypePieceEnseignant $typePieceEnseignant): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_pieces_enseignant', 'delete'), 403);
+
+        if ($typePieceEnseignant->fichiers()->whereNotNull('document_id')->exists()) {
+            return back()->withErrors([
+                'suppression' => 'Ce type est encore utilisé par au moins un document déposé : impossible de le mettre à la corbeille.',
+            ]);
+        }
+
+        $typePieceEnseignant->delete();
+
+        return back()->with('succes', 'Type de pièce mis à la corbeille.');
+    }
+
+    public function restore(int $id): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_pieces_enseignant', 'delete'), 403);
+
+        $type = TypePieceEnseignant::onlyTrashed()->findOrFail($id);
+        $type->restore();
+        $type->synchroniserCasesRetroactives();
+
+        return back()->with('succes', 'Type de pièce restauré.');
+    }
+
+    public function forceDestroy(int $id): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_pieces_enseignant', 'delete_definitif'), 403);
+
+        TypePieceEnseignant::onlyTrashed()->findOrFail($id)->forceDelete();
+
+        return back()->with('succes', 'Type de pièce supprimé définitivement.');
+    }
+
+    public function viderCorbeille(): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_pieces_enseignant', 'delete_definitif'), 403);
+
+        $types = TypePieceEnseignant::onlyTrashed()->get();
+
+        foreach ($types as $type) {
+            $type->forceDelete();
+        }
+
+        return back()->with('succes', $types->count().' type(s) de pièce supprimé(s) définitivement.');
+    }
+
+    protected function valider(Request $request, ?TypePieceEnseignant $type): array
+    {
+        $donnees = $request->validate([
+            'code' => [
+                $type ? 'nullable' : 'required', 'string', 'max:50',
+                Rule::unique('types_pieces_enseignant', 'code')->ignore($type?->id),
+            ],
+            'libelle' => ['required', 'string', 'max:150'],
+            'ordre' => ['required', 'integer', 'min:0'],
+        ]);
+
+        $donnees['actif'] = $request->boolean('actif');
+
+        if ($type) {
+            unset($donnees['code']);
+        }
+
+        return $donnees;
+    }
+}

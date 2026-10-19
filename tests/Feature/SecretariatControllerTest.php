@@ -27,19 +27,20 @@ class SecretariatControllerTest extends TestCase
 {
     use RefreshDatabase;
 
+    /** BORDEREAU plutôt que CONTRAT : ce dernier a rejoint les types à écran dédié depuis (voir App\Support\TypesEcranDedie), plus accessible via cette route générique (404, voir le test plus bas). */
     public function test_la_page_dun_type_ne_montre_que_les_documents_de_ce_type(): void
     {
         $admin = User::factory()->admin()->create();
-        $contrat = TypeDocument::factory()->create(['code' => 'CONTRAT', 'libelle' => 'Contrats']);
+        $bordereau = TypeDocument::factory()->create(['code' => 'BORDEREAU', 'libelle' => 'Bordereau']);
         $courrier = TypeDocument::factory()->create(['code' => 'COURRIER', 'libelle' => 'Courrier']);
 
-        $documentContrat = Document::factory()->create(['type_document_id' => $contrat->id, 'nom_original' => 'contrat-visible.pdf']);
+        $documentBordereau = Document::factory()->create(['type_document_id' => $bordereau->id, 'nom_original' => 'bordereau-visible.pdf']);
         $documentCourrier = Document::factory()->create(['type_document_id' => $courrier->id, 'nom_original' => 'courrier-absent.pdf']);
 
         $this->actingAs($admin)
-            ->get(route('gestion.secretariat', ['code' => 'CONTRAT']))
+            ->get(route('gestion.secretariat', ['code' => 'BORDEREAU']))
             ->assertOk()
-            ->assertSee('contrat-visible.pdf')
+            ->assertSee('bordereau-visible.pdf')
             ->assertDontSee('courrier-absent.pdf');
     }
 

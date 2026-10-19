@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\AnneeAcademique;
 use App\Models\Document;
+use App\Models\Enseignant;
 use App\Models\Filiere;
+use App\Models\Grade;
 use App\Models\Niveau;
 use App\Models\Role;
 use App\Models\User;
@@ -17,9 +19,12 @@ use Tests\TestCase;
 /**
  * App\Http\Controllers\ReferentielController — remplace FiliereResource/
  * NiveauResource/AnneeAcademiqueResource sur demande du client (plus de
- * Filament). Un seul contrôleur générique pour les trois, voir son docblock —
- * ces tests couvrent donc les trois référentiels via un fournisseur de
- * données plutôt que trois classes de test quasi identiques.
+ * Filament). Un seul contrôleur générique pour les trois (+ Grades depuis
+ * la demande explicite du client "mettre en place une liste déroulante"
+ * pour le grade des enseignants, voir le docblock de
+ * App\Http\Controllers\ReferentielController::DEFINITIONS), voir son
+ * docblock — ces tests couvrent donc les quatre référentiels via un
+ * fournisseur de données plutôt que des classes de test quasi identiques.
  */
 class ReferentielControllerTest extends TestCase
 {
@@ -34,6 +39,7 @@ class ReferentielControllerTest extends TestCase
             'filieres' => ['filieres', Filiere::class],
             'niveaux' => ['niveaux', Niveau::class],
             'annees-academiques' => ['annees-academiques', AnneeAcademique::class],
+            'grades' => ['grades', Grade::class],
         ];
     }
 
@@ -128,6 +134,44 @@ class ReferentielControllerTest extends TestCase
             ->assertSessionHasErrors('suppression');
 
         $this->assertNull($filiere->fresh()->deleted_at);
+    }
+
+    /**
+     * Pendant de test_impossible_de_mettre_a_la_corbeille_un_referentiel_encore_utilise()
+     * pour le référentiel 'grades' ('sans_documents' => true, voir
+     * DEFINITIONS) : un grade n'a pas de relation documents(), mais reste
+     * protégé via `tables_referencees` (ici `enseignants`.`grade_id`) — même
+     * garde-fou, chemin de code différent (voir encoreUtilise()).
+     */
+    public function test_impossible_de_mettre_a_la_corbeille_un_grade_encore_utilise_par_un_enseignant(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $grade = Grade::factory()->create();
+        Enseignant::factory()->create(['grade_id' => $grade->id]);
+
+        $this->actingAs($admin)
+            ->delete(route('gestion.referentiels.destroy', ['referentiel' => 'grades', 'id' => $grade->id]))
+            ->assertRedirect()
+            ->assertSessionHasErrors('suppression');
+
+        $this->assertNull($grade->fresh()->deleted_at);
+    }
+
+    /** Un grade non utilisé par aucun enseignant se met à la corbeille normalement — même 'sans_documents' que ci-dessus. */
+    public function test_corbeille_puis_restauration_dun_grade_non_utilise(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $grade = Grade::factory()->create();
+
+        $this->actingAs($admin)
+            ->delete(route('gestion.referentiels.destroy', ['referentiel' => 'grades', 'id' => $grade->id]))
+            ->assertRedirect();
+        $this->assertNotNull($grade->fresh()->deleted_at);
+
+        $this->actingAs($admin)
+            ->post(route('gestion.referentiels.restore', ['referentiel' => 'grades', 'id' => $grade->id]))
+            ->assertRedirect();
+        $this->assertNull($grade->fresh()->deleted_at);
     }
 
     public function test_corbeille_puis_restauration_dun_referentiel_non_utilise(): void
@@ -347,6 +391,32 @@ class ReferentielControllerTest extends TestCase
         $cle = $referentiel === 'annees-academiques' ? 'libelle' : 'code';
         $valeur = $referentiel === 'annees-academiques' ? '2030-2031' : 'NOUV';
         $this->assertDatabaseHas((new $modele)->getTable(), [$cle => $valeur]);
+    }
+
+    /**
+     * Le flash "resultatImport" existait déjà côté serveur mais n'était
+     * affiché QUE sur l'écran d'import lui-même (resources/views/gestion/
+     * referentiels/import.blade.php) — jamais sur la liste, alors
+     * qu'import() redirige justement vers CELLE-CI une fois terminé :
+     * personne ne voyait donc jamais ce résumé. Même bug que
+     * PvSoutenanceController::import(), corrigé ici par cohérence. Ce test
+     * SUIT la redirection (->followingRedirects()) pour vérifier que le
+     * résumé est désormais bien visible sur l'écran réellement affiché
+     * après un import — un seul référentiel suffit, la vue est partagée par
+     * tous (resources/views/gestion/referentiels/index.blade.php).
+     */
+    public function test_le_resume_de_limport_est_visible_sur_la_liste_apres_redirection(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $fichier = $this->fichierExcelUploade(['Code', 'Libellé', 'Ordre', 'Actif'], [['NOUV', 'Nouveau', 1, 'oui']]);
+
+        $this->actingAs($admin)
+            ->followingRedirects()
+            ->post(route('gestion.referentiels.import', ['referentiel' => 'filieres']), ['fichier' => $fichier])
+            ->assertOk()
+            ->assertSee('1', false)
+            ->assertSee('créé');
     }
 
     /** Une ligne déjà connue MET À JOUR plutôt que de dupliquer — le code lui-même ne change jamais après création (même règle que valider()). */

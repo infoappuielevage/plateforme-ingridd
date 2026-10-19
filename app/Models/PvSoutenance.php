@@ -46,6 +46,15 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * (saisie à la main, la date où la personne a physiquement pris le diplôme)
  * et `diplome_retrait_enregistre_le` (toujours "maintenant", jamais modifiable
  * à la main — quand un utilisateur connecté a saisi cette information).
+ *
+ * Retrait de l'attestation de succès : EXACT MIROIR du mécanisme ci-dessus
+ * (demande explicite du client, "comme pour le diplôme") — voir le docblock
+ * de la migration
+ * 2026_10_29_000002_add_retrait_attestation_succes_to_pv_soutenances_table.php.
+ * `attestation_succes_retirant`/`attestation_succes_nom_retirant` réutilisent
+ * les MÊMES constantes RETIRANT_ETUDIANT, RETIRANT_AUTRE et RETIRANTS que le
+ * diplôme (le sens de "qui est venu le chercher" ne change pas selon le
+ * document), seules les colonnes de date/case/enregistrement sont dédiées.
  */
 class PvSoutenance extends Model
 {
@@ -139,6 +148,11 @@ class PvSoutenance extends Model
         'diplome_date_retrait',
         'diplome_retrait_enregistre_par_id',
         'diplome_retrait_enregistre_le',
+        'attestation_succes_retirant',
+        'attestation_succes_nom_retirant',
+        'attestation_succes_date_retrait',
+        'attestation_succes_retrait_enregistre_par_id',
+        'attestation_succes_retrait_enregistre_le',
     ];
 
     protected function casts(): array
@@ -149,6 +163,8 @@ class PvSoutenance extends Model
             'moyenne' => 'decimal:2',
             'diplome_date_retrait' => 'date',
             'diplome_retrait_enregistre_le' => 'datetime',
+            'attestation_succes_date_retrait' => 'date',
+            'attestation_succes_retrait_enregistre_le' => 'datetime',
             'deleted_at' => 'datetime',
         ];
     }
@@ -221,6 +237,32 @@ class PvSoutenance extends Model
         }
 
         if ($this->diplome_retirant === self::RETIRANT_ETUDIANT) {
+            return self::RETIRANTS[self::RETIRANT_ETUDIANT];
+        }
+
+        return null;
+    }
+
+    /** L'utilisateur connecté qui a SAISI le retrait de l'attestation de succès — EXACT MIROIR de diplomeRetraitEnregistrePar(). */
+    public function attestationSuccesRetraitEnregistrePar(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'attestation_succes_retrait_enregistre_par_id');
+    }
+
+    /** L'attestation de succès a-t-elle été physiquement retirée ? EXACT MIROIR de estDiplomeRetire(). */
+    public function estAttestationSuccesRetiree(): bool
+    {
+        return $this->attestation_succes_date_retrait !== null;
+    }
+
+    /** "L'étudiant lui-même" ou le nom précisé pour "Une autre personne" — null si l'attestation n'a pas encore été retirée. EXACT MIROIR de diplomeRetirantLibelle(). */
+    public function attestationSuccesRetirantLibelle(): ?string
+    {
+        if ($this->attestation_succes_retirant === self::RETIRANT_AUTRE) {
+            return $this->attestation_succes_nom_retirant ?: 'Autre personne (nom non précisé)';
+        }
+
+        if ($this->attestation_succes_retirant === self::RETIRANT_ETUDIANT) {
             return self::RETIRANTS[self::RETIRANT_ETUDIANT];
         }
 

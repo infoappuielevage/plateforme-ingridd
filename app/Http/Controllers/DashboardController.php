@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Document;
 use App\Models\Filiere;
+use App\Models\Personnel;
 use App\Models\Role;
 use App\Models\TypeDocument;
 use App\Models\User;
@@ -48,25 +49,49 @@ class DashboardController extends Controller
         // gestion/dashboard.blade.php), mais pas les cartes ni cette liste.
         $peutVoirDocuments = ResourceAccess::can('documents', 'view');
 
-        $espaceDisque = $this->espaceDisque();
+        // "Mon dossier" — demande explicite du client (voir le docblock de
+        // App\Http\Controllers\MonDossierPersonnelController). Chargé une
+        // seule fois ici, réutilisé pour $tableauDeBordSimplifie ci-dessous
+        // ET pour la carte dédiée (voir resources/views/gestion/dashboard.blade.php).
+        $monDossierPersonnel = Personnel::query()->where('user_id', Auth::id())->with('fichiers')->first();
 
-        $cartes = [
-            [
+        // Tableau de bord simplifié — demande explicite du client : "pour
+        // les agents qui n'auront pas d'autre tâche à faire sur la
+        // plateforme, revoir le tableau de bord... ne pas afficher par
+        // exemple les types actifs, l'espace de stockage". Un "agent
+        // dossier uniquement" = lié à une fiche Personnel (sinon ce
+        // compte n'a de toute façon RIEN à voir avec les ressources
+        // humaines) ET dont le rôle n'a AUCUN droit ResourceAccess, sur
+        // AUCUNE ressource (voir ResourceAccess::roleADesDroits()) — un
+        // compte "secrétariat"/"chargée de cours" (qui a d'autres tâches)
+        // garde le tableau de bord complet, EN PLUS de sa carte "Mon
+        // dossier personnel" (voir plus bas, jamais conditionnée par
+        // $tableauDeBordSimplifie).
+        $tableauDeBordSimplifie = Auth::user()?->role !== User::ROLE_ADMIN
+            && $monDossierPersonnel !== null
+            && ! ResourceAccess::roleADesDroits(Auth::user()->role);
+
+        $cartes = [];
+
+        if (! $tableauDeBordSimplifie) {
+            $espaceDisque = $this->espaceDisque();
+
+            $cartes[] = [
                 'label' => 'Types actifs',
                 'valeur' => TypeDocument::query()->where('actif', true)->count(),
                 'description' => null,
                 'icone' => 'bi-tags',
                 'accent' => true,
-            ],
-            [
+            ];
+            $cartes[] = [
                 'label' => 'Espace de stockage',
                 'valeur' => Formatage::octets((int) Document::query()->sum('taille')),
                 'description' => $espaceDisque['description'],
                 'icone' => 'bi-server',
                 'accent' => false,
                 'alerte' => $espaceDisque['alerte'],
-            ],
-        ];
+            ];
+        }
 
         // Jamais les documents d'un écran dédié dans les chiffres ci-dessous
         // (voir App\Support\TypesEcranDedie) : le droit générique
@@ -175,6 +200,8 @@ class DashboardController extends Controller
             'documentsRecents' => $documentsRecents,
             'graphiques' => $peutVoirDocuments ? $this->graphiques($typeDiplomeAttestationIds) : [],
             'monCompte' => $this->monCompte(),
+            'monDossierPersonnel' => $monDossierPersonnel,
+            'tableauDeBordSimplifie' => $tableauDeBordSimplifie,
             'calendrier' => $this->calendrier(),
         ]);
     }

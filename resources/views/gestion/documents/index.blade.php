@@ -42,11 +42,32 @@
     </div>
 </div>
 
+{{-- Onglets par famille de documents (voir App\Support\FamillesDocument) —
+     design réaligné sur les onglets "pastilles pleines" déjà utilisés
+     ailleurs (PV de soutenance par niveau, PV de réunion par année
+     académique, Recettes) : demande explicite du client ("revoir le
+     design... comme pour pv des réunion avec des scroller, couleur").
+     C'était d'ailleurs déjà le principe DOCUMENTÉ comme partagé dans le
+     docblock des onglets de resources/views/gestion/pv-soutenances/index.blade.php
+     ("même principe que ... documents/index.blade.php"), jamais appliqué
+     ici jusqu'à présent — simple <ul class="nav nav-tabs"> Bootstrap nu.
+
+     "Tous" réutilise directement .niveau-tab-tous (déjà générique, voir
+     public/css/style.css) ; chaque autre famille reçoit sa propre couleur
+     dédiée sous .famille-tab-<clé> (jamais .niveau-tab-*/.recette-tab-*,
+     réservées à leurs écrans respectifs).
+
+     .nav-tabs-scroll (en plus de .nav-tabs-niveaux, jamais à sa place,
+     voir le commentaire de cette classe dans style.css) : les 6 onglets, le
+     plus long libellé ("Diplômes / Attestations") compris, débordaient déjà
+     sur un écran étroit — ils restent donc sur une seule ligne qui défile
+     horizontalement plutôt que de passer à la ligne, comme pour PV de
+     réunion. --}}
 @unless ($corbeille)
-    <ul class="nav nav-tabs mb-3">
+    <ul class="nav nav-tabs-niveaux nav-tabs-scroll mb-3">
         @foreach ($onglets as $cle => $donnees)
             <li class="nav-item">
-                <a class="nav-link {{ $onglet === $cle ? 'active' : '' }}"
+                <a class="nav-link {{ $cle === 'tous' ? 'niveau-tab-tous' : 'famille-tab-'.$cle }} {{ $onglet === $cle ? 'active' : '' }}"
                    href="{{ route('gestion.documents.index', array_merge(request()->except('page'), ['onglet' => $cle])) }}">
                     {{ $donnees['label'] }}
                 </a>
@@ -56,7 +77,13 @@
 @endunless
 
 <div class="card shadow-sm p-3 mb-3">
-    <form method="GET" action="{{ route('gestion.documents.index') }}" class="row g-2 align-items-end">
+    {{-- .form-filtres-auto (voir le script en bas de layouts/gestion.blade.php)
+         — demande explicite du client ("les filtres ne sont pas automatique,
+         genre en même temps quand on saisie") : chaque select se soumet dès
+         qu'il change, le champ Recherche suit la frappe après un court délai.
+         Le bouton loupe reste malgré tout (fonctionne toujours sans JS, et
+         permet de forcer une recherche immédiatement sans attendre le délai). --}}
+    <form method="GET" action="{{ route('gestion.documents.index') }}" class="row g-2 align-items-end form-filtres-auto">
         @if ($corbeille)
             <input type="hidden" name="corbeille" value="1">
         @endif
@@ -64,13 +91,13 @@
             <input type="hidden" name="onglet" value="{{ $onglet }}">
         @endif
 
-        <div class="col-md-3">
+        <div class="{{ $afficheFiliereNiveau ? 'col-md-3' : 'col-md-5' }}">
             <label class="form-label small">Recherche</label>
             <input type="text" name="recherche" class="form-control" placeholder="Description, nom du fichier, titulaire..."
                    value="{{ request('recherche') }}">
         </div>
 
-        <div class="col-md-2">
+        <div class="{{ $afficheFiliereNiveau ? 'col-md-2' : 'col-md-3' }}">
             <label class="form-label small">Type</label>
             <select name="type_document_id" class="form-select">
                 <option value="">— Tous —</option>
@@ -80,27 +107,35 @@
             </select>
         </div>
 
-        <div class="col-md-2">
-            <label class="form-label small">Filière</label>
-            <select name="filiere_id" class="form-select">
-                <option value="">— Toutes —</option>
-                @foreach ($filieres as $filiere)
-                    <option value="{{ $filiere->id }}" @selected(request('filiere_id') == $filiere->id)>{{ $filiere->libelle }}</option>
-                @endforeach
-            </select>
-        </div>
+        {{-- Filière/Niveau : masqués sur les onglets dont les documents n'en
+             ont structurellement jamais (Gouvernance, RH/Personnel,
+             Administratif — voir App\Support\FamillesDocument::
+             afficheFiliereNiveau()), demande explicite du client. Les
+             colonnes Recherche/Type/Année ci-dessus et ci-dessous
+             s'élargissent pour occuper l'espace laissé libre. --}}
+        @if ($afficheFiliereNiveau)
+            <div class="col-md-2">
+                <label class="form-label small">Filière</label>
+                <select name="filiere_id" class="form-select">
+                    <option value="">— Toutes —</option>
+                    @foreach ($filieres as $filiere)
+                        <option value="{{ $filiere->id }}" @selected(request('filiere_id') == $filiere->id)>{{ $filiere->libelle }}</option>
+                    @endforeach
+                </select>
+            </div>
 
-        <div class="col-md-2">
-            <label class="form-label small">Niveau</label>
-            <select name="niveau_id" class="form-select">
-                <option value="">— Tous —</option>
-                @foreach ($niveaux as $niveau)
-                    <option value="{{ $niveau->id }}" @selected(request('niveau_id') == $niveau->id)>{{ $niveau->libelle }}</option>
-                @endforeach
-            </select>
-        </div>
+            <div class="col-md-2">
+                <label class="form-label small">Niveau</label>
+                <select name="niveau_id" class="form-select">
+                    <option value="">— Tous —</option>
+                    @foreach ($niveaux as $niveau)
+                        <option value="{{ $niveau->id }}" @selected(request('niveau_id') == $niveau->id)>{{ $niveau->libelle }}</option>
+                    @endforeach
+                </select>
+            </div>
+        @endif
 
-        <div class="col-md-2">
+        <div class="{{ $afficheFiliereNiveau ? 'col-md-2' : 'col-md-3' }}">
             <label class="form-label small">Année académique</label>
             <select name="annee_academique_id" class="form-select">
                 <option value="">— Toutes —</option>
@@ -185,7 +220,16 @@
                         </th>
                     @endif
                     <th>Type</th>
-                    <th>Filière / Niveau / Année</th>
+                    {{-- Colonne adaptée par onglet (voir App\Support\FamillesDocument::
+                         afficheFiliereNiveau()) : "Filière / Niveau / Année" ne garde du
+                         sens que sur Tous/Académique/Diplômes — ailleurs, ces deux premiers
+                         champs sont toujours vides, d'où une colonne "Année" seule, et un
+                         "text-nowrap" ici pour que l'en-tête ne s'écrase plus sur 3 lignes. --}}
+                    @if ($afficheFiliereNiveau)
+                        <th class="text-nowrap">Filière / Niveau / Année</th>
+                    @else
+                        <th>Année</th>
+                    @endif
                     <x-th-triable cle="nom_original" libelle="Fichier" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.documents.index" />
                     <x-th-triable cle="ajoute_par" libelle="Ajouté par" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.documents.index" />
                     <x-th-triable cle="statut_retrait" libelle="Statut" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.documents.index" />
@@ -211,11 +255,15 @@
                                 <div class="text-muted small text-truncate" style="max-width: 260px;">{{ $document->description }}</div>
                             @endif
                         </td>
-                        <td class="text-muted small">
-                            {{ $document->filiere?->libelle ?? '—' }}<br>
-                            {{ $document->niveau?->libelle ?? '—' }}{{ $document->semestreLibelle() ? ' · '.$document->semestreLibelle() : '' }}<br>
-                            {{ $document->anneeAcademique?->libelle ?? '—' }}
-                        </td>
+                        @if ($afficheFiliereNiveau)
+                            <td class="text-muted small">
+                                {{ $document->filiere?->libelle ?? '—' }}<br>
+                                {{ $document->niveau?->libelle ?? '—' }}{{ $document->semestreLibelle() ? ' · '.$document->semestreLibelle() : '' }}<br>
+                                {{ $document->anneeAcademique?->libelle ?? '—' }}
+                            </td>
+                        @else
+                            <td class="text-muted small">{{ $document->anneeAcademique?->libelle ?? '—' }}</td>
+                        @endif
                         <td>
                             <div class="text-truncate" style="max-width: 220px;" title="{{ $document->nom_original }}">
                                 <i class="bi bi-file-earmark-text me-1"></i>{{ $document->nom_original }}

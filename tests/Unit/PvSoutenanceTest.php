@@ -80,4 +80,27 @@ class PvSoutenanceTest extends TestCase
         $nonRetire = new PvSoutenance();
         $this->assertNull($nonRetire->diplomeRetirantLibelle());
     }
+
+    /** estAttestationSuccesRetiree() — EXACT MIROIR de test_est_diplome_retire_se_base_sur_la_date_de_retrait() ci-dessus. */
+    public function test_est_attestation_succes_retiree_se_base_sur_la_date_de_retrait(): void
+    {
+        $nonRetiree = new PvSoutenance();
+        $this->assertFalse($nonRetiree->estAttestationSuccesRetiree());
+
+        $retiree = new PvSoutenance(['attestation_succes_date_retrait' => '2026-07-01']);
+        $this->assertTrue($retiree->estAttestationSuccesRetiree());
+    }
+
+    /** attestationSuccesRetirantLibelle() — EXACT MIROIR de test_diplome_retirant_libelle_selon_qui_est_venu() ci-dessus. */
+    public function test_attestation_succes_retirant_libelle_selon_qui_est_venu(): void
+    {
+        $parLetudiant = new PvSoutenance(['attestation_succes_retirant' => PvSoutenance::RETIRANT_ETUDIANT]);
+        $this->assertSame("L'étudiant lui-même", $parLetudiant->attestationSuccesRetirantLibelle());
+
+        $parAutre = new PvSoutenance(['attestation_succes_retirant' => PvSoutenance::RETIRANT_AUTRE, 'attestation_succes_nom_retirant' => 'Un cousin']);
+        $this->assertSame('Un cousin', $parAutre->attestationSuccesRetirantLibelle());
+
+        $nonRetiree = new PvSoutenance();
+        $this->assertNull($nonRetiree->attestationSuccesRetirantLibelle());
+    }
 }

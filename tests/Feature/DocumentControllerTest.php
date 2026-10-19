@@ -1198,21 +1198,26 @@ class DocumentControllerTest extends TestCase
             ->assertDontSee('pv.pdf');
     }
 
-    /** SYLLABUS_FILIERES plutôt que RELEVE_NOTES — même raison que le test précédent : un type à écran dédié n'apparaît plus JAMAIS ici, quel que soit l'onglet. */
+    /**
+     * SYLLABUS_FILIERES/COURRIER plutôt que RELEVE_NOTES/CONTRAT — même
+     * raison que le test précédent : un type à écran dédié (voir
+     * App\Support\TypesEcranDedie, CONTRAT en fait désormais partie)
+     * n'apparaît plus JAMAIS ici, quel que soit l'onglet.
+     */
     public function test_longlet_tous_montre_tous_les_types(): void
     {
         $admin = User::factory()->admin()->create();
 
-        $typeContrat = TypeDocument::factory()->create(['code' => 'CONTRAT']);
+        $typeCourrier = TypeDocument::factory()->create(['code' => 'COURRIER']);
         $typeSyllabus = TypeDocument::factory()->create(['code' => 'SYLLABUS_FILIERES']);
 
-        Document::factory()->create(['type_document_id' => $typeContrat->id, 'nom_original' => 'contrat.pdf']);
+        Document::factory()->create(['type_document_id' => $typeCourrier->id, 'nom_original' => 'courrier.pdf']);
         Document::factory()->create(['type_document_id' => $typeSyllabus->id, 'nom_original' => 'syllabus.pdf']);
 
         $this->actingAs($admin)
             ->get(route('gestion.documents.index', ['onglet' => 'tous']))
             ->assertOk()
-            ->assertSee('contrat.pdf')
+            ->assertSee('courrier.pdf')
             ->assertSee('syllabus.pdf');
     }
 
@@ -1226,5 +1231,100 @@ class DocumentControllerTest extends TestCase
             ->get(route('gestion.documents.index', ['onglet' => 'onglet_qui_nexiste_pas']))
             ->assertOk()
             ->assertSee('visible.pdf');
+    }
+
+    /**
+     * Filtres/colonne adaptés par onglet (voir App\Support\FamillesDocument::
+     * afficheFiliereNiveau()) — demande explicite du client ("revoir les
+     * filtres pour bien adapter") : Filière/Niveau n'ont aucun sens pour les
+     * documents administratifs (voir DocumentSeeder, "sans filière/niveau/
+     * année"), les filtres correspondants disparaissent. Année académique,
+     * elle, reste pertinente partout (ex. PV_REUNION en Gouvernance) et
+     * reste donc toujours affichée.
+     */
+    public function test_les_filtres_filiere_et_niveau_sont_masques_sur_longlet_administratif(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $reponse = $this->actingAs($admin)->get(route('gestion.documents.index', ['onglet' => 'administratif']));
+
+        $reponse->assertOk();
+        $reponse->assertDontSee('name="filiere_id"', false);
+        $reponse->assertDontSee('name="niveau_id"', false);
+        $reponse->assertSee('name="annee_academique_id"', false);
+    }
+
+    /** Même raisonnement, mêmes onglets concernés (voir App\Support\FamillesDocument::afficheFiliereNiveau()). */
+    public function test_les_filtres_filiere_et_niveau_sont_masques_sur_gouvernance_et_rh_personnel(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        foreach (['gouvernance', 'rh_personnel'] as $onglet) {
+            $reponse = $this->actingAs($admin)->get(route('gestion.documents.index', ['onglet' => $onglet]));
+
+            $reponse->assertOk();
+            $reponse->assertDontSee('name="filiere_id"', false);
+            $reponse->assertDontSee('name="niveau_id"', false);
+        }
+    }
+
+    /** Sur les onglets où les documents ont réellement une filière/un niveau, les filtres restent affichés comme avant. */
+    public function test_les_filtres_filiere_et_niveau_restent_affiches_sur_tous_academique_et_diplomes_attestations(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        foreach (['tous', 'academique', 'diplomes_attestations'] as $onglet) {
+            $reponse = $this->actingAs($admin)->get(route('gestion.documents.index', ['onglet' => $onglet]));
+
+            $reponse->assertOk();
+            $reponse->assertSee('name="filiere_id"', false);
+            $reponse->assertSee('name="niveau_id"', false);
+        }
+    }
+
+    /**
+     * La colonne composite "Filière / Niveau / Année" du tableau (toujours
+     * vide côté administratif, voir DocumentSeeder) s'écrasait sur 3 lignes
+     * dans son en-tête — elle se simplifie en une colonne "Année" seule sur
+     * les onglets où Filière/Niveau n'ont pas de sens.
+     */
+    public function test_la_colonne_du_tableau_se_simplifie_en_annee_sur_longlet_administratif(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $reponse = $this->actingAs($admin)->get(route('gestion.documents.index', ['onglet' => 'administratif']));
+
+        $reponse->assertOk();
+        $reponse->assertSee('<th>Année</th>', false);
+        $reponse->assertDontSee('Filière / Niveau / Année');
+    }
+
+    /** Sur "Académique", la colonne composite reste affichée telle quelle. */
+    public function test_la_colonne_du_tableau_reste_complete_sur_longlet_academique(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin)
+            ->get(route('gestion.documents.index', ['onglet' => 'academique']))
+            ->assertOk()
+            ->assertSee('Filière / Niveau / Année');
+    }
+
+    /**
+     * Demande explicite du client ("les filtres ne sont pas automatique,
+     * genre en même temps quand on saisie") — voir le script
+     * .form-filtres-auto en bas de layouts/gestion.blade.php, qui soumet
+     * tout formulaire marqué de cette classe dès qu'un select change ou
+     * qu'un champ texte est modifié. Simple garde-fou sur la présence de la
+     * classe : le comportement JS lui-même n'est pas testable en Feature.
+     */
+    public function test_le_formulaire_de_filtres_se_soumet_automatiquement(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin)
+            ->get(route('gestion.documents.index'))
+            ->assertOk()
+            ->assertSee('form-filtres-auto', false);
     }
 }

@@ -108,11 +108,12 @@ class PvSoutenanceController extends Controller
             $pv->decisionLibelle(),
             $pv->mention ? $pv->mentionLibelle() : null,
             $pv->estDiplomeRetire() ? 'Retiré le '.$pv->diplome_date_retrait->format('d/m/Y') : 'Non retiré',
+            $pv->estAttestationSuccesRetiree() ? 'Retirée le '.$pv->attestation_succes_date_retrait->format('d/m/Y') : 'Non retirée',
         ]);
 
         return FichiersExcel::exporter(
             'pv-soutenances-'.now()->format('Y-m-d').'.xlsx',
-            ['N° PV', 'Nom', 'Prénoms', 'Niveau', 'Filière', 'Date de soutenance', 'Décision', 'Mention', 'Diplôme'],
+            ['N° PV', 'Nom', 'Prénoms', 'Niveau', 'Filière', 'Date de soutenance', 'Décision', 'Mention', 'Diplôme', 'Attestation de succès'],
             $lignes
         );
     }
@@ -957,6 +958,53 @@ class PvSoutenanceController extends Controller
         ]);
 
         return back()->with('succes', 'Retrait du diplôme annulé.');
+    }
+
+    /**
+     * Enregistre (ou corrige) le retrait de l'attestation de succès — EXACT
+     * MIROIR de enregistrerRetraitDiplome() ci-dessus (demande explicite du
+     * client, "comme pour le diplôme"), voir le docblock de
+     * App\Models\PvSoutenance pour le détail des deux dates distinctes.
+     */
+    public function enregistrerRetraitAttestationSucces(Request $request, PvSoutenance $pvSoutenance): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('pv_soutenances', 'edit'), 403);
+
+        $donnees = $request->validate([
+            'attestation_succes_retirant' => ['required', Rule::in(array_keys(PvSoutenance::RETIRANTS))],
+            'attestation_succes_nom_retirant' => [
+                'nullable', 'string', 'max:150',
+                'required_if:attestation_succes_retirant,'.PvSoutenance::RETIRANT_AUTRE,
+            ],
+            'attestation_succes_date_retrait' => ['required', 'date'],
+        ]);
+
+        if ($donnees['attestation_succes_retirant'] === PvSoutenance::RETIRANT_ETUDIANT) {
+            $donnees['attestation_succes_nom_retirant'] = null;
+        }
+
+        $donnees['attestation_succes_retrait_enregistre_par_id'] = Auth::id();
+        $donnees['attestation_succes_retrait_enregistre_le'] = now();
+
+        $pvSoutenance->update($donnees);
+
+        return back()->with('succes', "Retrait de l'attestation de succès enregistré.");
+    }
+
+    /** Annule un retrait enregistré par erreur — EXACT MIROIR de annulerRetraitDiplome() ci-dessus. */
+    public function annulerRetraitAttestationSucces(PvSoutenance $pvSoutenance): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('pv_soutenances', 'edit'), 403);
+
+        $pvSoutenance->update([
+            'attestation_succes_retirant' => null,
+            'attestation_succes_nom_retirant' => null,
+            'attestation_succes_date_retrait' => null,
+            'attestation_succes_retrait_enregistre_par_id' => null,
+            'attestation_succes_retrait_enregistre_le' => null,
+        ]);
+
+        return back()->with('succes', "Retrait de l'attestation de succès annulé.");
     }
 
     /**

@@ -2,20 +2,29 @@
 
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\Auth\AuthController;
+use App\Http\Controllers\CanevasMemoireController;
 use App\Http\Controllers\ChampSupplementaireController;
+use App\Http\Controllers\ConseilController;
 use App\Http\Controllers\ContratController;
 use App\Http\Controllers\CorbeilleGlobaleController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DepenseController;
 use App\Http\Controllers\DocumentController;
+use App\Http\Controllers\EnseignantController;
 use App\Http\Controllers\EtatFinancierController;
 use App\Http\Controllers\EtudiantController;
 use App\Http\Controllers\ListeFinanceEtudiantController;
 use App\Http\Controllers\MessagerieController;
+use App\Http\Controllers\MonDossierPersonnelController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ParametresController;
+use App\Http\Controllers\PersonnelController;
+use App\Http\Controllers\Portail\PortailController;
 use App\Http\Controllers\ProfilController;
+use App\Http\Controllers\ProgrammeController;
+use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Controllers\PvSoutenanceController;
+use App\Http\Controllers\RapportIngriddController;
 use App\Http\Controllers\RecetteDossierController;
 use App\Http\Controllers\RecetteScolariteController;
 use App\Http\Controllers\ReferentielController;
@@ -25,10 +34,14 @@ use App\Http\Controllers\SauvegardeController;
 use App\Http\Controllers\SecretariatController;
 use App\Http\Controllers\SessionDeliberationController;
 use App\Http\Controllers\SessionReleveController;
+use App\Http\Controllers\StatistiqueIngriddController;
+use App\Http\Controllers\SyllabusController;
 use App\Http\Controllers\TypeContratController;
 use App\Http\Controllers\TypeDepenseController;
 use App\Http\Controllers\TypeDocumentController;
+use App\Http\Controllers\TypePieceEnseignantController;
 use App\Http\Controllers\TypePieceEtudiantController;
+use App\Http\Controllers\TypePiecePersonnelController;
 use App\Http\Controllers\UserController;
 use App\Models\Document;
 use App\Models\TypeContrat;
@@ -90,7 +103,11 @@ Route::middleware('web')->group(function () {
     Route::post('/reinitialiser-mot-de-passe', [AuthController::class, 'reinitialiserMotDePasse'])->name('mot-de-passe.mettre-a-jour');
 });
 
-Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(function () {
+// `RedirigerEnseignantVersPortail` ajouté sur ce groupe (voir son docblock) :
+// un compte "enseignant" (module Ressources humaines, voir
+// App\Http\Controllers\EnseignantController) n'ouvre jamais l'espace de
+// gestion, quelle que soit la route visée à l'intérieur de ce préfixe.
+Route::middleware(['web', 'auth', \App\Http\Middleware\RedirigerEnseignantVersPortail::class])->prefix('gestion')->name('gestion.')->group(function () {
     Route::post('/deconnexion', [AuthController::class, 'deconnexion'])->name('deconnexion');
     Route::get('/tableau-de-bord', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/historique', [AuditLogController::class, 'index'])->name('historique.index');
@@ -108,6 +125,8 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::get('/', [NotificationController::class, 'index'])->name('index');
         Route::post('/tout-marquer-comme-lu', [NotificationController::class, 'toutMarquerCommeLue'])->name('tout-marquer-comme-lu');
         Route::post('/{notification}/marquer-comme-lue', [NotificationController::class, 'marquerCommeLue'])->name('marquer-comme-lue');
+        // Sondage sitewide de la pastille/son (voir NotificationController::nombreNonLues()).
+        Route::get('/non-lues/nombre', [NotificationController::class, 'nombreNonLues'])->name('nombre-non-lues');
     });
 
     Route::prefix('documents')->name('documents.')->group(function () {
@@ -254,6 +273,11 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         // lui-même (pas à une case), voir le docblock d'App\Models\PvSoutenance.
         Route::post('/{pvSoutenance}/retrait-diplome', [PvSoutenanceController::class, 'enregistrerRetraitDiplome'])->name('retrait-diplome.store');
         Route::delete('/{pvSoutenance}/retrait-diplome', [PvSoutenanceController::class, 'annulerRetraitDiplome'])->name('retrait-diplome.destroy');
+        // Retrait PHYSIQUE de l'attestation de succès — EXACT MIROIR des deux
+        // routes ci-dessus (demande explicite du client, "comme pour le
+        // diplôme"), voir PvSoutenanceController::enregistrerRetraitAttestationSucces().
+        Route::post('/{pvSoutenance}/retrait-attestation-succes', [PvSoutenanceController::class, 'enregistrerRetraitAttestationSucces'])->name('retrait-attestation-succes.store');
+        Route::delete('/{pvSoutenance}/retrait-attestation-succes', [PvSoutenanceController::class, 'annulerRetraitAttestationSucces'])->name('retrait-attestation-succes.destroy');
     });
 
     // Gestion des PV de réunion — structure dédiée (demande explicite du
@@ -331,6 +355,205 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::delete('/{etudiant}/inscriptions/{inscription}', [EtudiantController::class, 'supprimerInscription'])->name('inscriptions.destroy');
         Route::post('/{etudiant}/fichiers/{fichier}', [EtudiantController::class, 'uploaderFichier'])->name('fichiers.store');
         Route::delete('/{etudiant}/fichiers/{fichier}', [EtudiantController::class, 'supprimerFichier'])->name('fichiers.destroy');
+    });
+
+    // Ressources humaines > Personnel — module dédié (demande explicite du
+    // client, "créer une gestion des ressources humaines... pour gérer la
+    // liste des personnel de INGRIDD"), voir le docblock de
+    // App\Http\Controllers\PersonnelController. Pas d'actions groupées/
+    // d'export-import (hors périmètre exprimé par le client pour ce module,
+    // contrairement au dossier étudiant ci-dessus) : structure volontairement
+    // plus légère.
+    Route::prefix('personnel')->name('personnel.')->group(function () {
+        Route::get('/', [PersonnelController::class, 'index'])->name('index');
+        Route::get('/creer', [PersonnelController::class, 'create'])->name('create');
+        Route::post('/', [PersonnelController::class, 'store'])->name('store');
+        // "Vider la corbeille" — déclarée AVANT "/{personnel}" ci-dessous
+        // pour que "corbeille" ne soit jamais pris pour un id, même principe
+        // que les autres écrans dédiés.
+        Route::delete('/corbeille/vider', [PersonnelController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{personnel}', [PersonnelController::class, 'show'])->name('show');
+        Route::get('/{personnel}/modifier', [PersonnelController::class, 'edit'])->name('edit');
+        Route::put('/{personnel}', [PersonnelController::class, 'update'])->name('update');
+        Route::delete('/{personnel}', [PersonnelController::class, 'destroy'])->name('destroy');
+        Route::post('/{personnel}/restaurer', [PersonnelController::class, 'restore'])->name('restore');
+        Route::delete('/{personnel}/definitivement', [PersonnelController::class, 'forceDestroy'])->name('force-destroy');
+        Route::post('/{personnel}/renvoyer-invitation', [PersonnelController::class, 'renvoyerInvitation'])->name('renvoyer-invitation');
+        Route::post('/{personnel}/fichiers/{fichier}', [PersonnelController::class, 'uploaderFichier'])->name('fichiers.store');
+        Route::delete('/{personnel}/fichiers/{fichier}', [PersonnelController::class, 'supprimerFichier'])->name('fichiers.destroy');
+        // Validation du dossier (demande explicite du client, "permettre à
+        // l'administrateur de valider le dossier d'un agent... si le
+        // dossier est complet") — voir PersonnelController::valider().
+        Route::post('/{personnel}/valider', [PersonnelController::class, 'valider'])->name('valider');
+        Route::post('/{personnel}/invalider', [PersonnelController::class, 'invalider'])->name('invalider');
+    });
+
+    // Ressources humaines > Enseignant — MIROIR volontaire du groupe
+    // "personnel" ci-dessus (voir le docblock de
+    // App\Http\Controllers\EnseignantController), module séparé (demande
+    // explicite du client).
+    Route::prefix('enseignants')->name('enseignants.')->group(function () {
+        Route::get('/', [EnseignantController::class, 'index'])->name('index');
+        Route::get('/creer', [EnseignantController::class, 'create'])->name('create');
+        Route::post('/', [EnseignantController::class, 'store'])->name('store');
+        Route::delete('/corbeille/vider', [EnseignantController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{enseignant}', [EnseignantController::class, 'show'])->name('show');
+        Route::get('/{enseignant}/modifier', [EnseignantController::class, 'edit'])->name('edit');
+        Route::put('/{enseignant}', [EnseignantController::class, 'update'])->name('update');
+        Route::delete('/{enseignant}', [EnseignantController::class, 'destroy'])->name('destroy');
+        Route::post('/{enseignant}/restaurer', [EnseignantController::class, 'restore'])->name('restore');
+        Route::delete('/{enseignant}/definitivement', [EnseignantController::class, 'forceDestroy'])->name('force-destroy');
+        Route::post('/{enseignant}/renvoyer-invitation', [EnseignantController::class, 'renvoyerInvitation'])->name('renvoyer-invitation');
+        Route::post('/{enseignant}/fichiers/{fichier}', [EnseignantController::class, 'uploaderFichier'])->name('fichiers.store');
+        Route::delete('/{enseignant}/fichiers/{fichier}', [EnseignantController::class, 'supprimerFichier'])->name('fichiers.destroy');
+        // MIROIR du groupe "personnel" ci-dessus — voir EnseignantController::valider().
+        Route::post('/{enseignant}/valider', [EnseignantController::class, 'valider'])->name('valider');
+        Route::post('/{enseignant}/invalider', [EnseignantController::class, 'invalider'])->name('invalider');
+    });
+
+    // "Mon dossier" — demande explicite du client : un membre du personnel
+    // qui a AUSSI d'autres droits sur la plateforme (secrétariat, chargée
+    // de cours...) doit pouvoir voir/modifier SON PROPRE dossier RH, SANS
+    // perdre le reste de son accès habituel (voir le docblock de
+    // App\Http\Controllers\MonDossierPersonnelController) — contrairement
+    // au groupe "mon-espace" plus bas (réservé aux enseignants, TOUJOURS
+    // restreint). Pas de paramètre {personnel} dans l'URL nulle part ici :
+    // toujours celle du compte connecté (voir personnelConnecte()), jamais
+    // une autre.
+    Route::prefix('mon-dossier-personnel')->name('mon-dossier-personnel.')->group(function () {
+        Route::get('/', [MonDossierPersonnelController::class, 'show'])->name('show');
+        Route::put('/', [MonDossierPersonnelController::class, 'update'])->name('update');
+        Route::post('/fichiers/{fichier}', [MonDossierPersonnelController::class, 'uploaderFichier'])->name('fichiers.store');
+        Route::delete('/fichiers/{fichier}', [MonDossierPersonnelController::class, 'supprimerFichier'])->name('fichiers.destroy');
+        Route::get('/fichiers/{fichier}/telecharger', [MonDossierPersonnelController::class, 'telechargerFichier'])->name('fichiers.telecharger');
+    });
+
+    // Référentiel des pièces attendues dans un dossier "Personnel"/
+    // "Enseignant" — même principe que le groupe "types-pieces-etudiants"
+    // plus bas, deux référentiels séparés (demande explicite du client).
+    Route::prefix('types-pieces-personnel')->name('types-pieces-personnel.')->group(function () {
+        Route::get('/', [TypePiecePersonnelController::class, 'index'])->name('index');
+        Route::get('/creer', [TypePiecePersonnelController::class, 'create'])->name('create');
+        Route::post('/', [TypePiecePersonnelController::class, 'store'])->name('store');
+        Route::delete('/corbeille/vider', [TypePiecePersonnelController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{typePiecePersonnel}/modifier', [TypePiecePersonnelController::class, 'edit'])->name('edit');
+        Route::put('/{typePiecePersonnel}', [TypePiecePersonnelController::class, 'update'])->name('update');
+        Route::delete('/{typePiecePersonnel}', [TypePiecePersonnelController::class, 'destroy'])->name('destroy');
+        Route::post('/{id}/restaurer', [TypePiecePersonnelController::class, 'restore'])->name('restore');
+        Route::delete('/{id}/definitivement', [TypePiecePersonnelController::class, 'forceDestroy'])->name('force-destroy');
+    });
+
+    Route::prefix('types-pieces-enseignant')->name('types-pieces-enseignant.')->group(function () {
+        Route::get('/', [TypePieceEnseignantController::class, 'index'])->name('index');
+        Route::get('/creer', [TypePieceEnseignantController::class, 'create'])->name('create');
+        Route::post('/', [TypePieceEnseignantController::class, 'store'])->name('store');
+        Route::delete('/corbeille/vider', [TypePieceEnseignantController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{typePieceEnseignant}/modifier', [TypePieceEnseignantController::class, 'edit'])->name('edit');
+        Route::put('/{typePieceEnseignant}', [TypePieceEnseignantController::class, 'update'])->name('update');
+        Route::delete('/{typePieceEnseignant}', [TypePieceEnseignantController::class, 'destroy'])->name('destroy');
+        Route::post('/{id}/restaurer', [TypePieceEnseignantController::class, 'restore'])->name('restore');
+        Route::delete('/{id}/definitivement', [TypePieceEnseignantController::class, 'forceDestroy'])->name('force-destroy');
+    });
+
+    // "Document INGRIDD" (demande explicite du client, "comme pour les PV de
+    // soutenance, je veux un menu pour Document INGRIDD") — voir le docblock
+    // de App\Http\Controllers\StatistiqueIngriddController pour le contexte
+    // général des cinq volets ci-dessous.
+    Route::prefix('statistiques-ingridd')->name('statistiques-ingridd.')->group(function () {
+        Route::get('/', [StatistiqueIngriddController::class, 'index'])->name('index');
+        Route::post('/{statistique}/fichier', [StatistiqueIngriddController::class, 'uploaderFichier'])->name('fichier.store');
+        Route::delete('/{statistique}/fichier', [StatistiqueIngriddController::class, 'supprimerFichier'])->name('fichier.destroy');
+    });
+
+    // Deux volets fixes par année (rentrée/fin d'année) — voir le docblock
+    // de App\Http\Controllers\RapportIngriddController.
+    Route::prefix('rapports-ingridd')->name('rapports-ingridd.')->group(function () {
+        Route::get('/', [RapportIngriddController::class, 'index'])->name('index');
+        Route::post('/{rapport}/fichier-rentree', [RapportIngriddController::class, 'uploaderRentree'])->name('fichier-rentree.store');
+        Route::delete('/{rapport}/fichier-rentree', [RapportIngriddController::class, 'supprimerRentree'])->name('fichier-rentree.destroy');
+        Route::post('/{rapport}/fichier-fin-annee', [RapportIngriddController::class, 'uploaderFinAnnee'])->name('fichier-fin-annee.store');
+        Route::delete('/{rapport}/fichier-fin-annee', [RapportIngriddController::class, 'supprimerFinAnnee'])->name('fichier-fin-annee.destroy');
+    });
+
+    // Un seul fichier pour TOUTE la plateforme (pas d'id dans l'URL) — voir
+    // App\Models\CanevasMemoire::actuel().
+    Route::prefix('canevas-memoire')->name('canevas-memoire.')->group(function () {
+        Route::get('/', [CanevasMemoireController::class, 'show'])->name('show');
+        Route::post('/fichier', [CanevasMemoireController::class, 'uploaderFichier'])->name('fichier.store');
+        Route::delete('/fichier', [CanevasMemoireController::class, 'supprimerFichier'])->name('fichier.destroy');
+    });
+
+    // Curricula — référentiel "programme" (niveau + filière), voir le
+    // docblock de App\Http\Controllers\ProgrammeController.
+    Route::prefix('curricula')->name('curricula.')->group(function () {
+        Route::get('/', [ProgrammeController::class, 'index'])->name('index');
+        Route::get('/creer', [ProgrammeController::class, 'create'])->name('create');
+        Route::post('/', [ProgrammeController::class, 'store'])->name('store');
+        Route::delete('/corbeille/vider', [ProgrammeController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{programme}/modifier', [ProgrammeController::class, 'edit'])->name('edit');
+        Route::put('/{programme}', [ProgrammeController::class, 'update'])->name('update');
+        Route::delete('/{programme}', [ProgrammeController::class, 'destroy'])->name('destroy');
+        Route::post('/{programme}/restaurer', [ProgrammeController::class, 'restore'])->name('restore');
+        Route::delete('/{programme}/definitivement', [ProgrammeController::class, 'forceDestroy'])->name('force-destroy');
+        Route::post('/{programme}/curriculum', [ProgrammeController::class, 'uploaderCurriculum'])->name('curriculum.store');
+        Route::delete('/{programme}/curriculum', [ProgrammeController::class, 'supprimerCurriculum'])->name('curriculum.destroy');
+    });
+
+    // Syllabus — droit SÉPARÉ de 'curricula' (voir le docblock de
+    // App\Http\Controllers\SyllabusController), nested sous chaque programme :
+    // la liste des modules n'a aucun sens hors de son programme.
+    Route::prefix('syllabus')->name('syllabus.')->group(function () {
+        Route::get('/', [SyllabusController::class, 'index'])->name('index');
+        Route::get('/{programme}', [SyllabusController::class, 'show'])->name('show');
+        Route::post('/{programme}/modules', [SyllabusController::class, 'store'])->name('modules.store');
+        Route::put('/{programme}/modules/{module}', [SyllabusController::class, 'update'])->name('modules.update');
+        Route::delete('/{programme}/modules/{module}', [SyllabusController::class, 'destroy'])->name('modules.destroy');
+        Route::post('/{programme}/modules/{module}/restaurer', [SyllabusController::class, 'restore'])->name('modules.restore');
+        Route::delete('/{programme}/modules/{module}/definitivement', [SyllabusController::class, 'forceDestroy'])->name('modules.force-destroy');
+        Route::delete('/{programme}/corbeille/vider', [SyllabusController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::post('/{programme}/modules/{module}/fichier', [SyllabusController::class, 'uploaderFichier'])->name('modules.fichier.store');
+        Route::delete('/{programme}/modules/{module}/fichier', [SyllabusController::class, 'supprimerFichier'])->name('modules.fichier.destroy');
+    });
+
+    // Conseil scientifique / Conseil d'établissement — sixième et septième
+    // volets de "Document INGRIDD" (demande explicite du client, "on a la
+    // gestion du conseil scientifique et la gestion du conseil
+    // d'établissement"), voir le docblock de App\Http\Controllers\
+    // ConseilController. UN SEUL contrôleur pour les deux (comme
+    // ReferentielController pour filières/niveaux/années académiques/grades
+    // ci-dessous), `{typeConseil}` est un simple slug ('scientifique' |
+    // 'etablissement'), PAS un paramètre lié à un modèle — même principe que
+    // `{referentiel}` plus bas : un slug inconnu échoue simplement dans
+    // ConseilController::definition() (404 applicatif), inutile de dupliquer
+    // la contrainte ici.
+    Route::prefix('conseils/{typeConseil}')->name('conseils.')->group(function () {
+        Route::get('/', [ConseilController::class, 'index'])->name('index');
+        Route::get('/creer', [ConseilController::class, 'create'])->name('create');
+        Route::post('/', [ConseilController::class, 'store'])->name('store');
+
+        // Export Excel — demandé par le client, même principe que "reunions"
+        // plus haut. Déclarée AVANT "/{conseil}" pour les mêmes raisons que
+        // les actions groupées ci-dessous.
+        Route::get('/export', [ConseilController::class, 'export'])->name('export');
+
+        // "Vider la corbeille" / actions groupées — même principe que
+        // "reunions" plus haut, déclarées AVANT "/{conseil}" pour que
+        // "corbeille-groupee" ne soit jamais pris pour un id de conseil.
+        Route::delete('/corbeille/vider', [ConseilController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::post('/corbeille-groupee', [ConseilController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [ConseilController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [ConseilController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
+
+        Route::get('/{conseil}', [ConseilController::class, 'show'])->name('show');
+        Route::get('/{conseil}/modifier', [ConseilController::class, 'edit'])->name('edit');
+        Route::put('/{conseil}', [ConseilController::class, 'update'])->name('update');
+        Route::delete('/{conseil}', [ConseilController::class, 'destroy'])->name('destroy');
+        Route::post('/{conseil}/restaurer', [ConseilController::class, 'restore'])->name('restore');
+        Route::delete('/{conseil}/definitivement', [ConseilController::class, 'forceDestroy'])->name('force-destroy');
+        Route::post('/{conseil}/rapport', [ConseilController::class, 'uploaderRapport'])->name('rapport.store');
+        Route::delete('/{conseil}/rapport', [ConseilController::class, 'supprimerRapport'])->name('rapport.destroy');
+        Route::post('/{conseil}/pieces-jointes', [ConseilController::class, 'ajouterPieceJointe'])->name('pieces-jointes.store');
+        Route::delete('/{conseil}/pieces-jointes/{fichier}', [ConseilController::class, 'supprimerPieceJointe'])->name('pieces-jointes.destroy');
     });
 
     // États financiers — structure dédiée (demande explicite du client,
@@ -772,8 +995,65 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::get('/{conversation}', [MessagerieController::class, 'afficher'])->name('afficher');
         Route::get('/{conversation}/messages-recents', [MessagerieController::class, 'messagesRecents'])->name('messages-recents');
         Route::post('/{conversation}', [MessagerieController::class, 'repondre'])->name('repondre');
+        // Suppression d'un message précis (son auteur ou un admin) avant
+        // suppression de toute la conversation (admin uniquement) — voir le
+        // docblock de App\Http\Controllers\MessagerieController.
+        Route::delete('/{conversation}/messages/{message}', [MessagerieController::class, 'supprimerMessage'])->name('message.destroy');
+        Route::delete('/{conversation}', [MessagerieController::class, 'supprimerConversation'])->name('destroy');
     });
 });
+
+/*
+|--------------------------------------------------------------------------
+| Espace personnel des enseignants ("Ressources humaines" > Enseignant)
+|--------------------------------------------------------------------------
+|
+| HORS du préfixe `/gestion` (demande explicite du client : un enseignant ne
+| doit voir QUE cet espace, jamais le reste de la plateforme) — voir le
+| docblock de App\Http\Controllers\Portail\PortailController. Protégé par
+| App\Http\Middleware\RestreindrePortailAuxEnseignants (réserve ces routes
+| aux seuls comptes "enseignant", résout aussi la fiche App\Models\Enseignant
+| liée), pendant symétrique de App\Http\Middleware\RedirigerEnseignantVersPortail
+| posé sur le groupe `gestion.` ci-dessus.
+*/
+Route::middleware(['web', 'auth', \App\Http\Middleware\RestreindrePortailAuxEnseignants::class])
+    ->prefix('mon-espace')->name('portail.')->group(function () {
+        // Demande explicite du client : "le tableau de bord enseignant
+        // n'est pas assez riche" — nouvelle page d'accueil distincte du
+        // simple formulaire "Mon profil" (voir PortailController::tableauDeBord()).
+        Route::get('/', fn () => redirect()->route('portail.tableau-de-bord'))->name('index');
+        Route::get('/tableau-de-bord', [PortailController::class, 'tableauDeBord'])->name('tableau-de-bord');
+
+        Route::prefix('profil')->name('profil.')->group(function () {
+            Route::get('/', [PortailController::class, 'profil'])->name('edit');
+            Route::put('/', [PortailController::class, 'profilMettreAJour'])->name('update');
+        });
+
+        Route::prefix('documents')->name('documents.')->group(function () {
+            Route::get('/', [PortailController::class, 'documents'])->name('index');
+            Route::post('/{fichier}', [PortailController::class, 'uploaderFichier'])->name('store');
+            Route::delete('/{fichier}', [PortailController::class, 'supprimerFichier'])->name('destroy');
+            Route::get('/{fichier}/telecharger', [PortailController::class, 'telechargerFichier'])->name('telecharger');
+        });
+
+        // Cloche de notifications (voir layouts/portail.blade.php) — réutilise
+        // le MÊME contrôleur générique que l'espace de gestion (voir le
+        // docblock de App\Http\Controllers\NotificationController : aucune
+        // notion de ResourceAccess là-dedans, seulement Auth::user(), donc
+        // rien à dupliquer pour cet espace restreint).
+        Route::prefix('notifications')->name('notifications.')->group(function () {
+            Route::get('/', [NotificationController::class, 'index'])->name('index');
+            Route::post('/tout-marquer-comme-lu', [NotificationController::class, 'toutMarquerCommeLue'])->name('tout-marquer-comme-lu');
+            Route::post('/{notification}/marquer-comme-lue', [NotificationController::class, 'marquerCommeLue'])->name('marquer-comme-lue');
+            Route::get('/non-lues/nombre', [NotificationController::class, 'nombreNonLues'])->name('nombre-non-lues');
+        });
+
+        // Déconnexion — réutilise AuthController::deconnexion() (générique,
+        // ne dépend d'aucun rôle particulier), sous un nom de route propre à
+        // ce préfixe plutôt que "gestion.deconnexion" (hors d'atteinte ici,
+        // bloqué par App\Http\Middleware\RedirigerEnseignantVersPortail).
+        Route::post('/deconnexion', [AuthController::class, 'deconnexion'])->name('deconnexion');
+    });
 
 /*
 |--------------------------------------------------------------------------
@@ -821,6 +1101,22 @@ Route::middleware(['web', 'auth'])
         return Storage::disk('documents')->download($document->chemin, $document->nom_original);
     })
     ->name('documents.telecharger');
+
+/*
+| Abonnement/désabonnement "Web Push" (demande explicite du client,
+| "intégrer des notifications push") — voir App\Http\Controllers\
+| PushSubscriptionController. MÊME PRINCIPE que la route partagée
+| "documents.telecharger" ci-dessus : un groupe à PART, HORS des préfixes
+| `gestion.`/`portail.`, car App\Http\Middleware\RedirigerEnseignantVersPortail
+| bloque les comptes "enseignant" sur TOUTES les routes `gestion.*`, tandis
+| que App\Http\Middleware\RestreindrePortailAuxEnseignants bloque tous les
+| autres comptes sur les routes `portail.*` — placée dans l'un ou l'autre
+| groupe, cette route serait injoignable pour l'un des deux publics.
+*/
+Route::middleware(['web', 'auth'])->prefix('notifications-push')->name('notifications-push.')->group(function () {
+    Route::post('/abonner', [PushSubscriptionController::class, 'abonner'])->name('abonner');
+    Route::post('/desabonner', [PushSubscriptionController::class, 'desabonner'])->name('desabonner');
+});
 
 /*
 |--------------------------------------------------------------------------

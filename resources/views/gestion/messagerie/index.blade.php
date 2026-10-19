@@ -47,6 +47,20 @@
 <div class="messagerie-shell {{ $conversationActive ? 'a-une-conversation-active' : '' }}">
     @if ($estAdmin)
         <div class="messagerie-liste">
+            {{--
+                Recherche par nom d'interlocuteur (demande explicite du
+                client) — GET pur, pas de bouton "chercher" nécessaire
+                (déclenchée par la touche Entrée). Pointe vers la
+                conversation actuellement ouverte s'il y en a une, pour ne
+                pas la perdre en filtrant la liste de gauche.
+            --}}
+            <form method="GET"
+                  action="{{ $conversationActive ? route('gestion.messagerie.afficher', $conversationActive) : route('gestion.messagerie.index') }}"
+                  class="messagerie-recherche">
+                <input type="search" name="recherche" class="form-control form-control-sm"
+                       placeholder="Rechercher un utilisateur…" value="{{ $recherche }}">
+            </form>
+            <div class="messagerie-liste-corps">
             @forelse ($conversations as $conversation)
                 @php
                     $nonLue = $conversation->estNonLuePour($utilisateurConnecte);
@@ -72,9 +86,21 @@
             @empty
                 <div class="empty-state text-center py-5 px-3">
                     <i class="bi bi-chat-dots fs-1 text-muted"></i>
-                    <p class="text-muted mb-0 small">Aucune conversation pour l'instant.</p>
+                    <p class="text-muted mb-0 small">
+                        @if ($recherche !== '')
+                            Aucune conversation ne correspond à « {{ $recherche }} ».
+                        @else
+                            Aucune conversation pour l'instant.
+                        @endif
+                    </p>
                 </div>
             @endforelse
+            </div>
+            @if ($conversations->hasPages())
+                <div class="messagerie-pagination">
+                    {{ $conversations->links('pagination::bootstrap-5') }}
+                </div>
+            @endif
         </div>
     @endif
 
@@ -88,6 +114,15 @@
                     </a>
                     <span class="messagerie-avatar">{{ \Illuminate\Support\Str::upper(\Illuminate\Support\Str::substr($nomInterlocuteurActif, 0, 1)) }}</span>
                     <strong>{{ $nomInterlocuteurActif }}</strong>
+                    {{-- Suppression de TOUTE la conversation, réservée à un administrateur — voir le docblock de MessagerieController::supprimerConversation(). --}}
+                    <form method="POST" action="{{ route('gestion.messagerie.destroy', $conversationActive) }}" class="ms-auto"
+                          onsubmit="return confirm('Supprimer définitivement toute cette conversation, avec tous ses messages ? Cette action est irréversible.');">
+                        @csrf
+                        @method('DELETE')
+                        <button type="submit" class="btn btn-sm btn-outline-danger" title="Supprimer la conversation">
+                            <i class="bi bi-trash3"></i>
+                        </button>
+                    </form>
                 @else
                     <i class="bi bi-building fs-5"></i>
                     <strong>Administration</strong>
@@ -104,7 +139,7 @@
                         @unless ($estAdmin)<br>Un message de l'administration apparaîtra ici.@endunless
                     </div>
                 @else
-                    @include('gestion.messagerie.partials.messages', ['messages' => $messages, 'utilisateurConnecte' => $utilisateurConnecte])
+                    @include('gestion.messagerie.partials.messages', ['messages' => $messages, 'utilisateurConnecte' => $utilisateurConnecte, 'conversation' => $conversationActive])
                 @endif
             </div>
 

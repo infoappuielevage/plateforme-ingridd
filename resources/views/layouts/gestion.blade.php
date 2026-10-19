@@ -20,6 +20,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {{-- Nécessaire pour les requêtes fetch() JS de resources/views/partials/notifications-push.blade.php (abonnement/désabonnement Web Push) — absent jusqu'ici, aucun script JS "maison" n'en avait besoin avant. --}}
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    @if (config('webpush.public_key'))
+        <meta name="vapid-public-key" content="{{ config('webpush.public_key') }}">
+    @endif
     <title>@yield('title', 'Tableau de bord') - {{ $parametresGlobaux->nom_application }}</title>
     <script>
         (function () {
@@ -142,8 +147,11 @@
         ['cle' => 'filieres', 'icone' => 'bi-diagram-3-fill', 'label' => 'Filières', 'url' => route('gestion.referentiels.index', ['referentiel' => 'filieres']), 'actif' => request()->routeIs('gestion.referentiels.*') && request()->route('referentiel') === 'filieres'],
         ['cle' => 'niveaux', 'icone' => 'bi-bar-chart-steps', 'label' => 'Niveaux', 'url' => route('gestion.referentiels.index', ['referentiel' => 'niveaux']), 'actif' => request()->routeIs('gestion.referentiels.*') && request()->route('referentiel') === 'niveaux'],
         ['cle' => 'annees_academiques', 'icone' => 'bi-calendar-range-fill', 'label' => 'Années académiques', 'url' => route('gestion.referentiels.index', ['referentiel' => 'annees-academiques']), 'actif' => request()->routeIs('gestion.referentiels.*') && request()->route('referentiel') === 'annees-academiques'],
+        ['cle' => 'grades', 'icone' => 'bi-award-fill', 'label' => 'Grades (enseignants)', 'url' => route('gestion.referentiels.index', ['referentiel' => 'grades']), 'actif' => request()->routeIs('gestion.referentiels.*') && request()->route('referentiel') === 'grades'],
         ['cle' => 'champs_supplementaires', 'icone' => 'bi-file-earmark-plus-fill', 'label' => 'Champs supplémentaires', 'url' => route('gestion.champs-supplementaires.index'), 'actif' => request()->routeIs('gestion.champs-supplementaires.*')],
         ['cle' => 'types_pieces_etudiants', 'icone' => 'bi-folder2-open', 'label' => 'Types de pièces (étudiant)', 'url' => route('gestion.types-pieces-etudiants.index'), 'actif' => request()->routeIs('gestion.types-pieces-etudiants.*')],
+        ['cle' => 'types_pieces_personnel', 'icone' => 'bi-folder2-open', 'label' => 'Types de pièces (personnel)', 'url' => route('gestion.types-pieces-personnel.index'), 'actif' => request()->routeIs('gestion.types-pieces-personnel.*')],
+        ['cle' => 'types_pieces_enseignant', 'icone' => 'bi-folder2-open', 'label' => 'Types de pièces (enseignant)', 'url' => route('gestion.types-pieces-enseignant.index'), 'actif' => request()->routeIs('gestion.types-pieces-enseignant.*')],
         ['cle' => 'types_depenses', 'icone' => 'bi-credit-card-2-front-fill', 'label' => 'Catégories de dépenses', 'url' => route('gestion.types-depenses.index'), 'actif' => request()->routeIs('gestion.types-depenses.*')],
         ['cle' => 'types_contrats', 'icone' => 'bi-vector-pen', 'label' => 'Catégories de contrats', 'url' => route('gestion.types-contrats.index'), 'actif' => request()->routeIs('gestion.types-contrats.*')],
     ])->filter(fn (array $ref) => \App\Support\ResourceAccess::can($ref['cle'], 'view'));
@@ -191,6 +199,15 @@
         $documentPrevisualise = \App\Models\Document::withTrashed()->with('typeDocument')->find(request()->route('document'));
         $ressourceDocumentPrevisualise = \App\Support\TypesEcranDedie::ressourcePourCode($documentPrevisualise?->typeDocument?->code);
     }
+
+    // "Mon dossier" — demande explicite du client : ce lien ne dépend
+    // d'AUCUN droit App\Support\ResourceAccess (contrairement à "Personnel"/
+    // "Enseignants" ci-dessous, qui gouvernent la gestion des AUTRES
+    // fiches) — seulement de la présence d'une fiche Personnel liée à CE
+    // compte (voir App\Http\Controllers\MonDossierPersonnelController).
+    // Jamais affiché pour un enseignant : son compte ne voit jamais ce
+    // layout du tout (voir App\Http\Middleware\RedirigerEnseignantVersPortail).
+    $monDossierPersonnel = \App\Models\Personnel::query()->where('user_id', $utilisateurConnecte->id)->first();
 @endphp
 
 <div class="app-shell">
@@ -329,6 +346,106 @@
                 @endif
             @endif
 
+            {{-- "Ressources humaines" — demande explicite du client ("créer
+                 une gestion des ressources humaines"), voir le docblock de
+                 App\Http\Controllers\PersonnelController/EnseignantController.
+                 Deux sous-menus pour deux modules séparés (choix explicite
+                 du client), même principe de regroupement visuel que
+                 "Finances" ci-dessus. --}}
+            @if (\App\Support\ResourceAccess::can('personnel', 'view') || \App\Support\ResourceAccess::can('enseignants', 'view'))
+                <div class="sidebar-group-label">Ressources humaines</div>
+
+                @if (\App\Support\ResourceAccess::can('personnel', 'view'))
+                    <a href="{{ route('gestion.personnel.index') }}" class="sidebar-link {{ request()->routeIs('gestion.personnel.*') || $ressourceDocumentPrevisualise === 'personnel' ? 'active' : '' }}" title="Personnel">
+                        <i class="bi bi-person-badge-fill"></i><span class="sidebar-label">Personnel</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('enseignants', 'view'))
+                    <a href="{{ route('gestion.enseignants.index') }}" class="sidebar-link {{ request()->routeIs('gestion.enseignants.*') || $ressourceDocumentPrevisualise === 'enseignants' ? 'active' : '' }}" title="Enseignants">
+                        <i class="bi bi-easel2-fill"></i><span class="sidebar-label">Enseignants</span>
+                    </a>
+                @endif
+            @endif
+
+            {{-- "Document INGRIDD" (demande explicite du client, "comme pour
+                 les PV de soutenance, je veux un menu pour Document
+                 INGRIDD") — SEPT liens indépendants désormais (pattern
+                 "plat", comme "Référentiels"/"Finances"/"Ressources
+                 humaines" ci-dessus, plutôt qu'un sous-menu dépliable) :
+                 chacun son propre droit App\Support\ResourceAccess (décision
+                 explicite du client, "un droit séparé par sous-section"),
+                 voir le docblock de App\Http\Controllers\
+                 StatistiqueIngriddController et consorts. Conseil
+                 scientifique/Conseil d'établissement (demande explicite du
+                 client, "on a la gestion du conseil scientifique et la
+                 gestion du conseil d'établissement") ont été ajoutés en
+                 sixième/septième position, voir le docblock de
+                 App\Http\Controllers\ConseilController. --}}
+            @if (\App\Support\ResourceAccess::can('statistiques_ingridd', 'view')
+                || \App\Support\ResourceAccess::can('rapports_ingridd', 'view')
+                || \App\Support\ResourceAccess::can('canevas_memoires', 'view')
+                || \App\Support\ResourceAccess::can('curricula', 'view')
+                || \App\Support\ResourceAccess::can('syllabus', 'view')
+                || \App\Support\ResourceAccess::can('conseil_scientifique', 'view')
+                || \App\Support\ResourceAccess::can('conseil_etablissement', 'view'))
+                <div class="sidebar-group-label">Document INGRIDD</div>
+
+                @if (\App\Support\ResourceAccess::can('statistiques_ingridd', 'view'))
+                    <a href="{{ route('gestion.statistiques-ingridd.index') }}" class="sidebar-link {{ request()->routeIs('gestion.statistiques-ingridd.*') || $ressourceDocumentPrevisualise === 'statistiques_ingridd' ? 'active' : '' }}" title="Statistiques INGRIDD">
+                        <i class="bi bi-graph-up-arrow"></i><span class="sidebar-label">Statistiques INGRIDD</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('rapports_ingridd', 'view'))
+                    <a href="{{ route('gestion.rapports-ingridd.index') }}" class="sidebar-link {{ request()->routeIs('gestion.rapports-ingridd.*') || $ressourceDocumentPrevisualise === 'rapports_ingridd' ? 'active' : '' }}" title="Rapports de rentrée et de fin d'année">
+                        <i class="bi bi-file-earmark-bar-graph-fill"></i><span class="sidebar-label">Rapports de rentrée/fin d'année</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('canevas_memoires', 'view'))
+                    <a href="{{ route('gestion.canevas-memoire.show') }}" class="sidebar-link {{ request()->routeIs('gestion.canevas-memoire.*') || $ressourceDocumentPrevisualise === 'canevas_memoires' ? 'active' : '' }}" title="Canevas des mémoires">
+                        <i class="bi bi-journal-richtext"></i><span class="sidebar-label">Canevas des mémoires</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('curricula', 'view'))
+                    <a href="{{ route('gestion.curricula.index') }}" class="sidebar-link {{ request()->routeIs('gestion.curricula.*') || $ressourceDocumentPrevisualise === 'curricula' ? 'active' : '' }}" title="Curricula">
+                        <i class="bi bi-signpost-split-fill"></i><span class="sidebar-label">Curricula</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('syllabus', 'view'))
+                    <a href="{{ route('gestion.syllabus.index') }}" class="sidebar-link {{ request()->routeIs('gestion.syllabus.*') || $ressourceDocumentPrevisualise === 'syllabus' ? 'active' : '' }}" title="Syllabus">
+                        <i class="bi bi-book-half"></i><span class="sidebar-label">Syllabus</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('conseil_scientifique', 'view'))
+                    <a href="{{ route('gestion.conseils.index', ['typeConseil' => 'scientifique']) }}" class="sidebar-link {{ (request()->routeIs('gestion.conseils.*') && request()->route('typeConseil') === 'scientifique') || $ressourceDocumentPrevisualise === 'conseil_scientifique' ? 'active' : '' }}" title="Conseil scientifique">
+                        <i class="bi bi-flask-fill"></i><span class="sidebar-label">Conseil scientifique</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('conseil_etablissement', 'view'))
+                    <a href="{{ route('gestion.conseils.index', ['typeConseil' => 'etablissement']) }}" class="sidebar-link {{ (request()->routeIs('gestion.conseils.*') && request()->route('typeConseil') === 'etablissement') || $ressourceDocumentPrevisualise === 'conseil_etablissement' ? 'active' : '' }}" title="Conseil d'établissement">
+                        <i class="bi bi-bank2"></i><span class="sidebar-label">Conseil d'établissement</span>
+                    </a>
+                @endif
+            @endif
+
+            {{-- "Mon dossier" — demande explicite du client : visible pour
+                 TOUT compte lié à une fiche Personnel, qu'il ait par
+                 ailleurs le droit "personnel" -> "Voir" ou non (c'est son
+                 PROPRE dossier, pas la gestion de ceux des autres — voir le
+                 docblock de App\Http\Controllers\MonDossierPersonnelController
+                 et $monDossierPersonnel ci-dessus). --}}
+            @if ($monDossierPersonnel)
+                <a href="{{ route('gestion.mon-dossier-personnel.show') }}" class="sidebar-link {{ request()->routeIs('gestion.mon-dossier-personnel.*') ? 'active' : '' }}" title="Mon dossier">
+                    <i class="bi bi-person-vcard"></i><span class="sidebar-label">Mon dossier</span>
+                </a>
+            @endif
+
             @foreach ($menuTypesDocuments as $groupe)
                 <a href="#sidebarMenu{{ $groupe['cle'] }}" class="sidebar-link sidebar-link-toggle {{ $groupe['actifType'] ? 'active' : '' }}"
                    data-bs-toggle="collapse" role="button"
@@ -457,12 +574,24 @@
                     <i class="bi bi-moon-stars-fill" id="themeIcon"></i>
                 </button>
 
+                {{-- Son des notifications (demande explicite du client) — préférence
+                     mémorisée par appareil/navigateur (localStorage, voir le script en
+                     bas de ce fichier), pas en base : chacun active/coupe le son sur
+                     SON poste sans affecter les autres. --}}
+                <button type="button" id="sonNotifToggle" class="topbar-icon-btn" title="Désactiver le son des notifications">
+                    <i class="bi bi-volume-up-fill" id="sonNotifIcone"></i>
+                </button>
+
+                @include('partials.notifications-push')
+
                 <div class="dropdown">
                     <button type="button" class="topbar-icon-btn" data-bs-toggle="dropdown" data-bs-auto-close="outside" title="Notifications">
                         <i class="bi bi-bell-fill"></i>
-                        @if ($nombreNotificationsNonLues > 0)
-                            <span class="notif-dot">{{ $nombreNotificationsNonLues > 9 ? '9+' : $nombreNotificationsNonLues }}</span>
-                        @endif
+                        {{-- Toujours présent dans le DOM, même à 0 (juste masqué) : le script de
+                             sondage sitewide en bas de ce fichier doit pouvoir la faire réapparaître
+                             sans recharger la page — même raisonnement que #messagerie-badge-nonlus
+                             ci-dessous dans la sidebar. --}}
+                        <span class="notif-dot {{ $nombreNotificationsNonLues > 0 ? '' : 'd-none' }}" id="notifications-badge-nonlues">{{ $nombreNotificationsNonLues > 9 ? '9+' : $nombreNotificationsNonLues }}</span>
                     </button>
                     <div class="dropdown-menu dropdown-menu-end shadow-sm p-0" style="width: 340px; max-width: 90vw;">
                         <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom">
@@ -672,6 +801,107 @@
         }
     })();
 
+    {{--
+        Script DÉLÉGUÉ unique pour TOUTES les instances de
+        resources/views/components/repeteur-texte.blade.php sur cette page
+        (modules enseignés, adresses mail/contacts secondaires...) — demande
+        explicite du client, "propose autre chose que la virgule pour
+        séparer" (voir le docblock du composant pour le détail). Un seul
+        écouteur sur `document` plutôt qu'un script par instance : fonctionne
+        pour n'importe quel nombre de répéteurs sur la page, sans rien à
+        répéter côté JS à chaque nouvel usage du composant.
+    --}}
+    (function () {
+        document.addEventListener('click', function (evenement) {
+            const boutonAjouter = evenement.target.closest('.repeteur-ajouter');
+            if (boutonAjouter) {
+                const conteneur = boutonAjouter.closest('[data-repeteur]');
+                const modele = conteneur.querySelector('.repeteur-modele');
+                conteneur.querySelector('.repeteur-lignes').insertAdjacentHTML('beforeend', modele.innerHTML);
+                return;
+            }
+
+            const boutonRetirer = evenement.target.closest('.repeteur-retirer');
+            if (boutonRetirer) {
+                boutonRetirer.closest('.repeteur-ligne').remove();
+            }
+        });
+    })();
+
+    {{--
+        Script DÉLÉGUÉ unique pour TOUTES les instances de
+        resources/views/gestion/partials/_lignes-repliees-pied.blade.php sur
+        cette page (Statistiques INGRIDD, Rapports de rentrée/fin d'année...)
+        — demande explicite du client ("si les années académiques
+        s'accumulent ça sera difficile de se repérer"). Même principe de
+        délégation que le répéteur ci-dessus : un seul écouteur, scope par
+        ".card" le plus proche pour fonctionner avec n'importe quel nombre de
+        tableaux "repliables" sur une même page.
+    --}}
+    (function () {
+        document.addEventListener('click', function (evenement) {
+            const bouton = evenement.target.closest('.lignes-repliees-basculer');
+            if (! bouton) return;
+
+            const carte = bouton.closest('.card');
+            const lignes = carte ? carte.querySelector('.lignes-repliees') : null;
+            if (! lignes) return;
+
+            const estRepliees = lignes.classList.toggle('d-none');
+            bouton.querySelector('.texte-plus')?.classList.toggle('d-none', ! estRepliees);
+            bouton.querySelector('.texte-moins')?.classList.toggle('d-none', estRepliees);
+        });
+    })();
+
+    {{--
+        Script DÉLÉGUÉ unique pour TOUTES les instances de
+        resources/views/gestion/partials/_recherche-annees.blade.php sur
+        cette page — voir son docblock (retour du client, "si l'année
+        académique augmente... difficile de se repérer"). Même principe de
+        délégation que les deux scripts ci-dessus : un seul écouteur, scope
+        par ".card" le plus proche pour fonctionner avec n'importe quel
+        nombre de tableaux "recherchables" sur une même page.
+    --}}
+    (function () {
+        document.addEventListener('input', function (evenement) {
+            const champ = evenement.target.closest('[data-recherche-annees]');
+            if (! champ) return;
+
+            const carte = champ.closest('.card');
+            if (! carte) return;
+
+            const terme = champ.value.trim().toLowerCase();
+            const lignesRepliees = carte.querySelector('.lignes-repliees');
+            const piedRepliees = carte.querySelector('.lignes-repliees-basculer')?.closest('.card-footer');
+            const aucunResultat = carte.querySelector('[data-recherche-aucun-resultat]');
+
+            // Le temps d'une recherche, le bloc replié est déplié de force
+            // (pour rester cherchable) et son pied "Voir plus" — sans objet
+            // pendant une recherche — est masqué ; les deux reviennent à
+            // leur état par défaut dès que le champ est vidé.
+            if (lignesRepliees) {
+                lignesRepliees.classList.toggle('d-none', ! terme);
+            }
+            if (piedRepliees) {
+                piedRepliees.classList.toggle('d-none', !! terme);
+            }
+
+            let resultatsVisibles = 0;
+            carte.querySelectorAll('tbody:not([data-recherche-aucun-resultat]) > tr').forEach(function (ligne) {
+                const premiereCellule = ligne.querySelector('td');
+                if (! premiereCellule) return;
+
+                const correspond = ! terme || premiereCellule.textContent.toLowerCase().includes(terme);
+                ligne.style.display = correspond ? '' : 'none';
+                if (correspond) resultatsVisibles++;
+            });
+
+            if (aucunResultat) {
+                aucunResultat.classList.toggle('d-none', ! terme || resultatsVisibles > 0);
+            }
+        });
+    })();
+
     // Fenêtre modale partagée "Voir l'historique" (voir l'élément #modalHistorique
     // plus haut et resources/views/gestion/partials/_lien_historique.blade.php) :
     // charge le fragment (juste le tableau, `fragment=1`) par fetch à chaque
@@ -738,34 +968,163 @@
         bouton.setAttribute('aria-label', futureVisible ? 'Masquer le mot de passe' : 'Afficher le mot de passe');
     });
 
-    // Badge "non lus" du lien Messagerie (voir App\Http\Controllers\
-    // MessagerieController::nombreNonLus()) — sondage toutes les 30 secondes
-    // sur TOUTE page de l'application (pas seulement l'écran Messagerie lui-
-    // même), pour que le badge apparaisse même si on reste sur le tableau de
-    // bord ou un autre écran pendant qu'un message arrive. Même raisonnement
-    // que le sondage du fil de discussion (gestion/messagerie/index.blade.php) :
+    // Badges "non lus" (lien Messagerie de la sidebar ET cloche de
+    // notifications) + son de notification (demande explicite du client) —
+    // un seul sondage commun, toutes les 30 secondes, sur TOUTE page de
+    // l'application (pas seulement les écrans Messagerie/Notifications
+    // eux-mêmes), pour que les pastilles se tiennent à jour et que le son se
+    // joue même si on reste sur le tableau de bord ou un autre écran pendant
+    // qu'un message/une notification arrive. Même raisonnement que le
+    // sondage du fil de discussion (gestion/messagerie/index.blade.php) :
     // pas d'infrastructure websocket sur l'hébergement du client.
+    //
+    // Le son ne se joue que lorsqu'un des deux compteurs AUGMENTE par
+    // rapport à sa valeur précédente (jamais simplement parce qu'il est
+    // positif) : sinon il se déclencherait à chaque sondage tant qu'il reste
+    // au moins une notification non lue, au lieu d'une seule fois à son
+    // arrivée.
     (function () {
-        const badge = document.getElementById('messagerie-badge-nonlus');
-        if (!badge) return;
+        const badgeMessagerie = document.getElementById('messagerie-badge-nonlus');
+        const badgeNotifications = document.getElementById('notifications-badge-nonlues');
+        const boutonSon = document.getElementById('sonNotifToggle');
+        const iconeSon = document.getElementById('sonNotifIcone');
 
-        const url = {{ \Illuminate\Support\Js::from(route('gestion.messagerie.nombre-non-lus')) }};
+        const CLE_PREFERENCE_SON = 'ingridd-son-notifications';
+
+        function sonActif() {
+            return localStorage.getItem(CLE_PREFERENCE_SON) !== '0';
+        }
+
+        function actualiserIconeSon() {
+            if (!boutonSon || !iconeSon) return;
+            const actif = sonActif();
+            iconeSon.className = actif ? 'bi bi-volume-up-fill' : 'bi bi-volume-mute-fill';
+            boutonSon.title = actif ? 'Désactiver le son des notifications' : 'Activer le son des notifications';
+        }
+
+        actualiserIconeSon();
+
+        if (boutonSon) {
+            boutonSon.addEventListener('click', function () {
+                localStorage.setItem(CLE_PREFERENCE_SON, sonActif() ? '0' : '1');
+                actualiserIconeSon();
+            });
+        }
+
+        // Deux notes brèves générées via la Web Audio API plutôt qu'un
+        // fichier audio importé : pas de fichier à héberger/livrer (ni
+        // question de licence), et ça reste un simple "ding" léger.
+        function jouerSon() {
+            if (!sonActif()) return;
+
+            try {
+                const Contexte = window.AudioContext || window.webkitAudioContext;
+                if (!Contexte) return;
+                const contexte = new Contexte();
+                const maintenant = contexte.currentTime;
+
+                [660, 880].forEach(function (frequence, index) {
+                    const oscillateur = contexte.createOscillator();
+                    const volume = contexte.createGain();
+                    oscillateur.type = 'sine';
+                    oscillateur.frequency.value = frequence;
+                    const depart = maintenant + index * 0.11;
+                    volume.gain.setValueAtTime(0.0001, depart);
+                    volume.gain.exponentialRampToValueAtTime(0.18, depart + 0.015);
+                    volume.gain.exponentialRampToValueAtTime(0.0001, depart + 0.22);
+                    oscillateur.connect(volume);
+                    volume.connect(contexte.destination);
+                    oscillateur.start(depart);
+                    oscillateur.stop(depart + 0.24);
+                });
+
+                setTimeout(function () { contexte.close(); }, 600);
+            } catch (erreur) {
+                console.error(erreur);
+            }
+        }
+
+        function majBadge(element, nombre) {
+            if (!element) return;
+            element.classList.toggle('d-none', nombre === 0);
+            element.textContent = nombre > 9 ? '9+' : String(nombre);
+        }
+
+        // Valeurs de départ = celles déjà affichées au chargement de la page
+        // (voir le bloc PHP tout en haut du fichier) : le son ne doit JAMAIS
+        // se jouer juste parce qu'il y avait déjà des non-lus en arrivant
+        // sur la page, seulement quand ça augmente pendant qu'on y est.
+        let dernierMessagerie = {{ (int) $nombreMessagesNonLus }};
+        let dernierNotifications = {{ (int) $nombreNotificationsNonLues }};
+
+        const urlMessagerie = {{ \Illuminate\Support\Js::from(route('gestion.messagerie.nombre-non-lus')) }};
+        const urlNotifications = {{ \Illuminate\Support\Js::from(route('gestion.notifications.nombre-non-lues')) }};
+
+        function sonder(url) {
+            return fetch(url, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                .then(function (reponse) { return reponse.ok ? reponse.json() : null; })
+                .catch(function (erreur) { console.error(erreur); return null; });
+        }
 
         function actualiser() {
-            fetch(url, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-                .then(function (reponse) { return reponse.ok ? reponse.json() : null; })
-                .then(function (donnees) {
-                    if (!donnees) return;
+            Promise.all([sonder(urlMessagerie), sonder(urlNotifications)]).then(function (resultats) {
+                const nombreMessagerie = resultats[0] ? (resultats[0].nombre || 0) : dernierMessagerie;
+                const nombreNotifications = resultats[1] ? (resultats[1].nombre || 0) : dernierNotifications;
 
-                    const nombre = donnees.nombre || 0;
-                    badge.classList.toggle('d-none', nombre === 0);
-                    badge.textContent = nombre > 9 ? '9+' : String(nombre);
-                })
-                .catch(function (erreur) { console.error(erreur); });
+                const nouveauteMessagerie = nombreMessagerie > dernierMessagerie;
+                const nouveauteNotifications = nombreNotifications > dernierNotifications;
+
+                majBadge(badgeMessagerie, nombreMessagerie);
+                majBadge(badgeNotifications, nombreNotifications);
+
+                if (nouveauteMessagerie || nouveauteNotifications) jouerSon();
+
+                dernierMessagerie = nombreMessagerie;
+                dernierNotifications = nombreNotifications;
+            });
         }
 
         setInterval(actualiser, 30000);
     })();
+
+    // Formulaires de filtre "automatiques" — demande explicite du client
+    // ("les filtres ne sont pas automatique, genre en même temps quand on
+    // saisie") : tout formulaire marqué .form-filtres-auto (voir d'abord
+    // resources/views/gestion/documents/index.blade.php) se soumet lui-même
+    // dès qu'un <select> change (immédiat), et dès qu'un champ texte est
+    // modifié mais seulement après un court délai sans frappe (pour ne pas
+    // soumettre à CHAQUE lettre tapée, ce qui rechargerait la page en
+    // continu). Délégué une seule fois ici plutôt que répété sur chaque
+    // écran filtrable — un écran l'adopte simplement en ajoutant la classe à
+    // son <form>, sans rien écrire en JS de son côté.
+    //
+    // Reste un vrai rechargement de page à chaque soumission (cette
+    // application ne fait du filtrage "en direct" par AJAX nulle part
+    // ailleurs non plus — seul le sondage de messages de la messagerie
+    // réécrit une portion de page sans recharger, et pour une tout autre
+    // raison, voir plus haut) : le champ Recherche reprend donc le focus ET
+    // la position du curseur au chargement quand il contient déjà une
+    // valeur, pour ne pas avoir à recliquer dedans à chaque pause de frappe.
+    document.querySelectorAll('.form-filtres-auto').forEach(function (formulaire) {
+        let delaiRecherche = null;
+
+        formulaire.querySelectorAll('select').forEach(function (champ) {
+            champ.addEventListener('change', function () { formulaire.requestSubmit(); });
+        });
+
+        formulaire.querySelectorAll('input[type="text"], input[type="search"]').forEach(function (champ) {
+            champ.addEventListener('input', function () {
+                clearTimeout(delaiRecherche);
+                delaiRecherche = setTimeout(function () { formulaire.requestSubmit(); }, 600);
+            });
+
+            if (champ.value) {
+                champ.focus();
+                const position = champ.value.length;
+                champ.setSelectionRange(position, position);
+            }
+        });
+    });
 </script>
 @yield('scripts')
 </body>

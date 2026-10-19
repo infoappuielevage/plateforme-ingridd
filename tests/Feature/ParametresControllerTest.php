@@ -211,6 +211,49 @@ class ParametresControllerTest extends TestCase
             ->assertSessionHasErrors('retention_audit_jours');
     }
 
+    // --- Section "messagerie" ---------------------------------------------
+
+    /** Voir App\Console\Commands\PurgerMessagesEphemeres — "nullable" (laisser vide désactive la purge), même principe que purge_corbeille_jours. */
+    public function test_un_admin_peut_modifier_la_purge_de_la_messagerie(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin)
+            ->put(route('gestion.parametres.update', ['section' => 'messagerie']), [
+                'purge_messagerie_jours' => 14,
+            ])
+            ->assertRedirect(route('gestion.parametres.index', ['section' => 'messagerie']));
+
+        $this->assertSame(14, Parametre::actuel()->purge_messagerie_jours);
+    }
+
+    /**
+     * Laisser le champ vide désactive la purge automatique (réglage par
+     * défaut) plutôt que de lever une erreur de validation. Envoyé ici comme
+     * une vraie soumission de formulaire le ferait — le champ PRÉSENT avec
+     * une valeur vide (pas absent de la requête) : `ConvertEmptyStringsToNull`,
+     * middleware global de Laravel, convertit cette chaîne vide en `null`
+     * AVANT la validation, donc `$request->validate()` inclut bien la clé
+     * (à `null`) dans les données validées, que `fill()` applique ensuite.
+     * Un tableau totalement vide (`[]`, clé absente) ne reproduirait PAS ce
+     * scénario : `fill()` n'aurait alors aucune clé à écraser et laisserait
+     * l'ancienne valeur intacte — ce n'est jamais ce qui se produit depuis le
+     * formulaire, où l'input `purge_messagerie_jours` est toujours présent.
+     */
+    public function test_laisser_la_purge_de_la_messagerie_vide_la_desactive(): void
+    {
+        $admin = User::factory()->admin()->create();
+        Parametre::actuel()->fill(['purge_messagerie_jours' => 14])->save();
+
+        $this->actingAs($admin)
+            ->put(route('gestion.parametres.update', ['section' => 'messagerie']), [
+                'purge_messagerie_jours' => '',
+            ])
+            ->assertRedirect(route('gestion.parametres.index', ['section' => 'messagerie']));
+
+        $this->assertNull(Parametre::actuel()->purge_messagerie_jours);
+    }
+
     // --- Section "verrouillage" ---------------------------------------------
 
     /**

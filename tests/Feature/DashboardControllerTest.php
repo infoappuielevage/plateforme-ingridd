@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Document;
 use App\Models\Filiere;
+use App\Models\Personnel;
 use App\Models\Role;
 use App\Models\TypeDocument;
 use App\Models\User;
@@ -279,16 +280,19 @@ class DashboardControllerTest extends TestCase
 
         $admin = User::factory()->admin()->create();
         $typeDossierEtudiant = TypeDocument::factory()->create(['code' => 'DOSSIER_ETUDIANT', 'libelle' => 'Dossier étudiant']);
-        $typeContrat = TypeDocument::factory()->create(['code' => 'CONTRAT', 'libelle' => 'Contrats']);
+        // COURRIER plutôt que CONTRAT : ce dernier a rejoint les types à
+        // écran dédié depuis (voir App\Support\TypesEcranDedie), il ne peut
+        // plus servir de contraste "reste visible" dans ce test.
+        $typeCourrier = TypeDocument::factory()->create(['code' => 'COURRIER', 'libelle' => 'Courrier']);
 
         Document::factory()->create(['type_document_id' => $typeDossierEtudiant->id, 'nom_original' => 'cnib-etudiant.pdf']);
-        Document::factory()->create(['type_document_id' => $typeContrat->id, 'nom_original' => 'contrat.pdf']);
+        Document::factory()->create(['type_document_id' => $typeCourrier->id, 'nom_original' => 'courrier.pdf']);
 
         $this->actingAs($admin)
             ->get(route('gestion.dashboard'))
             ->assertOk()
             ->assertDontSee('cnib-etudiant.pdf')
-            ->assertSee('contrat.pdf')
+            ->assertSee('courrier.pdf')
             ->assertViewHas('cartes', function (array $cartes) {
                 $carte = collect($cartes)->firstWhere('label', 'Documents');
                 $this->assertSame(1, $carte['valeur']);
@@ -297,7 +301,7 @@ class DashboardControllerTest extends TestCase
             })
             ->assertViewHas('graphiques', function (array $graphiques) {
                 $this->assertNotContains('Dossier étudiant', $graphiques['parType']['labels']);
-                $this->assertContains('Contrats', $graphiques['parType']['labels']);
+                $this->assertContains('Courrier', $graphiques['parType']['labels']);
 
                 return true;
             });
@@ -382,5 +386,124 @@ class DashboardControllerTest extends TestCase
 
                 return true;
             });
+    }
+
+    /**
+     * Cœur de la demande client : "pour les agents qui n'auront pas
+     * d'autre tâche à faire sur la plateforme, revoir le tableau de bord...
+     * ne pas afficher par exemple les types actifs, l'espace de stockage" —
+     * un compte lié à une fiche Personnel ET dont le rôle n'a AUCUN droit
+     * ResourceAccess (voir App\Support\ResourceAccess::roleADesDroits())
+     * doit voir un tableau de bord simplifié.
+     */
+    public function test_le_tableau_de_bord_est_simplifie_pour_un_agent_dossier_uniquement(): void
+    {
+        Storage::fake('sauvegardes');
+
+        Role::query()->create([
+            'slug' => 'agent_dossier_uniquement',
+            'name' => 'Agent (dossier personnel uniquement)',
+            'permissions' => ['personnel' => ['view' => false, 'create' => false, 'edit' => false, 'delete' => false]],
+        ]);
+        $compte = User::factory()->create(['role' => 'agent_dossier_uniquement']);
+        Personnel::factory()->create(['user_id' => $compte->id]);
+
+        $this->actingAs($compte)
+            ->get(route('gestion.dashboard'))
+            ->assertOk()
+            ->assertDontSee('Types actifs')
+            ->assertDontSee('Espace de stockage')
+            ->assertViewHas('tableauDeBordSimplifie', true);
+    }
+
+    /**
+     * Garde-fou contre un périmètre trop large : un rôle sans AUCUN droit
+     * ResourceAccess mais SANS fiche Personnel liée (ex. les rôles
+     * "Direction"/... créés sans permission par database/seeders/
+     * RoleSeeder.php, en attendant d'être configurés) n'a rien à voir avec
+     * les ressources humaines — son tableau de bord ne doit PAS être
+     * simplifié pour autant.
+     */
+    public function test_le_tableau_de_bord_nest_pas_simplifie_sans_fiche_personnel_liee(): void
+    {
+        Storage::fake('sauvegardes');
+
+        Role::query()->create([
+            'slug' => 'sans_droit_sans_fiche',
+            'name' => 'Sans droit, sans fiche',
+            'permissions' => ['personnel' => ['view' => false, 'create' => false, 'edit' => false, 'delete' => false]],
+        ]);
+        $compte = User::factory()->create(['role' => 'sans_droit_sans_fiche']);
+
+        $this->actingAs($compte)
+            ->get(route('gestion.dashboard'))
+            ->assertOk()
+            ->assertSee('Types actifs')
+            ->assertSee('Espace de stockage')
+            ->assertViewHas('tableauDeBordSimplifie', false);
+    }
+
+    /**
+     * Un compte lié à une fiche Personnel mais ayant AUSSI d'autres droits
+     * sur la plateforme (ex. "secrétariat", "chargée de cours") garde le
+     * tableau de bord COMPLET — seul l'absence TOTALE de droit déclenche la
+     * simplification (voir le docblock de ResourceAccess::roleADesDroits()).
+     */
+    public function test_le_tableau_de_bord_reste_complet_pour_un_personnel_ayant_dautres_droits(): void
+    {
+        Storage::fake('sauvegardes');
+
+        Role::query()->create([
+            'slug' => 'secretariat_avec_droits',
+            'name' => 'Secrétariat',
+            'permissions' => ['documents' => ['view' => true, 'create' => false, 'edit' => false, 'delete' => false]],
+        ]);
+        $compte = User::factory()->create(['role' => 'secretariat_avec_droits']);
+        Personnel::factory()->create(['user_id' => $compte->id]);
+
+        $this->actingAs($compte)
+            ->get(route('gestion.dashboard'))
+            ->assertOk()
+            ->assertSee('Types actifs')
+            ->assertSee('Espace de stockage')
+            ->assertViewHas('tableauDeBordSimplifie', false);
+    }
+
+    /**
+     * "Mon dossier personnel" — demande explicite du client : la carte doit
+     * apparaître pour TOUT compte lié à une fiche Personnel, quel que soit
+     * son niveau de droit, et ne dépend JAMAIS de $tableauDeBordSimplifie.
+     */
+    public function test_la_carte_mon_dossier_personnel_saffiche_pour_tout_compte_lie(): void
+    {
+        Storage::fake('sauvegardes');
+
+        Role::query()->create([
+            'slug' => 'secretariat_avec_droits_carte',
+            'name' => 'Secrétariat',
+            'permissions' => ['documents' => ['view' => true, 'create' => false, 'edit' => false, 'delete' => false]],
+        ]);
+        $compte = User::factory()->create(['role' => 'secretariat_avec_droits_carte']);
+        $personnel = Personnel::factory()->create(['user_id' => $compte->id]);
+
+        $this->actingAs($compte)
+            ->get(route('gestion.dashboard'))
+            ->assertOk()
+            ->assertSee('Mon dossier personnel')
+            ->assertViewHas('monDossierPersonnel', fn ($monDossierPersonnel) => $monDossierPersonnel?->id === $personnel->id);
+    }
+
+    /** Un compte SANS fiche Personnel liée ne doit pas voir la carte "Mon dossier personnel". */
+    public function test_la_carte_mon_dossier_personnel_est_absente_sans_fiche_liee(): void
+    {
+        Storage::fake('sauvegardes');
+
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin)
+            ->get(route('gestion.dashboard'))
+            ->assertOk()
+            ->assertDontSee('Mon dossier personnel')
+            ->assertViewHas('monDossierPersonnel', fn ($monDossierPersonnel) => $monDossierPersonnel === null);
     }
 }

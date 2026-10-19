@@ -152,6 +152,11 @@ class RoleController extends Controller
                     continue;
                 }
 
+                // Alertes RH : uniquement "Voir" a un sens (un seul geste — recevoir l'alerte ou pas), même exception que "audit_logs"/"verrouillage_documents" ci-dessus (voir App\Support\ResourceAccess::RESSOURCES).
+                if ($cle === 'alertes_rh' && $action !== 'view') {
+                    continue;
+                }
+
                 $permissions[$cle][$action] = $request->boolean("permissions.{$cle}.{$action}");
             }
         }

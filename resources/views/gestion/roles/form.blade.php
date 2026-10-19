@@ -106,6 +106,7 @@
                             @continue($cle === 'audit_logs' && $action !== 'view')
                             @continue($cle === 'verrouillage_documents' && $action !== 'edit')
                             @continue($cle === 'depenses' && $action === 'delete_definitif')
+                            @continue($cle === 'alertes_rh' && $action !== 'view')
                             <div class="col-6 col-md-3">
                                 <div class="form-check form-switch">
                                     <input type="checkbox" name="permissions[{{ $cle }}][{{ $action }}]"
