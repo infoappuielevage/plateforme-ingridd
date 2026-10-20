@@ -10,6 +10,7 @@ use App\Models\Filiere;
 use App\Models\Parametre;
 use App\Models\PvSoutenance;
 use App\Models\PvSoutenanceFichier;
+use App\Models\SessionSoutenance;
 use App\Models\TypeDocument;
 use App\Support\FichiersExcel;
 use App\Support\ResourceAccess;
@@ -81,6 +82,12 @@ class PvSoutenanceController extends Controller
             // jamais seulement ceux affichés à l'écran (voir viderCorbeille()).
             'corbeillePeutEtreVidee' => $corbeille && PvSoutenance::onlyTrashed()->exists(),
             'filieres' => Filiere::query()->orderBy('ordre')->get(),
+            // Filtre "Session de soutenance" (voir requeteListe() ci-dessous)
+            // — demande explicite du client ("revoir les filtre et
+            // recherche afin qu'on puissent filter en fonction des periode,
+            // session, etc."), le choix d'une session filtre indirectement
+            // par période puisque chaque session porte sa propre période.
+            'sessionsSoutenance' => SessionSoutenance::query()->orderByDesc('date_debut')->get(),
             'onglets' => ['tous' => 'Tous'] + PvSoutenance::NIVEAUX,
             'niveauActif' => $this->ongletNiveauValide($request),
             'triActuel' => $triActuel,
@@ -434,6 +441,9 @@ class PvSoutenanceController extends Controller
             // (nom/prénoms) ci-dessous — demande explicite du client
             // ("qu'on puisse chercher en fonction du N° PV").
             ->when($request->filled('numero_pv'), fn ($q) => $q->where('numero_pv', 'like', '%'.$request->string('numero_pv').'%'))
+            // "Session de soutenance" — demande explicite du client, voir le
+            // docblock de index() ci-dessus.
+            ->when($request->filled('session_soutenance_id'), fn ($q) => $q->where('session_soutenance_id', $request->integer('session_soutenance_id')))
             ->when($request->filled('recherche'), function ($q) use ($request) {
                 $terme = $request->string('recherche');
                 $q->where(function ($q) use ($terme) {
@@ -505,6 +515,7 @@ class PvSoutenanceController extends Controller
             'niveaux' => PvSoutenance::NIVEAUX,
             'decisions' => PvSoutenance::DECISIONS,
             'mentions' => PvSoutenance::MENTIONS,
+            'sessionsSoutenance' => SessionSoutenance::query()->orderByDesc('date_debut')->get(),
             'tailleMaxPhotoMo' => Parametre::actuel()->taille_max_avatar_mo,
         ]);
     }
@@ -574,6 +585,7 @@ class PvSoutenanceController extends Controller
             'niveaux' => PvSoutenance::NIVEAUX,
             'decisions' => PvSoutenance::DECISIONS,
             'mentions' => PvSoutenance::MENTIONS,
+            'sessionsSoutenance' => SessionSoutenance::query()->orderByDesc('date_debut')->get(),
             'tailleMaxPhotoMo' => Parametre::actuel()->taille_max_avatar_mo,
         ]);
     }
@@ -1036,6 +1048,10 @@ class PvSoutenanceController extends Controller
                 'required', 'string', 'max:50',
                 Rule::unique('pv_soutenances', 'numero_pv')->ignore($pvSoutenance?->id),
             ],
+            // Rattachement OPTIONNEL à une session de soutenance — voir le
+            // docblock de App\Models\PvSoutenance (décision explicite du
+            // client, "Facultatif (Recommandé)").
+            'session_soutenance_id' => ['nullable', Rule::exists('sessions_soutenance', 'id')],
             'filiere_id' => ['required', Rule::exists('filieres', 'id')],
             'theme' => ['required', 'string', 'max:2000'],
             'decision_jury' => ['required', Rule::in(array_keys(PvSoutenance::DECISIONS))],

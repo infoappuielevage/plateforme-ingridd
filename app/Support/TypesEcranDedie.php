@@ -83,6 +83,22 @@ use App\Models\TypeDocument;
  * ci-dessus : "un droit séparé par sous-section"), malgré un seul contrôleur
  * et une seule table `conseils` (discriminées par la colonne `type`) pour
  * les deux — voir App\Models\Conseil.
+ *
+ * FICHE_RENSEIGNEMENT, DOSSIER_INGRIDD et CAHIER_PEDAGOGIQUE ont rejoint
+ * "Document INGRIDD" à leur tour (demande explicite du client, "la gestion
+ * des fiche de renseignement... la gestion des dossier INGRIDD... Gestion
+ * Cahier Pédagogique"). FICHE_RENSEIGNEMENT est un code ENTIÈREMENT NOUVEAU,
+ * volontairement distinct de NOTICE_RENSEIGNEMENT (confirmé explicitement
+ * par le client, "Non, c'est différent") — voir App\Http\Controllers\
+ * FicheRenseignementController/App\Models\TypeFicheRenseignement.
+ * DOSSIER_INGRIDD est également un code nouveau, partagé par toutes les
+ * pièces du "Dossier INGRIDD" (même principe que RECETTE/DEPENSE/CONTRAT
+ * ci-dessus : un seul écran, un seul code) — voir App\Http\Controllers\
+ * DossierIngriddController. CAHIER_PEDAGOGIQUE existait déjà dans le
+ * référentiel (voir database/seeders/TypeDocumentSeeder.php) mais n'avait
+ * jusqu'ici aucun écran dédié — voir 2026_10_31_000003_activer_cahier_pedagogique.php
+ * pour sa réactivation sur une base déjà en service, même principe que
+ * SYLLABUS_FILIERES avant lui.
  */
 class TypesEcranDedie
 {
@@ -92,6 +108,13 @@ class TypesEcranDedie
         'DOSSIER_PERSONNEL', 'DOSSIER_ENSEIGNANT',
         'STATISTIQUE_INGRIDD', 'RAPPORT_RENTREE', 'RAPPORT_FIN_ANNEE', 'CANEVAS_MEMOIRE',
         'CURRICULUM', 'SYLLABUS_FILIERES', 'CONSEIL_SCIENTIFIQUE', 'CONSEIL_ETABLISSEMENT',
+        'FICHE_RENSEIGNEMENT', 'DOSSIER_INGRIDD', 'CAHIER_PEDAGOGIQUE',
+        // "Sessions de soutenance" (demande explicite du client) — voir
+        // App\Http\Controllers\SessionSoutenanceController. PROGRAMME_SOUTENANCE
+        // et LISTE_ATTESTATIONS_SOUTENANCE partagent 'sessions_soutenance'
+        // (même raisonnement que RAPPORT_RENTREE/RAPPORT_FIN_ANNEE ci-dessus :
+        // un seul écran gère les deux).
+        'PROGRAMME_SOUTENANCE', 'LISTE_ATTESTATIONS_SOUTENANCE',
     ];
 
     /**
@@ -130,6 +153,11 @@ class TypesEcranDedie
         'SYLLABUS_FILIERES' => 'syllabus',
         'CONSEIL_SCIENTIFIQUE' => 'conseil_scientifique',
         'CONSEIL_ETABLISSEMENT' => 'conseil_etablissement',
+        'FICHE_RENSEIGNEMENT' => 'fiches_renseignement',
+        'DOSSIER_INGRIDD' => 'dossier_ingridd',
+        'CAHIER_PEDAGOGIQUE' => 'cahiers_pedagogiques',
+        'PROGRAMME_SOUTENANCE' => 'sessions_soutenance',
+        'LISTE_ATTESTATIONS_SOUTENANCE' => 'sessions_soutenance',
     ];
 
     /**

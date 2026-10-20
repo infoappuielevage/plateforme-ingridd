@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\Auth\AuthController;
+use App\Http\Controllers\CahierPedagogiqueController;
 use App\Http\Controllers\CanevasMemoireController;
 use App\Http\Controllers\ChampSupplementaireController;
 use App\Http\Controllers\ConseilController;
@@ -10,9 +11,11 @@ use App\Http\Controllers\CorbeilleGlobaleController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DepenseController;
 use App\Http\Controllers\DocumentController;
+use App\Http\Controllers\DossierIngriddController;
 use App\Http\Controllers\EnseignantController;
 use App\Http\Controllers\EtatFinancierController;
 use App\Http\Controllers\EtudiantController;
+use App\Http\Controllers\FicheRenseignementController;
 use App\Http\Controllers\ListeFinanceEtudiantController;
 use App\Http\Controllers\MessagerieController;
 use App\Http\Controllers\MonDossierPersonnelController;
@@ -34,11 +37,13 @@ use App\Http\Controllers\SauvegardeController;
 use App\Http\Controllers\SecretariatController;
 use App\Http\Controllers\SessionDeliberationController;
 use App\Http\Controllers\SessionReleveController;
+use App\Http\Controllers\SessionSoutenanceController;
 use App\Http\Controllers\StatistiqueIngriddController;
 use App\Http\Controllers\SyllabusController;
 use App\Http\Controllers\TypeContratController;
 use App\Http\Controllers\TypeDepenseController;
 use App\Http\Controllers\TypeDocumentController;
+use App\Http\Controllers\TypeFicheRenseignementController;
 use App\Http\Controllers\TypePieceEnseignantController;
 use App\Http\Controllers\TypePieceEtudiantController;
 use App\Http\Controllers\TypePiecePersonnelController;
@@ -280,6 +285,29 @@ Route::middleware(['web', 'auth', \App\Http\Middleware\RedirigerEnseignantVersPo
         Route::delete('/{pvSoutenance}/retrait-attestation-succes', [PvSoutenanceController::class, 'annulerRetraitAttestationSucces'])->name('retrait-attestation-succes.destroy');
     });
 
+    // "Sessions de soutenance" — demande explicite du client, menu distinct
+    // de pv-soutenances (un enregistrement par étudiant) ci-dessus. Voir le
+    // docblock de App\Http\Controllers\SessionSoutenanceController. Deux
+    // sous-routes fichiers distinctes (programme/liste-attestations) — MÊME
+    // PRINCIPE que rapports-ingridd.fichier-rentree/fichier-fin-annee plus
+    // bas (deux volets fixes par ligne).
+    Route::prefix('sessions-soutenance')->name('sessions-soutenance.')->group(function () {
+        Route::get('/', [SessionSoutenanceController::class, 'index'])->name('index');
+        Route::get('/creer', [SessionSoutenanceController::class, 'create'])->name('create');
+        Route::post('/', [SessionSoutenanceController::class, 'store'])->name('store');
+        Route::delete('/corbeille/vider', [SessionSoutenanceController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{session}', [SessionSoutenanceController::class, 'show'])->name('show');
+        Route::get('/{session}/modifier', [SessionSoutenanceController::class, 'edit'])->name('edit');
+        Route::put('/{session}', [SessionSoutenanceController::class, 'update'])->name('update');
+        Route::delete('/{session}', [SessionSoutenanceController::class, 'destroy'])->name('destroy');
+        Route::post('/{session}/restaurer', [SessionSoutenanceController::class, 'restore'])->name('restore');
+        Route::delete('/{session}/definitivement', [SessionSoutenanceController::class, 'forceDestroy'])->name('force-destroy');
+        Route::post('/{session}/programme', [SessionSoutenanceController::class, 'uploaderProgramme'])->name('programme.store');
+        Route::delete('/{session}/programme', [SessionSoutenanceController::class, 'supprimerProgramme'])->name('programme.destroy');
+        Route::post('/{session}/liste-attestations', [SessionSoutenanceController::class, 'uploaderListeAttestations'])->name('liste-attestations.store');
+        Route::delete('/{session}/liste-attestations', [SessionSoutenanceController::class, 'supprimerListeAttestations'])->name('liste-attestations.destroy');
+    });
+
     // Gestion des PV de réunion — structure dédiée (demande explicite du
     // client, "avançons sur le PV des réunions"), voir le docblock de
     // App\Http\Controllers\ReunionController. Comme PvSoutenanceController,
@@ -455,6 +483,22 @@ Route::middleware(['web', 'auth', \App\Http\Middleware\RedirigerEnseignantVersPo
         Route::delete('/{id}/definitivement', [TypePieceEnseignantController::class, 'forceDestroy'])->name('force-destroy');
     });
 
+    // Référentiel des types de fiche de renseignement — voir le docblock de
+    // App\Http\Controllers\TypeFicheRenseignementController. Le dépôt des
+    // fiches elles-mêmes est une route séparée, "fiches-renseignement",
+    // voir plus bas avec le reste de "Document INGRIDD".
+    Route::prefix('types-fiche-renseignement')->name('types-fiche-renseignement.')->group(function () {
+        Route::get('/', [TypeFicheRenseignementController::class, 'index'])->name('index');
+        Route::get('/creer', [TypeFicheRenseignementController::class, 'create'])->name('create');
+        Route::post('/', [TypeFicheRenseignementController::class, 'store'])->name('store');
+        Route::delete('/corbeille/vider', [TypeFicheRenseignementController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{typeFicheRenseignement}/modifier', [TypeFicheRenseignementController::class, 'edit'])->name('edit');
+        Route::put('/{typeFicheRenseignement}', [TypeFicheRenseignementController::class, 'update'])->name('update');
+        Route::delete('/{typeFicheRenseignement}', [TypeFicheRenseignementController::class, 'destroy'])->name('destroy');
+        Route::post('/{id}/restaurer', [TypeFicheRenseignementController::class, 'restore'])->name('restore');
+        Route::delete('/{id}/definitivement', [TypeFicheRenseignementController::class, 'forceDestroy'])->name('force-destroy');
+    });
+
     // "Document INGRIDD" (demande explicite du client, "comme pour les PV de
     // soutenance, je veux un menu pour Document INGRIDD") — voir le docblock
     // de App\Http\Controllers\StatistiqueIngriddController pour le contexte
@@ -554,6 +598,48 @@ Route::middleware(['web', 'auth', \App\Http\Middleware\RedirigerEnseignantVersPo
         Route::delete('/{conseil}/rapport', [ConseilController::class, 'supprimerRapport'])->name('rapport.destroy');
         Route::post('/{conseil}/pieces-jointes', [ConseilController::class, 'ajouterPieceJointe'])->name('pieces-jointes.store');
         Route::delete('/{conseil}/pieces-jointes/{fichier}', [ConseilController::class, 'supprimerPieceJointe'])->name('pieces-jointes.destroy');
+    });
+
+    // Fiches de renseignement — dépôt des fiches elles-mêmes (le référentiel
+    // des types est "types-fiche-renseignement", voir plus haut). Pas de
+    // création/suppression de case ici, voir le docblock de
+    // App\Http\Controllers\FicheRenseignementController.
+    Route::prefix('fiches-renseignement')->name('fiches-renseignement.')->group(function () {
+        Route::get('/', [FicheRenseignementController::class, 'index'])->name('index');
+        Route::post('/{ficheRenseignement}/fichier', [FicheRenseignementController::class, 'uploaderFichier'])->name('fichier.store');
+        Route::delete('/{ficheRenseignement}/fichier', [FicheRenseignementController::class, 'supprimerFichier'])->name('fichier.destroy');
+    });
+
+    // Dossier INGRIDD — référentiel administrable des pièces archivées pour
+    // l'institution, voir le docblock de App\Http\Controllers\DossierIngriddController.
+    Route::prefix('dossier-ingridd')->name('dossier-ingridd.')->group(function () {
+        Route::get('/', [DossierIngriddController::class, 'index'])->name('index');
+        Route::get('/creer', [DossierIngriddController::class, 'create'])->name('create');
+        Route::post('/', [DossierIngriddController::class, 'store'])->name('store');
+        Route::delete('/corbeille/vider', [DossierIngriddController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{piece}/modifier', [DossierIngriddController::class, 'edit'])->name('edit');
+        Route::put('/{piece}', [DossierIngriddController::class, 'update'])->name('update');
+        Route::delete('/{piece}', [DossierIngriddController::class, 'destroy'])->name('destroy');
+        Route::post('/{piece}/restaurer', [DossierIngriddController::class, 'restore'])->name('restore');
+        Route::delete('/{piece}/definitivement', [DossierIngriddController::class, 'forceDestroy'])->name('force-destroy');
+        Route::post('/{piece}/fichier', [DossierIngriddController::class, 'uploaderFichier'])->name('fichier.store');
+        Route::delete('/{piece}/fichier', [DossierIngriddController::class, 'supprimerFichier'])->name('fichier.destroy');
+    });
+
+    // Cahier pédagogique — référentiel "cahier" (année académique + niveau +
+    // filière), voir le docblock de App\Http\Controllers\CahierPedagogiqueController.
+    Route::prefix('cahiers-pedagogiques')->name('cahiers-pedagogiques.')->group(function () {
+        Route::get('/', [CahierPedagogiqueController::class, 'index'])->name('index');
+        Route::get('/creer', [CahierPedagogiqueController::class, 'create'])->name('create');
+        Route::post('/', [CahierPedagogiqueController::class, 'store'])->name('store');
+        Route::delete('/corbeille/vider', [CahierPedagogiqueController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{cahierPedagogique}/modifier', [CahierPedagogiqueController::class, 'edit'])->name('edit');
+        Route::put('/{cahierPedagogique}', [CahierPedagogiqueController::class, 'update'])->name('update');
+        Route::delete('/{cahierPedagogique}', [CahierPedagogiqueController::class, 'destroy'])->name('destroy');
+        Route::post('/{cahierPedagogique}/restaurer', [CahierPedagogiqueController::class, 'restore'])->name('restore');
+        Route::delete('/{cahierPedagogique}/definitivement', [CahierPedagogiqueController::class, 'forceDestroy'])->name('force-destroy');
+        Route::post('/{cahierPedagogique}/fichier', [CahierPedagogiqueController::class, 'uploaderFichier'])->name('fichier.store');
+        Route::delete('/{cahierPedagogique}/fichier', [CahierPedagogiqueController::class, 'supprimerFichier'])->name('fichier.destroy');
     });
 
     // États financiers — structure dédiée (demande explicite du client,

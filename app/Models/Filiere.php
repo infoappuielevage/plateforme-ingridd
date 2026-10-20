@@ -25,6 +25,24 @@ class Filiere extends Model
         'actif',
     ];
 
+    /**
+     * Crée automatiquement une case App\Models\FicheRenseignement (vide)
+     * pour chaque type de fiche de renseignement ACTIF et `lie_a_filiere`,
+     * dès qu'une NOUVELLE filière est créée — demande explicite du client
+     * ("Oui, génération automatique", voir le docblock de
+     * 2026_10_31_000004_create_types_fiche_renseignement_table.php). Pendant
+     * de App\Models\TypeFicheRenseignement::synchroniserCasesRetroactives()
+     * (son inverse, pour un NOUVEAU type sur toutes les filières déjà
+     * existantes) — même principe de hook sur le modèle que
+     * App\Models\AnneeAcademique::booted() (voir son docblock).
+     */
+    protected static function booted(): void
+    {
+        static::created(function (self $filiere) {
+            TypeFicheRenseignement::synchroniserPourFiliere($filiere);
+        });
+    }
+
     protected function casts(): array
     {
         return [

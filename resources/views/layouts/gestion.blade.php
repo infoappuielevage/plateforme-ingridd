@@ -152,6 +152,11 @@
         ['cle' => 'types_pieces_etudiants', 'icone' => 'bi-folder2-open', 'label' => 'Types de pièces (étudiant)', 'url' => route('gestion.types-pieces-etudiants.index'), 'actif' => request()->routeIs('gestion.types-pieces-etudiants.*')],
         ['cle' => 'types_pieces_personnel', 'icone' => 'bi-folder2-open', 'label' => 'Types de pièces (personnel)', 'url' => route('gestion.types-pieces-personnel.index'), 'actif' => request()->routeIs('gestion.types-pieces-personnel.*')],
         ['cle' => 'types_pieces_enseignant', 'icone' => 'bi-folder2-open', 'label' => 'Types de pièces (enseignant)', 'url' => route('gestion.types-pieces-enseignant.index'), 'actif' => request()->routeIs('gestion.types-pieces-enseignant.*')],
+        // Référentiel des types de fiche de renseignement (voir le docblock
+        // du groupe "Document INGRIDD" plus bas pour "Fiches de
+        // renseignement" elle-même) — même emplacement que les trois
+        // "Types de pièces" ci-dessus (un référentiel administrable).
+        ['cle' => 'types_fiches_renseignement', 'icone' => 'bi-folder2-open', 'label' => 'Types de fiches de renseignement', 'url' => route('gestion.types-fiche-renseignement.index'), 'actif' => request()->routeIs('gestion.types-fiche-renseignement.*')],
         ['cle' => 'types_depenses', 'icone' => 'bi-credit-card-2-front-fill', 'label' => 'Catégories de dépenses', 'url' => route('gestion.types-depenses.index'), 'actif' => request()->routeIs('gestion.types-depenses.*')],
         ['cle' => 'types_contrats', 'icone' => 'bi-vector-pen', 'label' => 'Catégories de contrats', 'url' => route('gestion.types-contrats.index'), 'actif' => request()->routeIs('gestion.types-contrats.*')],
     ])->filter(fn (array $ref) => \App\Support\ResourceAccess::can($ref['cle'], 'view'));
@@ -279,6 +284,17 @@
                 </a>
             @endif
 
+            {{-- "Sessions de soutenance" — demande explicite du client, lien
+                 SÉPARÉ juste après "PV de soutenance" (question posée avant
+                 implémentation, réponse explicite du client : "Nouveau
+                 lien, juste après 'PV de soutenance' (Recommandé)"), voir le
+                 docblock de App\Http\Controllers\SessionSoutenanceController. --}}
+            @if (\App\Support\ResourceAccess::can('sessions_soutenance', 'view'))
+                <a href="{{ route('gestion.sessions-soutenance.index') }}" class="sidebar-link {{ request()->routeIs('gestion.sessions-soutenance.*') || $ressourceDocumentPrevisualise === 'sessions_soutenance' ? 'active' : '' }}" title="Sessions de soutenance">
+                    <i class="bi bi-calendar2-range-fill"></i><span class="sidebar-label">Sessions de soutenance</span>
+                </a>
+            @endif
+
             @if (\App\Support\ResourceAccess::can('reunions', 'view'))
                 <a href="{{ route('gestion.reunions.index') }}" class="sidebar-link {{ request()->routeIs('gestion.reunions.*') || $ressourceDocumentPrevisualise === 'reunions' ? 'active' : '' }}" title="PV de réunion">
                     <i class="bi bi-people-fill"></i><span class="sidebar-label">PV de réunion</span>
@@ -370,7 +386,7 @@
 
             {{-- "Document INGRIDD" (demande explicite du client, "comme pour
                  les PV de soutenance, je veux un menu pour Document
-                 INGRIDD") — SEPT liens indépendants désormais (pattern
+                 INGRIDD") — DIX liens indépendants désormais (pattern
                  "plat", comme "Référentiels"/"Finances"/"Ressources
                  humaines" ci-dessus, plutôt qu'un sous-menu dépliable) :
                  chacun son propre droit App\Support\ResourceAccess (décision
@@ -381,14 +397,23 @@
                  client, "on a la gestion du conseil scientifique et la
                  gestion du conseil d'établissement") ont été ajoutés en
                  sixième/septième position, voir le docblock de
-                 App\Http\Controllers\ConseilController. --}}
+                 App\Http\Controllers\ConseilController. Fiches de
+                 renseignement/Dossier INGRIDD/Cahier pédagogique (demande
+                 explicite du client, "la gestion des fiche de
+                 renseignement... la gestion des dossier INGRIDD... Gestion
+                 Cahier Pédagogique") ont rejoint le groupe à leur tour en
+                 huitième/neuvième/dixième position — voir le docblock de
+                 App\Support\TypesEcranDedie. --}}
             @if (\App\Support\ResourceAccess::can('statistiques_ingridd', 'view')
                 || \App\Support\ResourceAccess::can('rapports_ingridd', 'view')
                 || \App\Support\ResourceAccess::can('canevas_memoires', 'view')
                 || \App\Support\ResourceAccess::can('curricula', 'view')
                 || \App\Support\ResourceAccess::can('syllabus', 'view')
                 || \App\Support\ResourceAccess::can('conseil_scientifique', 'view')
-                || \App\Support\ResourceAccess::can('conseil_etablissement', 'view'))
+                || \App\Support\ResourceAccess::can('conseil_etablissement', 'view')
+                || \App\Support\ResourceAccess::can('fiches_renseignement', 'view')
+                || \App\Support\ResourceAccess::can('dossier_ingridd', 'view')
+                || \App\Support\ResourceAccess::can('cahiers_pedagogiques', 'view'))
                 <div class="sidebar-group-label">Document INGRIDD</div>
 
                 @if (\App\Support\ResourceAccess::can('statistiques_ingridd', 'view'))
@@ -430,6 +455,24 @@
                 @if (\App\Support\ResourceAccess::can('conseil_etablissement', 'view'))
                     <a href="{{ route('gestion.conseils.index', ['typeConseil' => 'etablissement']) }}" class="sidebar-link {{ (request()->routeIs('gestion.conseils.*') && request()->route('typeConseil') === 'etablissement') || $ressourceDocumentPrevisualise === 'conseil_etablissement' ? 'active' : '' }}" title="Conseil d'établissement">
                         <i class="bi bi-bank2"></i><span class="sidebar-label">Conseil d'établissement</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('fiches_renseignement', 'view'))
+                    <a href="{{ route('gestion.fiches-renseignement.index') }}" class="sidebar-link {{ request()->routeIs('gestion.fiches-renseignement.*') || $ressourceDocumentPrevisualise === 'fiches_renseignement' ? 'active' : '' }}" title="Fiches de renseignement">
+                        <i class="bi bi-file-earmark-text"></i><span class="sidebar-label">Fiches de renseignement</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('dossier_ingridd', 'view'))
+                    <a href="{{ route('gestion.dossier-ingridd.index') }}" class="sidebar-link {{ request()->routeIs('gestion.dossier-ingridd.*') || $ressourceDocumentPrevisualise === 'dossier_ingridd' ? 'active' : '' }}" title="Dossier INGRIDD">
+                        <i class="bi bi-archive-fill"></i><span class="sidebar-label">Dossier INGRIDD</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('cahiers_pedagogiques', 'view'))
+                    <a href="{{ route('gestion.cahiers-pedagogiques.index') }}" class="sidebar-link {{ request()->routeIs('gestion.cahiers-pedagogiques.*') || $ressourceDocumentPrevisualise === 'cahiers_pedagogiques' ? 'active' : '' }}" title="Cahier pédagogique">
+                        <i class="bi bi-journal-bookmark-fill"></i><span class="sidebar-label">Cahier pédagogique</span>
                     </a>
                 @endif
             @endif
@@ -861,6 +904,15 @@
         délégation que les deux scripts ci-dessus : un seul écouteur, scope
         par ".card" le plus proche pour fonctionner avec n'importe quel
         nombre de tableaux "recherchables" sur une même page.
+
+        Généralisé pour fonctionner aussi bien sur un tableau classique
+        (une ligne = <tr>, clé de recherche = 1ère <td>) que sur une grille
+        de cartes façon "Dossier INGRIDD" (une ligne = tout élément portant
+        [data-ligne-recherche], clé de recherche = [data-recherche-cle]) —
+        voir resources/views/gestion/statistiques-ingridd/index.blade.php,
+        qui utilise désormais ce second cas ; resources/views/gestion/
+        rapports-ingridd/index.blade.php reste un tableau classique et
+        continue de fonctionner sans modification.
     --}}
     (function () {
         document.addEventListener('input', function (evenement) {
@@ -887,11 +939,13 @@
             }
 
             let resultatsVisibles = 0;
-            carte.querySelectorAll('tbody:not([data-recherche-aucun-resultat]) > tr').forEach(function (ligne) {
-                const premiereCellule = ligne.querySelector('td');
-                if (! premiereCellule) return;
+            carte.querySelectorAll('tbody:not([data-recherche-aucun-resultat]) > tr, [data-ligne-recherche]').forEach(function (ligne) {
+                const cleBrute = ligne.hasAttribute('data-recherche-cle')
+                    ? ligne.getAttribute('data-recherche-cle')
+                    : ligne.querySelector('td')?.textContent;
+                if (cleBrute === null || cleBrute === undefined) return;
 
-                const correspond = ! terme || premiereCellule.textContent.toLowerCase().includes(terme);
+                const correspond = ! terme || cleBrute.toLowerCase().includes(terme);
                 ligne.style.display = correspond ? '' : 'none';
                 if (correspond) resultatsVisibles++;
             });

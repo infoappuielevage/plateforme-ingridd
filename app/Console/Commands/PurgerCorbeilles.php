@@ -2,10 +2,12 @@
 
 namespace App\Console\Commands;
 
+use App\Http\Controllers\CahierPedagogiqueController;
 use App\Http\Controllers\ChampSupplementaireController;
 use App\Http\Controllers\ConseilController;
 use App\Http\Controllers\ContratController;
 use App\Http\Controllers\DocumentController;
+use App\Http\Controllers\DossierIngriddController;
 use App\Http\Controllers\EtatFinancierController;
 use App\Http\Controllers\EtudiantController;
 use App\Http\Controllers\ListeFinanceEtudiantController;
@@ -17,6 +19,7 @@ use App\Http\Controllers\ReferentielController;
 use App\Http\Controllers\ReunionController;
 use App\Http\Controllers\SessionDeliberationController;
 use App\Http\Controllers\SessionReleveController;
+use App\Http\Controllers\SessionSoutenanceController;
 use App\Http\Controllers\SyllabusController;
 use App\Http\Controllers\TypeContratController;
 use App\Http\Controllers\TypeDepenseController;
@@ -113,6 +116,9 @@ class PurgerCorbeilles extends Command
             'Documents' => fn () => app(DocumentController::class)->purgerAnciennes($jours),
             'Réunions' => fn () => app(ReunionController::class)->purgerAnciennes($jours),
             'PV de soutenance' => fn () => app(PvSoutenanceController::class)->purgerAnciennes($jours),
+            // "Sessions de soutenance" — demande explicite du client, voir
+            // le docblock de App\Http\Controllers\SessionSoutenanceController.
+            'Sessions de soutenance' => fn () => app(SessionSoutenanceController::class)->purgerAnciennes($jours),
             'Dossiers étudiants' => fn () => app(EtudiantController::class)->purgerAnciennes($jours),
             'États financiers' => fn () => app(EtatFinancierController::class)->purgerAnciennes($jours),
             'Recettes — Scolarité' => fn () => app(RecetteScolariteController::class)->purgerAnciennes($jours),
@@ -143,6 +149,17 @@ class PurgerCorbeilles extends Command
             // premier argument (voir le docblock d'App\Http\Controllers\ConseilController).
             'Conseil scientifique' => fn () => app(ConseilController::class)->purgerAnciennes('scientifique', $jours),
             "Conseil d'établissement" => fn () => app(ConseilController::class)->purgerAnciennes('etablissement', $jours),
+            // Dossier INGRIDD / Cahier pédagogique — demande explicite du
+            // client, voir le docblock de leurs contrôleurs respectifs.
+            // "Fiches de renseignement" (les cases) n'a pas de purgerAnciennes() :
+            // table sans SoftDeletes (voir App\Http\Controllers\
+            // FicheRenseignementController). "Types de fiches de
+            // renseignement", son référentiel, N'EST PAS câblé ici non plus —
+            // même choix (non expliqué, mais déjà établi) que "Types de
+            // pièce (enseignant)"/"Types de pièce (personnel)" ci-dessus,
+            // absents de cette liste malgré leur propre corbeille.
+            'Dossier INGRIDD' => fn () => app(DossierIngriddController::class)->purgerAnciennes($jours),
+            'Cahier pédagogique' => fn () => app(CahierPedagogiqueController::class)->purgerAnciennes($jours),
         ];
 
         $supprimesTotal = 0;

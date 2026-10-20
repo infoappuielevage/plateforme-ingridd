@@ -3,11 +3,13 @@
 namespace App\Support;
 
 use App\Models\AnneeAcademique;
+use App\Models\CahierPedagogique;
 use App\Models\ChampSupplementaire;
 use App\Models\Conseil;
 use App\Models\Contrat;
 use App\Models\Depense;
 use App\Models\Document;
+use App\Models\DossierIngriddPiece;
 use App\Models\EtatFinancier;
 use App\Models\Etudiant;
 use App\Models\Filiere;
@@ -20,9 +22,11 @@ use App\Models\RecetteScolarite;
 use App\Models\Reunion;
 use App\Models\SessionDeliberation;
 use App\Models\SessionReleve;
+use App\Models\SessionSoutenance;
 use App\Models\TypeContrat;
 use App\Models\TypeDepense;
 use App\Models\TypeDocument;
+use App\Models\TypeFicheRenseignement;
 use App\Models\TypePieceEtudiant;
 
 /**
@@ -97,6 +101,9 @@ class CorbeillesGlobales
             ['ressource' => 'sessions_deliberation', 'compteur' => SessionDeliberation::onlyTrashed()->count(), 'url' => route('gestion.sessions-deliberation.index', ['corbeille' => 1])],
             ['ressource' => 'sessions_releves', 'compteur' => SessionReleve::onlyTrashed()->count(), 'url' => route('gestion.sessions-releves.index', ['corbeille' => 1])],
             ['ressource' => 'pv_soutenances', 'compteur' => PvSoutenance::onlyTrashed()->count(), 'url' => route('gestion.pv-soutenances.index', ['corbeille' => 1])],
+            // "Sessions de soutenance" — demande explicite du client, voir
+            // le docblock de App\Http\Controllers\SessionSoutenanceController.
+            ['ressource' => 'sessions_soutenance', 'compteur' => SessionSoutenance::onlyTrashed()->count(), 'url' => route('gestion.sessions-soutenance.index', ['corbeille' => 1])],
             ['ressource' => 'reunions', 'compteur' => Reunion::onlyTrashed()->count(), 'url' => route('gestion.reunions.index', ['corbeille' => 1])],
             // Conseil scientifique / Conseil d'établissement — mêmes
             // principe que "reunions" ci-dessus (écrans simples, voir le
@@ -134,6 +141,16 @@ class CorbeillesGlobales
             // URL unique — volontairement absente d'ici, voir le docblock
             // de la classe pour la distinction "écran simple" vs "nested".
             ['ressource' => 'curricula', 'compteur' => Programme::onlyTrashed()->count(), 'url' => route('gestion.curricula.index', ['corbeille' => 1])],
+            // Fiches de renseignement / Dossier INGRIDD / Cahier pédagogique
+            // — demande explicite du client (voir App\Support\TypesEcranDedie).
+            // "fiches_renseignement" (les cases elles-mêmes) est VOLONTAIREMENT
+            // absente d'ici : table `fiches_renseignement` sans SoftDeletes
+            // (voir le docblock de 2026_10_31_000005_create_fiches_renseignement_table.php),
+            // seul son référentiel "types_fiches_renseignement" a une
+            // corbeille au sens de cet écran.
+            ['ressource' => 'types_fiches_renseignement', 'compteur' => TypeFicheRenseignement::onlyTrashed()->count(), 'url' => route('gestion.types-fiche-renseignement.index', ['corbeille' => 1])],
+            ['ressource' => 'dossier_ingridd', 'compteur' => DossierIngriddPiece::onlyTrashed()->count(), 'url' => route('gestion.dossier-ingridd.index', ['corbeille' => 1])],
+            ['ressource' => 'cahiers_pedagogiques', 'compteur' => CahierPedagogique::onlyTrashed()->count(), 'url' => route('gestion.cahiers-pedagogiques.index', ['corbeille' => 1])],
         ];
 
         return array_map(fn (array $ligne) => self::completer($ligne), $lignes);

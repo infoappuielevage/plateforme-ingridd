@@ -148,6 +148,21 @@
                         @endforeach
                     </select>
                 </div>
+                {{-- Rattachement OPTIONNEL à une session de soutenance —
+                     demande explicite du client ("intègre les periode de
+                     soutenance dans le PV de soutenance"), voir le docblock
+                     de App\Models\PvSoutenance (décision explicite du
+                     client : facultatif, pas obligatoire). --}}
+                <div class="col-md-8">
+                    <label class="form-label">Session de soutenance</label>
+                    <select name="session_soutenance_id" class="form-select">
+                        <option value="">— Aucune —</option>
+                        @foreach ($sessionsSoutenance as $sessionSoutenance)
+                            <option value="{{ $sessionSoutenance->id }}" @selected((string) $v('session_soutenance_id') === (string) $sessionSoutenance->id)>{{ $sessionSoutenance->libelleAffiche() }}</option>
+                        @endforeach
+                    </select>
+                    <div class="form-text">Facultatif — rattache ce PV à une session de soutenance générale (voir le menu "Sessions de soutenance").</div>
+                </div>
             </div>
         </div>
     </div>

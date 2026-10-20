@@ -145,6 +145,20 @@
                 <option value="non_retire" @selected(request('diplome_retrait') === 'non_retire')>Non retiré</option>
             </select>
         </div>
+        {{-- "Session de soutenance" — demande explicite du client ("revoir
+             les filtre et recherche afin qu'on puissent filter en fonction
+             des periode, session, etc.") : choisir une session filtre
+             indirectement par période, puisque chaque session (voir
+             App\Models\SessionSoutenance) porte sa propre période. --}}
+        <div class="col-md-3">
+            <label class="form-label small">Session de soutenance</label>
+            <select name="session_soutenance_id" class="form-select filtre-auto">
+                <option value="">Toutes</option>
+                @foreach ($sessionsSoutenance as $sessionSoutenance)
+                    <option value="{{ $sessionSoutenance->id }}" @selected(request('session_soutenance_id') == $sessionSoutenance->id)>{{ $sessionSoutenance->libelleAffiche() }}</option>
+                @endforeach
+            </select>
+        </div>
         <div class="col-md-3">
             <label class="form-label small">Recherche (nom, prénoms)</label>
             <input type="text" name="recherche" id="rechercheFiltrePvSoutenances" class="form-control" value="{{ request('recherche') }}">
@@ -152,7 +166,7 @@
         <div class="col-md-2 d-flex gap-2">
             <button type="submit" class="btn btn-primary flex-grow-1" title="Filtrer"><i class="bi bi-search"></i> Filtrer</button>
             {{-- Réinitialise les filtres (pas l'onglet de niveau) — n'apparaît que si au moins un filtre est actif. --}}
-            @if (request()->hasAny(['filiere_id', 'diplome_retrait', 'recherche', 'numero_pv']))
+            @if (request()->hasAny(['filiere_id', 'diplome_retrait', 'recherche', 'numero_pv', 'session_soutenance_id']))
                 <a href="{{ route('gestion.pv-soutenances.index', array_filter(['corbeille' => $corbeille ? 1 : null, 'niveau' => $niveauActif !== 'tous' ? $niveauActif : null])) }}"
                    class="btn btn-outline-secondary" title="Réinitialiser les filtres">
                     <i class="bi bi-arrow-clockwise"></i>

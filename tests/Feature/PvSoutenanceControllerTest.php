@@ -7,6 +7,7 @@ use App\Models\Filiere;
 use App\Models\PvSoutenance;
 use App\Models\PvSoutenanceFichier;
 use App\Models\Role;
+use App\Models\SessionSoutenance;
 use App\Models\TypeDocument;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -774,6 +775,50 @@ class PvSoutenanceControllerTest extends TestCase
         $reponse = $this->actingAs($admin)->get(route('gestion.pv-soutenances.index', ['recherche' => '099']));
         $reponse->assertOk();
         $reponse->assertDontSee('PV-2026-099');
+    }
+
+    /**
+     * Rattachement OPTIONNEL à une session de soutenance (voir le docblock
+     * de App\Models\PvSoutenance) — un PV peut être créé AVEC ou SANS
+     * session, décision explicite du client ("Facultatif (Recommandé)").
+     */
+    public function test_un_pv_peut_etre_cree_avec_une_session_de_soutenance_facultative(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $session = SessionSoutenance::factory()->create();
+
+        $this->actingAs($admin)
+            ->post(route('gestion.pv-soutenances.store'), $this->donneesValides(['session_soutenance_id' => $session->id]))
+            ->assertRedirect();
+
+        $pv = PvSoutenance::query()->firstOrFail();
+        $this->assertSame($session->id, $pv->session_soutenance_id);
+
+        // Sans session renseignée, la création reste possible (facultatif).
+        $this->actingAs($admin)
+            ->post(route('gestion.pv-soutenances.store'), $this->donneesValides(['numero_pv' => 'PV-SANS-SESSION']))
+            ->assertRedirect();
+
+        $this->assertNull(PvSoutenance::query()->where('numero_pv', 'PV-SANS-SESSION')->firstOrFail()->session_soutenance_id);
+    }
+
+    /**
+     * La liste peut être filtrée par session de soutenance — demande
+     * explicite du client ("revoir les filtre et recherche afin qu'on
+     * puissent filter en fonction des periode, session, etc.").
+     */
+    public function test_la_liste_peut_etre_filtree_par_session_de_soutenance(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $sessionA = SessionSoutenance::factory()->create();
+        $sessionB = SessionSoutenance::factory()->create();
+        PvSoutenance::factory()->create(['session_soutenance_id' => $sessionA->id, 'numero_pv' => 'PV-SESSION-A']);
+        PvSoutenance::factory()->create(['session_soutenance_id' => $sessionB->id, 'numero_pv' => 'PV-SESSION-B']);
+
+        $reponse = $this->actingAs($admin)->get(route('gestion.pv-soutenances.index', ['session_soutenance_id' => $sessionA->id]));
+        $reponse->assertOk();
+        $reponse->assertSee('PV-SESSION-A');
+        $reponse->assertDontSee('PV-SESSION-B');
     }
 
     /** Tri cliquable sur les en-têtes de colonne — demande explicite du client ("ajoute la fonctionnalité de trier sur les tableaux"), sur une colonne directe. */

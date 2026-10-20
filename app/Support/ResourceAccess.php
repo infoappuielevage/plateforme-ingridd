@@ -78,6 +78,22 @@ class ResourceAccess
         // ci-dessus).
         'conseil_scientifique' => 'Conseil scientifique',
         'conseil_etablissement' => "Conseil d'établissement",
+        // Trois nouveaux volets de "Document INGRIDD" (demande explicite du
+        // client, "la gestion des fiche de renseignement... la gestion des
+        // dossier INGRIDD... Gestion Cahier Pédagogique") — voir le docblock
+        // de App\Support\TypesEcranDedie. "types_fiches_renseignement" et
+        // "fiches_renseignement" restent deux droits séparés (référentiel
+        // des types vs dépôt des fiches elles-mêmes), même principe que
+        // "types_pieces_enseignant"/"enseignants" plus haut.
+        'types_fiches_renseignement' => 'Types de fiches de renseignement',
+        'fiches_renseignement' => 'Fiches de renseignement',
+        'dossier_ingridd' => 'Dossier INGRIDD',
+        'cahiers_pedagogiques' => 'Cahier pédagogique',
+        // "Sessions de soutenance" (demande explicite du client, "un menu
+        // pour la gestion des PV soutenance generale") — menu distinct de
+        // "pv_soutenances" (un enregistrement par étudiant), voir le
+        // docblock de App\Http\Controllers\SessionSoutenanceController.
+        'sessions_soutenance' => 'Sessions de soutenance',
         // Historique : toujours en lecture seule pour tout le monde, même
         // "admin" — seul le droit "Voir" a un effet ici (voir AuditLogResource).
         'audit_logs' => 'Historique (audit)',
@@ -163,6 +179,11 @@ class ResourceAccess
         'syllabus' => 'bi-book-half',
         'conseil_scientifique' => 'bi-flask-fill',
         'conseil_etablissement' => 'bi-bank2',
+        'types_fiches_renseignement' => 'bi-folder2-open',
+        'fiches_renseignement' => 'bi-file-earmark-text',
+        'dossier_ingridd' => 'bi-archive-fill',
+        'cahiers_pedagogiques' => 'bi-journal-bookmark-fill',
+        'sessions_soutenance' => 'bi-calendar2-range-fill',
         'audit_logs' => 'bi-clock-history',
         'verrouillage_documents' => 'bi-lock',
         'alertes_rh' => 'bi-exclamation-diamond-fill',

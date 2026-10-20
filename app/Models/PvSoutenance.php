@@ -55,6 +55,12 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * les MÊMES constantes RETIRANT_ETUDIANT, RETIRANT_AUTRE et RETIRANTS que le
  * diplôme (le sens de "qui est venu le chercher" ne change pas selon le
  * document), seules les colonnes de date/case/enregistrement sont dédiées.
+ *
+ * `session_soutenance_id` : rattachement OPTIONNEL à une
+ * App\Models\SessionSoutenance (demande explicite du client, "intègre les
+ * periode de soutenance dans le PV de soutenance") — voir le docblock de la
+ * migration 2026_10_31_000007_add_session_soutenance_id_to_pv_soutenances_table.php
+ * pour le choix explicite du client de le laisser facultatif.
  */
 class PvSoutenance extends Model
 {
@@ -133,6 +139,7 @@ class PvSoutenance extends Model
         'date_naissance',
         'lieu_naissance',
         'numero_pv',
+        'session_soutenance_id',
         'filiere_id',
         'theme',
         'decision_jury',
@@ -172,6 +179,12 @@ class PvSoutenance extends Model
     public function filiere(): BelongsTo
     {
         return $this->belongsTo(Filiere::class);
+    }
+
+    /** Session de soutenance rattachée — facultative, voir le docblock de la classe. */
+    public function sessionSoutenance(): BelongsTo
+    {
+        return $this->belongsTo(SessionSoutenance::class);
     }
 
     public function creePar(): BelongsTo

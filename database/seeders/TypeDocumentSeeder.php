@@ -168,6 +168,21 @@ class TypeDocumentSeeder extends Seeder
         // n'existe pas encore).
         'STATISTIQUE_INGRIDD', 'RAPPORT_RENTREE', 'RAPPORT_FIN_ANNEE', 'CANEVAS_MEMOIRE',
         'CURRICULUM', 'SYLLABUS_FILIERES', 'CONSEIL_SCIENTIFIQUE', 'CONSEIL_ETABLISSEMENT',
+        // Fiches de renseignement / Dossier INGRIDD / Cahier pédagogique
+        // (demande explicite du client, voir App\Support\TypesEcranDedie) —
+        // FICHE_RENSEIGNEMENT et DOSSIER_INGRIDD sont des codes ENTIÈREMENT
+        // NOUVEAUX (absents de $types avant leur ajout ci-dessous), inutile
+        // d'écrire une migration d'activation pour eux (voir le docblock de
+        // la classe). CAHIER_PEDAGOGIQUE existait déjà dans $types ; sur une
+        // base déjà en service, sa réactivation passe par la migration
+        // 2026_10_31_000003_activer_cahier_pedagogique.php.
+        'FICHE_RENSEIGNEMENT', 'DOSSIER_INGRIDD', 'CAHIER_PEDAGOGIQUE',
+        // "Sessions de soutenance" (demande explicite du client, "un menu
+        // pour la gestion des PV soutenance generale") — voir
+        // App\Support\TypesEcranDedie. Codes ENTIÈREMENT NOUVEAUX (absents
+        // de $types avant leur ajout ci-dessous), inutile d'écrire une
+        // migration d'activation pour eux (voir le docblock de la classe).
+        'PROGRAMME_SOUTENANCE', 'LISTE_ATTESTATIONS_SOUTENANCE',
     ];
 
     public function run(): void
@@ -218,6 +233,17 @@ class TypeDocumentSeeder extends Seeder
             ['code' => 'RAPPORT_FIN_ANNEE', 'libelle' => "Rapport de fin d'année", 'ordre' => 36],
             ['code' => 'CANEVAS_MEMOIRE', 'libelle' => 'Canevas de mémoire', 'ordre' => 37],
             ['code' => 'CURRICULUM', 'libelle' => 'Curriculum', 'ordre' => 38],
+            // Fiches de renseignement / Dossier INGRIDD / Cahier pédagogique
+            // — demande explicite du client (voir App\Support\TypesEcranDedie
+            // pour le détail). CAHIER_PEDAGOGIQUE existe déjà plus haut
+            // (ordre 6, voir sa réactivation dans
+            // 2026_10_31_000003_activer_cahier_pedagogique.php).
+            ['code' => 'FICHE_RENSEIGNEMENT', 'libelle' => 'Fiche de renseignement', 'ordre' => 39],
+            ['code' => 'DOSSIER_INGRIDD', 'libelle' => 'Dossier INGRIDD', 'ordre' => 40],
+            // "Sessions de soutenance" — demande explicite du client (voir
+            // App\Support\TypesEcranDedie pour le détail).
+            ['code' => 'PROGRAMME_SOUTENANCE', 'libelle' => 'Programme de soutenance', 'ordre' => 41],
+            ['code' => 'LISTE_ATTESTATIONS_SOUTENANCE', 'libelle' => 'Liste des attestations (soutenance)', 'ordre' => 42],
             ['code' => 'AUTRE', 'libelle' => 'Autre', 'ordre' => 99],
         ];
 
