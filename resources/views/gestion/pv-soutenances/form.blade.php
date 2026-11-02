@@ -10,14 +10,6 @@
     </a>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 @php $v = fn (string $champ, $defaut = null) => old($champ, $pvSoutenance->{$champ} ?? $defaut); @endphp
 
 <form method="POST"
@@ -50,7 +42,10 @@
                 </div>
                 <div class="col-md-4">
                     <label class="form-label">Date de soutenance <span class="text-danger">*</span></label>
-                    <input type="date" name="date_soutenance" class="form-control"
+                    {{-- max = aujourd'hui : une soutenance déjà tenue ne peut pas avoir une
+                         date dans le futur — demande explicite du client, incohérence
+                         signalée sur les champs date/année. --}}
+                    <input type="date" name="date_soutenance" class="form-control" max="{{ now()->format('Y-m-d') }}"
                            value="{{ $v('date_soutenance') instanceof \Illuminate\Support\Carbon ? $v('date_soutenance')->format('Y-m-d') : $v('date_soutenance') }}" required>
                 </div>
                 <div class="col-md-4">
@@ -97,12 +92,25 @@
                 </div>
                 <div class="col-md-6">
                     <label class="form-label">Date de naissance <span class="text-danger">*</span></label>
-                    <input type="date" name="date_naissance" class="form-control"
+                    {{-- max = hier : une date de naissance ne peut pas être dans le
+                         futur ni aujourd'hui — même garde-fou que date_soutenance. --}}
+                    <input type="date" name="date_naissance" class="form-control" max="{{ now()->subDay()->format('Y-m-d') }}"
                            value="{{ $v('date_naissance') instanceof \Illuminate\Support\Carbon ? $v('date_naissance')->format('Y-m-d') : $v('date_naissance') }}" required>
                 </div>
                 <div class="col-md-6">
                     <label class="form-label">Lieu de naissance <span class="text-danger">*</span></label>
                     <input type="text" name="lieu_naissance" class="form-control" maxlength="150" value="{{ $v('lieu_naissance') }}" required>
+                </div>
+                {{-- Contact et nationalité — demande explicite du client
+                     ("ajoute le contact de l'étudiant... la nationalité"),
+                     tous deux facultatifs. --}}
+                <div class="col-md-6">
+                    <label class="form-label">Contact de l'étudiant</label>
+                    <input type="text" name="contact_etudiant" class="form-control" maxlength="30" value="{{ $v('contact_etudiant') }}">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">Nationalité</label>
+                    <input type="text" name="nationalite" class="form-control" maxlength="100" value="{{ $v('nationalite') }}">
                 </div>
                 <div class="col-md-6">
                     <label class="form-label">Filière <span class="text-danger">*</span></label>
@@ -188,6 +196,11 @@
                 <div class="col-md-6">
                     <label class="form-label">Maître de stage</label>
                     <input type="text" name="maitre_stage" class="form-control" maxlength="150" value="{{ $v('maitre_stage') }}">
+                </div>
+                {{-- Demande explicite du client ("la structure de stage"). --}}
+                <div class="col-md-6">
+                    <label class="form-label">Structure de stage</label>
+                    <input type="text" name="structure_stage" class="form-control" maxlength="150" value="{{ $v('structure_stage') }}">
                 </div>
             </div>
         </div>

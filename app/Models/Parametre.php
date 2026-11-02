@@ -47,10 +47,6 @@ class Parametre extends Model
         // VALEURS_PAR_DEFAUT ci-dessous (voir le docblock de la migration
         // qui l'ajoute) : NULL = purge automatique désactivée.
         'purge_corbeille_jours',
-        // Voir App\Console\Commands\PurgerMessagesEphemeres — même principe
-        // que purge_corbeille_jours juste au-dessus : nullable, jamais dans
-        // VALEURS_PAR_DEFAUT (NULL = purge des messages désactivée).
-        'purge_messagerie_jours',
         'retention_sauvegardes_nombre',
         'mysqldump_chemin',
         'frequence_sauvegarde_auto',
@@ -77,7 +73,6 @@ class Parametre extends Model
             'taille_max_avatar_mo' => 'integer',
             'retention_audit_jours' => 'integer',
             'purge_corbeille_jours' => 'integer',
-            'purge_messagerie_jours' => 'integer',
             'retention_sauvegardes_nombre' => 'integer',
             'types_fichiers_autorises' => 'array',
             'nombre_annees_these_doctorat' => 'integer',

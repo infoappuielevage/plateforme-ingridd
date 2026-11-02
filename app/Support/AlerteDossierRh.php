@@ -23,12 +23,23 @@ class AlerteDossierRh
 {
     /**
      * Appelée à chaque connexion réussie. Si l'utilisateur connecté a un
-     * dossier (Personnel OU Enseignant, voir User::utilisateur() inversé) et
-     * que celui-ci est incomplet, notifie la personne concernée ET les
-     * administrateurs/rôles habilités (ressource "alertes_rh", voir
+     * dossier Personnel lié (voir Personnel::$user_id) et que celui-ci est
+     * incomplet, notifie la personne concernée ET les administrateurs/rôles
+     * habilités (ressource "alertes_rh", voir
      * App\Support\ResourceAccess::RESSOURCES) — demande explicite du client :
      * "La personne concernée" + "L'administrateur (RH)" +
      * "intégrer également dans les rôles et permissions".
+     *
+     * PLUS de recherche côté Enseignant ici (contrairement à l'origine) :
+     * un enseignant n'a plus aucun compte de connexion (voir le docblock de
+     * App\Models\Enseignant et la migration
+     * 2026_10_31_000011_retirer_comptes_enseignants.php qui a retiré
+     * `enseignants.user_id`) — cette méthode n'est donc appelée qu'à la
+     * connexion d'un compte Personnel, jamais Enseignant. Les AUTRES
+     * méthodes de cette classe (apresModificationDossier(), notamment)
+     * restent, elles, utilisables pour un Enseignant : elles reçoivent déjà
+     * une instance résolue en paramètre, indépendamment de tout compte — voir
+     * EnseignantController::uploaderFichier()/supprimerFichier().
      *
      * Dédoublonnage : ne renvoie PAS l'alerte à quelqu'un qui en a déjà une
      * NON LUE pour ce même dossier précis — même principe que la commande
@@ -37,8 +48,7 @@ class AlerteDossierRh
      */
     public static function verifierEtNotifier(User $utilisateur): void
     {
-        $dossier = Personnel::where('user_id', $utilisateur->id)->first()
-            ?? Enseignant::where('user_id', $utilisateur->id)->first();
+        $dossier = Personnel::where('user_id', $utilisateur->id)->first();
 
         if (! $dossier || $dossier->estComplet()) {
             return;

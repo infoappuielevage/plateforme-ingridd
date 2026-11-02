@@ -6,14 +6,6 @@
 <h1 class="h3">Cahier pédagogique</h1>
 <h2 class="h5">{{ $cahier ? 'Modifier' : 'Ajouter' }} un cahier</h2>
 
-@if ($errors->any())
-    <div class="alert alert-danger" style="max-width: 780px;">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 <div class="card shadow-sm" style="max-width: 780px;">
 <div class="card-body">
 <form method="POST"

@@ -13,14 +13,6 @@
     </a>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger" style="max-width: 900px;">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 {{--
     Redesign demandé par le client ("pour les rôles et permissions tout se
     ressemble, rends-la plus vivante comme ce qu'on avait fait pour les

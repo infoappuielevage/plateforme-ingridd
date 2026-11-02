@@ -3,13 +3,20 @@
 namespace Database\Seeders;
 
 use App\Models\AnneeAcademique;
+use App\Models\Assurance;
+use App\Models\CertificatSalubrite;
+use App\Models\ClassementMesri;
 use App\Models\Contrat;
 use App\Models\ContratFichier;
+use App\Models\CourrierArrivee;
+use App\Models\CourrierDepart;
 use App\Models\Depense;
 use App\Models\Document;
 use App\Models\EtatFinancier;
 use App\Models\ListeFinanceEtudiant;
 use App\Models\ListeFinanceEtudiantFichier;
+use App\Models\NoteInformation;
+use App\Models\Ost;
 use App\Models\RecetteDossier;
 use App\Models\RecetteDossierFichier;
 use App\Models\RecetteScolarite;
@@ -18,6 +25,7 @@ use App\Models\TypeContrat;
 use App\Models\TypeDepense;
 use App\Models\TypeDocument;
 use App\Models\User;
+use App\Models\VisaPublicite;
 use App\Support\FichiersDemo;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Storage;
@@ -32,6 +40,28 @@ use Illuminate\Support\Str;
  * propres écrans restaient donc vides après un `migrate:fresh --seed` suivi
  * de `db:seed --class=DocumentSeeder` — demande explicite du client ("met a
  * jour les demos et les seeders pour qu'on puisse voir ce que sa donne").
+ *
+ * Complété ensuite (sections G à K) avec les cinq nouveaux menus annuels
+ * "Conformité réglementaire" — Classement MESRI, Certificat de salubrité,
+ * Visa de publicité, Assurances, OST — EXACT MIROIR de la section B
+ * (États financiers) dont ils reprennent la structure, APRÈS la nouvelle
+ * demande explicite du client ("actualise les démos pour tout harmoniser").
+ * Comme la section B, le plus récent exercice de chaque module reste
+ * volontairement "non rempli" (le dernier `annee` ne dépasse jamais l'année
+ * civile en cours, cf. le garde-fou ajouté à chaque contrôleur ::valider()).
+ *
+ * Complété une nouvelle fois (sections L à N) avec les trois registres
+ * "Courrier & notes" — Courrier Arrivée, Courrier Départ, Notes
+ * d'information — demande explicite du client ("readapte les demos"),
+ * APRÈS leur création en écrans dédiés SANS document (voir le docblock
+ * d'App\Http\Controllers\CourrierArriveeController et consorts). Contrairement
+ * aux sections G-K, PLUSIEURS enregistrements par année (ce n'est pas "un par
+ * année civile" mais un vrai registre), donc aucun appel à creerDocument() ici
+ * — juste des fiches de saisie, pas de fichier à illustrer "déposé/vide".
+ * Courrier Arrivée n'a pas de champ `observation` (voir son contrôleur) : le
+ * marqueur de démonstration est donc ajouté à la fin de `objet` pour ce
+ * module précis, alors que Courrier Départ et Notes d'information le portent
+ * sur `observation`, comme les autres sections de ce seeder.
  *
  * Dépenses (App\Models\Depense) n'a VOLONTAIREMENT aucune ligne créée ici :
  * ses lignes existent déjà automatiquement (une par catégorie active ×
@@ -87,8 +117,16 @@ class GestionFinanciereDemoSeeder extends Seeder
         $nombreRecettesDossier = $this->seederRecettesDossier($admin, $anneesAcademiques);
         $nombreListesFinances = $this->seederListesFinancesEtudiants($admin, $anneesAcademiques);
         $nombreDepensesEnrichies = $this->enrichirDepenses($admin, $anneesAcademiques);
+        $nombreClassementsMesri = $this->seederClassementsMesri($admin);
+        $nombreCertificatsSalubrite = $this->seederCertificatsSalubrite($admin);
+        $nombreVisasPublicite = $this->seederVisasPublicite($admin);
+        $nombreAssurances = $this->seederAssurances($admin);
+        $nombreOst = $this->seederOst($admin);
+        $nombreCourriersArrivee = $this->seederCourriersArrivee($admin);
+        $nombreCourriersDepart = $this->seederCourriersDepart($admin);
+        $nombreNotesInformation = $this->seederNotesInformation($admin);
 
-        $this->command?->info("{$nombreContrats} contrat(s), {$nombreEtatsFinanciers} état(s) financier(s), {$nombreRecettesScolarite} dossier(s) Recette Scolarité, {$nombreRecettesDossier} dossier(s) Recette (diplôme/soutenance), {$nombreListesFinances} liste(s) de finances étudiants créé(s), et {$nombreDepensesEnrichies} dépense(s) existante(s) complétée(s) d'un bordereau/excel de démonstration.");
+        $this->command?->info("{$nombreContrats} contrat(s), {$nombreEtatsFinanciers} état(s) financier(s), {$nombreRecettesScolarite} dossier(s) Recette Scolarité, {$nombreRecettesDossier} dossier(s) Recette (diplôme/soutenance), {$nombreListesFinances} liste(s) de finances étudiants créé(s), {$nombreDepensesEnrichies} dépense(s) existante(s) complétée(s) d'un bordereau/excel de démonstration, {$nombreClassementsMesri} classement(s) MESRI, {$nombreCertificatsSalubrite} certificat(s) de salubrité, {$nombreVisasPublicite} visa(s) de publicité, {$nombreAssurances} assurance(s), {$nombreOst} fiche(s) OST, {$nombreCourriersArrivee} courrier(s) arrivée, {$nombreCourriersDepart} courrier(s) départ et {$nombreNotesInformation} note(s) d'information créé(s).");
     }
 
     // --------------------------------------------------------------
@@ -227,6 +265,325 @@ class GestionFinanciereDemoSeeder extends Seeder
         collect($etatsCrees)->random(min(1, count($etatsCrees)))->each(fn (EtatFinancier $etat) => $etat->delete());
 
         return count($etatsCrees);
+    }
+
+    // --------------------------------------------------------------
+    // G) Classement du MESRI — EXACT MIROIR de la section B ci-dessus
+    // (un par année civile sur les quatre dernières, document déposé sur
+    // trois d'entre elles, une mise à la corbeille) — demande explicite du
+    // client ("actualise les démos pour tout harmoniser").
+    // --------------------------------------------------------------
+    protected function seederClassementsMesri(User $admin): int
+    {
+        $typeDocument = TypeDocument::query()->where('code', 'CLASSEMENT_MESRI')->first();
+
+        if (! $typeDocument) {
+            return 0;
+        }
+
+        $anneeCourante = (int) now()->format('Y');
+        $lignesCreees = [];
+
+        foreach (range($anneeCourante - 3, $anneeCourante) as $annee) {
+            $ligne = ClassementMesri::create([
+                'annee' => $annee,
+                'observation' => "Classement MESRI de l'année {$annee}. ".self::MARQUEUR_DEMO,
+                'created_by' => $admin->id,
+            ]);
+
+            if ($annee !== $anneeCourante) {
+                $document = $this->creerDocument($admin, $typeDocument, "Classement MESRI {$annee}");
+                $ligne->update(['document_id' => $document->id]);
+            }
+
+            $lignesCreees[] = $ligne;
+        }
+
+        collect($lignesCreees)->random(min(1, count($lignesCreees)))->each(fn (ClassementMesri $ligne) => $ligne->delete());
+
+        return count($lignesCreees);
+    }
+
+    // --------------------------------------------------------------
+    // H) Certificat de salubrité — EXACT MIROIR de la section G ci-dessus.
+    // --------------------------------------------------------------
+    protected function seederCertificatsSalubrite(User $admin): int
+    {
+        $typeDocument = TypeDocument::query()->where('code', 'CERTIFICAT_SALUBRITE')->first();
+
+        if (! $typeDocument) {
+            return 0;
+        }
+
+        $anneeCourante = (int) now()->format('Y');
+        $lignesCreees = [];
+
+        foreach (range($anneeCourante - 3, $anneeCourante) as $annee) {
+            $ligne = CertificatSalubrite::create([
+                'annee' => $annee,
+                'observation' => "Certificat de salubrité de l'année {$annee}. ".self::MARQUEUR_DEMO,
+                'created_by' => $admin->id,
+            ]);
+
+            if ($annee !== $anneeCourante) {
+                $document = $this->creerDocument($admin, $typeDocument, "Certificat de salubrité {$annee}");
+                $ligne->update(['document_id' => $document->id]);
+            }
+
+            $lignesCreees[] = $ligne;
+        }
+
+        collect($lignesCreees)->random(min(1, count($lignesCreees)))->each(fn (CertificatSalubrite $ligne) => $ligne->delete());
+
+        return count($lignesCreees);
+    }
+
+    // --------------------------------------------------------------
+    // I) Visa de publicité — EXACT MIROIR de la section G ci-dessus.
+    // --------------------------------------------------------------
+    protected function seederVisasPublicite(User $admin): int
+    {
+        $typeDocument = TypeDocument::query()->where('code', 'VISA_PUBLICITE')->first();
+
+        if (! $typeDocument) {
+            return 0;
+        }
+
+        $anneeCourante = (int) now()->format('Y');
+        $lignesCreees = [];
+
+        foreach (range($anneeCourante - 3, $anneeCourante) as $annee) {
+            $ligne = VisaPublicite::create([
+                'annee' => $annee,
+                'observation' => "Visa de publicité de l'année {$annee}. ".self::MARQUEUR_DEMO,
+                'created_by' => $admin->id,
+            ]);
+
+            if ($annee !== $anneeCourante) {
+                $document = $this->creerDocument($admin, $typeDocument, "Visa de publicité {$annee}");
+                $ligne->update(['document_id' => $document->id]);
+            }
+
+            $lignesCreees[] = $ligne;
+        }
+
+        collect($lignesCreees)->random(min(1, count($lignesCreees)))->each(fn (VisaPublicite $ligne) => $ligne->delete());
+
+        return count($lignesCreees);
+    }
+
+    // --------------------------------------------------------------
+    // J) Assurances — EXACT MIROIR de la section G ci-dessus.
+    // --------------------------------------------------------------
+    protected function seederAssurances(User $admin): int
+    {
+        $typeDocument = TypeDocument::query()->where('code', 'ASSURANCE')->first();
+
+        if (! $typeDocument) {
+            return 0;
+        }
+
+        $anneeCourante = (int) now()->format('Y');
+        $lignesCreees = [];
+
+        foreach (range($anneeCourante - 3, $anneeCourante) as $annee) {
+            $ligne = Assurance::create([
+                'annee' => $annee,
+                'observation' => "Assurance de l'année {$annee}. ".self::MARQUEUR_DEMO,
+                'created_by' => $admin->id,
+            ]);
+
+            if ($annee !== $anneeCourante) {
+                $document = $this->creerDocument($admin, $typeDocument, "Assurance {$annee}");
+                $ligne->update(['document_id' => $document->id]);
+            }
+
+            $lignesCreees[] = $ligne;
+        }
+
+        collect($lignesCreees)->random(min(1, count($lignesCreees)))->each(fn (Assurance $ligne) => $ligne->delete());
+
+        return count($lignesCreees);
+    }
+
+    // --------------------------------------------------------------
+    // K) OST — variante à DEUX fichiers par ligne (Visite médicale / Visite
+    // des locaux — voir le docblock d'App\Http\Controllers\OstController) :
+    // la visite médicale est déposée sur les trois exercices les plus
+    // anciens (comme les autres modules), la visite des locaux ne l'est que
+    // sur les deux plus anciens, pour bien montrer les trois états possibles
+    // (aucun fichier / un seul / les deux) sur la liste.
+    // --------------------------------------------------------------
+    protected function seederOst(User $admin): int
+    {
+        $typeDocument = TypeDocument::query()->where('code', 'OST')->first();
+
+        if (! $typeDocument) {
+            return 0;
+        }
+
+        $anneeCourante = (int) now()->format('Y');
+        $lignesCreees = [];
+
+        foreach (range($anneeCourante - 3, $anneeCourante) as $index => $annee) {
+            $ligne = Ost::create([
+                'annee' => $annee,
+                'observation' => "OST de l'année {$annee} — visite médicale et visite des locaux. ".self::MARQUEUR_DEMO,
+                'created_by' => $admin->id,
+            ]);
+
+            if ($annee !== $anneeCourante) {
+                $documentMedicale = $this->creerDocument($admin, $typeDocument, "OST {$annee} — Visite médicale");
+                $misesAJour = ['document_id_visite_medicale' => $documentMedicale->id];
+
+                // Visite des locaux : un exercice de moins que la visite
+                // médicale (voir le commentaire de la méthode ci-dessus).
+                if ($annee !== $anneeCourante - 1) {
+                    $documentLocaux = $this->creerDocument($admin, $typeDocument, "OST {$annee} — Visite des locaux");
+                    $misesAJour['document_id_visite_locaux'] = $documentLocaux->id;
+                }
+
+                $ligne->update($misesAJour);
+            }
+
+            $lignesCreees[] = $ligne;
+        }
+
+        collect($lignesCreees)->random(min(1, count($lignesCreees)))->each(fn (Ost $ligne) => $ligne->delete());
+
+        return count($lignesCreees);
+    }
+
+    // --------------------------------------------------------------
+    // L) Courrier — Arrivée : deux courriers par année sur les trois
+    // dernières années civiles (demande explicite du client, "readapte les
+    // demos", APRÈS la création de ce registre dédié SANS document) — à la
+    // différence des sections G-K, `annee` n'est PAS unique ici (plusieurs
+    // courriers par an), donc pas de boucle "un par année" mais deux
+    // créations par année. Un courrier mis à la corbeille pour illustrer
+    // l'écran Corbeille.
+    // --------------------------------------------------------------
+    protected function seederCourriersArrivee(User $admin): int
+    {
+        $anneeCourante = (int) now()->format('Y');
+
+        $expediteurs = [
+            'Ministère de l\'Enseignement Supérieur, de la Recherche et de l\'Innovation',
+            'Ambassade de France au Burkina Faso',
+            'Université Joseph KI-ZERBO',
+            'ONG Plan International Burkina Faso',
+            'Caisse Nationale de Sécurité Sociale (CNSS)',
+            'Direction Régionale des Enseignements Secondaire et Supérieur',
+        ];
+
+        $courriersCrees = [];
+        $compteur = 0;
+
+        foreach (range($anneeCourante - 2, $anneeCourante) as $annee) {
+            foreach (range(1, 2) as $i) {
+                $dateCorrespondance = \Illuminate\Support\Carbon::create($annee, random_int(1, 11), random_int(1, 25));
+                $dateArrivee = $dateCorrespondance->copy()->addDays(random_int(1, 5));
+
+                $courriersCrees[] = CourrierArrivee::create([
+                    'annee' => $annee,
+                    'date_arrivee' => $dateArrivee->toDateString(),
+                    'date_correspondance' => $dateCorrespondance->toDateString(),
+                    'numero_correspondance' => 'REF-'.$annee.'-'.str_pad((string) ($i + 10), 3, '0', STR_PAD_LEFT),
+                    'expediteur' => $expediteurs[$compteur % count($expediteurs)],
+                    'objet' => "Courrier reçu n°{$i} de l'année {$annee}. ".self::MARQUEUR_DEMO,
+                    'service_destination' => $i === 1 ? 'Direction générale' : 'Secrétariat',
+                    'created_by' => $admin->id,
+                ]);
+
+                $compteur++;
+            }
+        }
+
+        collect($courriersCrees)->random(min(1, count($courriersCrees)))->each(fn (CourrierArrivee $courrier) => $courrier->delete());
+
+        return count($courriersCrees);
+    }
+
+    // --------------------------------------------------------------
+    // M) Courrier — Départ : EXACT MIROIR de la section L ci-dessus, avec
+    // `numero_ordre` unique PAR ANNÉE (voir le docblock de
+    // database/migrations/2026_11_03_000003_create_courriers_depart_table.php) :
+    // numéroté "001", "002"... à l'intérieur de chaque année plutôt qu'avec
+    // un index global.
+    // --------------------------------------------------------------
+    protected function seederCourriersDepart(User $admin): int
+    {
+        $anneeCourante = (int) now()->format('Y');
+
+        $destinataires = [
+            'Ministère de l\'Enseignement Supérieur, de la Recherche et de l\'Innovation',
+            'Agence Nationale de la Promotion des TIC',
+            'Université Joseph KI-ZERBO',
+            'Chambre de Commerce et d\'Industrie du Burkina Faso',
+        ];
+
+        $courriersCrees = [];
+        $compteur = 0;
+
+        foreach (range($anneeCourante - 2, $anneeCourante) as $annee) {
+            foreach (range(1, 2) as $i) {
+                $courriersCrees[] = CourrierDepart::create([
+                    'annee' => $annee,
+                    'numero_ordre' => str_pad((string) $i, 3, '0', STR_PAD_LEFT),
+                    'date_depart' => \Illuminate\Support\Carbon::create($annee, random_int(1, 11), random_int(1, 25))->toDateString(),
+                    'destinataire' => $destinataires[$compteur % count($destinataires)],
+                    'objet' => "Courrier envoyé n°{$i} de l'année {$annee}.",
+                    'observation' => self::MARQUEUR_DEMO,
+                    'created_by' => $admin->id,
+                ]);
+
+                $compteur++;
+            }
+        }
+
+        collect($courriersCrees)->random(min(1, count($courriersCrees)))->each(fn (CourrierDepart $courrier) => $courrier->delete());
+
+        return count($courriersCrees);
+    }
+
+    // --------------------------------------------------------------
+    // N) Notes d'information : EXACT MIROIR de la section M ci-dessus
+    // (même structure, demande explicite du client "même structure que le
+    // courrier de départ"), `destinataire` devenant `destinataire_service`.
+    // --------------------------------------------------------------
+    protected function seederNotesInformation(User $admin): int
+    {
+        $anneeCourante = (int) now()->format('Y');
+
+        $destinatairesServices = [
+            'Tout le personnel',
+            'Enseignants',
+            'Secrétariat',
+            'Direction générale',
+        ];
+
+        $notesCreees = [];
+        $compteur = 0;
+
+        foreach (range($anneeCourante - 2, $anneeCourante) as $annee) {
+            foreach (range(1, 2) as $i) {
+                $notesCreees[] = NoteInformation::create([
+                    'annee' => $annee,
+                    'numero_ordre' => str_pad((string) $i, 3, '0', STR_PAD_LEFT),
+                    'date_note' => \Illuminate\Support\Carbon::create($annee, random_int(1, 11), random_int(1, 25))->toDateString(),
+                    'destinataire_service' => $destinatairesServices[$compteur % count($destinatairesServices)],
+                    'objet' => "Note d'information n°{$i} de l'année {$annee}.",
+                    'observation' => self::MARQUEUR_DEMO,
+                    'created_by' => $admin->id,
+                ]);
+
+                $compteur++;
+            }
+        }
+
+        collect($notesCreees)->random(min(1, count($notesCreees)))->each(fn (NoteInformation $note) => $note->delete());
+
+        return count($notesCreees);
     }
 
     // --------------------------------------------------------------

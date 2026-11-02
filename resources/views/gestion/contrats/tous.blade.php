@@ -36,14 +36,6 @@
     </div>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 @include('gestion.contrats._onglets', ['categories' => $categories])
 
 <div class="card shadow-sm p-3 mb-3">

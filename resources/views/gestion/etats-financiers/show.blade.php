@@ -19,18 +19,6 @@
     </div>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
-@if (session('succes'))
-    <div class="alert alert-success">{{ session('succes') }}</div>
-@endif
-
 @php
     $peutModifier = \App\Support\ResourceAccess::can('etats_financiers', 'edit');
     $peutSupprimer = \App\Support\ResourceAccess::can('etats_financiers', 'delete');

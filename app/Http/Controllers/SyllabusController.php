@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ListeTriable;
 use App\Http\Controllers\Concerns\VerifieVerrouillage;
 use App\Models\Document;
+use App\Models\Filiere;
+use App\Models\Niveau;
 use App\Models\Parametre;
 use App\Models\Programme;
 use App\Models\ProgrammeModule;
@@ -44,48 +47,107 @@ use Illuminate\Validation\Rule;
  */
 class SyllabusController extends Controller
 {
-    use VerifieVerrouillage;
+    use ListeTriable, VerifieVerrouillage;
 
     public function __construct()
     {
         abort_unless(ResourceAccess::can('syllabus', 'view'), 403);
     }
 
-    /** Liste des programmes (non corbeillés) — simple point d'entrée pour choisir celui dont on veut gérer les modules. */
-    public function index(): View
+    /**
+     * Liste des programmes (non corbeillés) — simple point d'entrée pour
+     * choisir celui dont on veut gérer les modules. Filtres (niveau, filière,
+     * recherche sur le libellé) — demande explicite du client ("ajoute
+     * d'autre filtres... pour faciliter les recherches") : liste restant de
+     * taille bornée (un programme par combinaison niveau/filière), donc pas
+     * de pagination ni de tri par colonne ici, juste ces filtres.
+     */
+    public function index(Request $request): View
     {
+        $niveauFiltre = $request->integer('niveau_id') ?: null;
+        $filiereFiltre = $request->integer('filiere_id') ?: null;
+        $recherche = trim((string) $request->string('recherche'));
+
         $programmes = Programme::query()
             ->with(['niveau', 'filiere'])
             ->withCount([
                 'modules',
                 'modules as modules_avec_syllabus_count' => fn ($q) => $q->whereNotNull('syllabus_document_id'),
             ])
+            ->when($niveauFiltre, fn ($q) => $q->where('niveau_id', $niveauFiltre))
+            ->when($filiereFiltre, fn ($q) => $q->where('filiere_id', $filiereFiltre))
             ->orderBy('ordre')
             ->get()
-            ->sortBy(fn (Programme $programme) => $programme->libelleAffiche());
+            ->filter(function (Programme $programme) use ($recherche) {
+                return $recherche === '' || str_contains(
+                    \Illuminate\Support\Str::lower($programme->libelleAffiche()),
+                    \Illuminate\Support\Str::lower($recherche)
+                );
+            })
+            ->sortBy(fn (Programme $programme) => $programme->libelleAffiche())
+            ->values();
 
         return view('gestion.syllabus.index', [
             'programmes' => $programmes,
+            'niveauFiltre' => $niveauFiltre,
+            'filiereFiltre' => $filiereFiltre,
+            'recherche' => $recherche,
+            'niveaux' => Niveau::query()->orderBy('ordre')->get(),
+            'filieres' => Filiere::query()->orderBy('ordre')->get(),
         ]);
     }
 
+    /**
+     * Modules d'UN programme — filtres (recherche sur le code/libellé, état
+     * du syllabus) ET tri cliquable sur les colonnes (code/module/ordre/
+     * actif) — même demande explicite du client, appliqués ici en plus du
+     * filtre "corbeille" déjà existant.
+     */
     public function show(Request $request, Programme $programme): View
     {
         $corbeille = $request->boolean('corbeille');
+        $syllabusFiltre = $request->string('syllabus')->toString();
+        $recherche = trim((string) $request->string('recherche'));
 
-        $modules = $programme->modules()
+        [$triActuel, $directionActuelle] = $this->resoudreTri($request, $this->colonnesTriables(), 'ordre', 'asc');
+
+        $requeteModules = $programme->modules()
             ->when($corbeille, fn ($q) => $q->onlyTrashed())
-            ->with('syllabus')
-            ->orderBy('ordre')
-            ->get();
+            ->when($syllabusFiltre === 'depose', fn ($q) => $q->whereNotNull('syllabus_document_id'))
+            ->when($syllabusFiltre === 'vide', fn ($q) => $q->whereNull('syllabus_document_id'))
+            ->when($recherche !== '', function ($q) use ($recherche) {
+                $q->where(function ($sousRequete) use ($recherche) {
+                    $sousRequete->where('libelle', 'like', "%{$recherche}%")
+                        ->orWhere('code', 'like', "%{$recherche}%");
+                });
+            })
+            ->with('syllabus');
+        $this->appliquerTri($requeteModules, $this->colonnesTriables(), [$triActuel, $directionActuelle]);
+
+        $modules = $requeteModules->get();
 
         return view('gestion.syllabus.show', [
             'programme' => $programme,
             'modules' => $modules,
             'corbeille' => $corbeille,
+            'syllabusFiltre' => $syllabusFiltre,
+            'recherche' => $recherche,
             'corbeillePeutEtreVidee' => $corbeille && ProgrammeModule::onlyTrashed()->where('programme_id', $programme->id)->exists(),
             'tailleMaxMo' => Parametre::actuel()->taille_max_document_mo,
+            'triActuel' => $triActuel,
+            'directionActuelle' => $directionActuelle,
         ]);
+    }
+
+    /** @return array<string, string> */
+    protected function colonnesTriables(): array
+    {
+        return [
+            'code' => 'code',
+            'libelle' => 'libelle',
+            'ordre' => 'ordre',
+            'actif' => 'actif',
+        ];
     }
 
     public function store(Request $request, Programme $programme): RedirectResponse

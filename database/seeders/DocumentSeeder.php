@@ -417,6 +417,18 @@ class DocumentSeeder extends Seeder
                 ['president' => 'Pr. OUEDRAOGO Jean', 'directeur' => 'Dr. KABORE Aïcha', 'rapporteur' => 'M. SAWADOGO Paul'],
                 ['president' => 'Dr. TRAORE Fatou', 'directeur' => 'Pr. ZONGO Marc', 'rapporteur' => 'Mme COMPAORE Rita'],
             ];
+            // Contact étudiant, nationalité, structure de stage et maître de
+            // stage — demande explicite du client ("ajoute le contact de
+            // l'étudiant, la structure de stage, la nationalité") — voir le
+            // docblock de la migration
+            // 2026_11_02_000001_add_contact_structure_nationalite_to_pv_soutenances_table.php.
+            // Plusieurs structures reviennent exprès sur plusieurs étudiants
+            // (ici Delta Informatique deux fois) pour que la statistique "Nos
+            // structures de stage" (voir PvSoutenanceController::statistiques())
+            // montre un compteur supérieur à 1 sur au moins une ligne.
+            $nationalites = ['Burkinabè', 'Burkinabè', 'Burkinabè', 'Ivoirienne', 'Malienne'];
+            $structuresStage = ['Delta Informatique', 'Ministère de la Santé', 'Delta Informatique', 'ONATEL SA', 'Cabinet ComptaPlus SARL'];
+            $maitresStage = ['M. KONE Adama', 'Mme SANOU Awa', 'M. KONE Adama', 'M. BARRY Oumar', 'Mme OUATTARA Salimata'];
 
             foreach ($etudiants as $index => $nomComplet) {
                 [$nom, $prenoms] = array_pad(explode(' ', $nomComplet, 2), 2, '');
@@ -433,6 +445,8 @@ class DocumentSeeder extends Seeder
                     'prenoms' => $prenoms,
                     'date_naissance' => now()->subYears(random_int(22, 27))->subDays(random_int(0, 365))->toDateString(),
                     'lieu_naissance' => $lieuxNaissance[$index % count($lieuxNaissance)],
+                    'contact_etudiant' => sprintf('+226 70 %02d %02d %02d', 10 + $index, 20 + $index, 30 + $index),
+                    'nationalite' => $nationalites[$index % count($nationalites)],
                     'numero_pv' => sprintf('PV-%04d', $index + 1),
                     'filiere_id' => $filieres->random()->id,
                     'theme' => $themesMemoire[$index % count($themesMemoire)],
@@ -442,7 +456,8 @@ class DocumentSeeder extends Seeder
                     'president_jury' => $jury['president'],
                     'directeur_memoire' => $jury['directeur'],
                     'rapporteur' => $jury['rapporteur'],
-                    'maitre_stage' => null,
+                    'maitre_stage' => $maitresStage[$index % count($maitresStage)],
+                    'structure_stage' => $structuresStage[$index % count($structuresStage)],
                     'created_by' => $admin->id,
                 ]);
                 $pvSoutenancesCreees[] = $pvSoutenance;
@@ -476,6 +491,35 @@ class DocumentSeeder extends Seeder
                 // 2026_10_05_000001_add_retrait_diplome_to_pv_soutenances_table.php
                 // pour le détail des champs de retrait.
                 if ($estRetire) {
+                    // Les deux dates de retrait sont calculées À PARTIR de
+                    // date_soutenance (jamais tirées indépendamment comme
+                    // avant) — demande explicite du client, incohérence
+                    // signalée sur les champs date/année : un retrait ne peut
+                    // pas précéder la soutenance elle-même (voir le garde-fou
+                    // ajouté à PvSoutenanceController::enregistrerRetraitDiplome()/
+                    // enregistrerRetraitAttestationSucces()). L'attestation de
+                    // succès est délivrée avant le diplôme (plus rapide à
+                    // produire), d'où deltaAttestation < deltaDiplome.
+                    // abs() est indispensable ici : depuis Carbon 3 (livré
+                    // avec Laravel 12), diffInDays() renvoie par défaut un
+                    // écart SIGNÉ (et non plus toujours positif comme avant) —
+                    // date_soutenance étant dans le passé, l'appel renvoyait
+                    // un nombre négatif, donc `max(15, ...)` retombait
+                    // TOUJOURS sur 15 au lieu du véritable nombre de jours
+                    // écoulés. Cela provoquait un crash aléatoire de
+                    // random_int() plus bas (le tirage de deltaAttestation
+                    // dépassait alors cette fausse limite de 15 jours environ
+                    // une fois sur trois) — bug de la démonstration corrigé,
+                    // aucun impact sur les données réelles de l'application.
+                    $joursDepuisSoutenance = max(15, abs((int) now()->diffInDays($pvSoutenance->date_soutenance)));
+                    $deltaAttestation = random_int(3, min(15, $joursDepuisSoutenance));
+                    $deltaDiplome = random_int($deltaAttestation + 5, min($joursDepuisSoutenance, $deltaAttestation + 45));
+                    // Un retrait sur deux par "une autre personne" (nom +
+                    // contact saisis), l'autre par l'étudiant lui-même (pas de
+                    // nom/contact distinct — même règle que
+                    // PvSoutenanceController::enregistrerRetraitDiplome()).
+                    $parUneAutrePersonne = $index % 2 === 1;
+
                     $documentDiplome = $this->creerDocument(
                         $admin,
                         "PV de soutenance - {$pvSoutenance->nomComplet()} - Diplôme",
@@ -490,10 +534,40 @@ class DocumentSeeder extends Seeder
                     $documentsCrees[] = $documentDiplome;
 
                     $pvSoutenance->update([
-                        'diplome_retirant' => PvSoutenance::RETIRANT_ETUDIANT,
-                        'diplome_date_retrait' => now()->subDays(random_int(1, 60))->toDateString(),
+                        'diplome_retirant' => $parUneAutrePersonne ? PvSoutenance::RETIRANT_AUTRE : PvSoutenance::RETIRANT_ETUDIANT,
+                        'diplome_nom_retirant' => $parUneAutrePersonne ? 'M. '.$nom.' (parent)' : null,
+                        'diplome_contact_retirant' => $parUneAutrePersonne ? sprintf('+226 71 %02d %02d %02d', $index, $index + 1, $index + 2) : null,
+                        'diplome_champ_libre_libelle' => 'Pièce d\'identité présentée',
+                        'diplome_champ_libre_valeur' => 'CNIB n°B'.sprintf('%08d', 1000000 + $index),
+                        'diplome_date_retrait' => $pvSoutenance->date_soutenance->copy()->addDays($deltaDiplome)->toDateString(),
                         'diplome_retrait_enregistre_par_id' => $admin->id,
-                        'diplome_retrait_enregistre_le' => now()->subDays(random_int(0, 60)),
+                        'diplome_retrait_enregistre_le' => now()->subDays(random_int(0, 5)),
+                    ]);
+
+                    // Attestation de succès — EXACT MIROIR du bloc diplôme
+                    // ci-dessus (demande explicite du client, "actualise les
+                    // démos pour tout harmoniser" : ce retrait n'avait encore
+                    // aucune donnée de démonstration).
+                    $documentAttestation = $this->creerDocument(
+                        $admin,
+                        "PV de soutenance - {$pvSoutenance->nomComplet()} - Attestation de succès",
+                        [
+                            'type_document_id' => $typePvSoutenance->id,
+                            'filiere_id' => $pvSoutenance->filiere_id,
+                            'theme_memoire' => $pvSoutenance->theme,
+                            'date_soutenance' => $pvSoutenance->date_soutenance,
+                        ],
+                    );
+                    $casesParRole[PvSoutenanceFichier::ROLE_ATTESTATION_SUCCES]->update(['document_id' => $documentAttestation->id]);
+                    $documentsCrees[] = $documentAttestation;
+
+                    $pvSoutenance->update([
+                        'attestation_succes_retirant' => $parUneAutrePersonne ? PvSoutenance::RETIRANT_AUTRE : PvSoutenance::RETIRANT_ETUDIANT,
+                        'attestation_succes_nom_retirant' => $parUneAutrePersonne ? 'M. '.$nom.' (parent)' : null,
+                        'attestation_succes_contact_retirant' => $parUneAutrePersonne ? sprintf('+226 71 %02d %02d %02d', $index, $index + 1, $index + 2) : null,
+                        'attestation_succes_date_retrait' => $pvSoutenance->date_soutenance->copy()->addDays($deltaAttestation)->toDateString(),
+                        'attestation_succes_retrait_enregistre_par_id' => $admin->id,
+                        'attestation_succes_retrait_enregistre_le' => now()->subDays(random_int(0, 5)),
                     ]);
                 }
             }

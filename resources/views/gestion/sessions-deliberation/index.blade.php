@@ -43,14 +43,6 @@
     </div>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 {{-- Onglets par cycle — remplace l'ancien filtre "Cycle" à liste déroulante,
      demande explicite du client ("fait la même chose que ce qu'on a fait
      pour le PV de soutenance pour les Cycle, les couleurs..."). Même

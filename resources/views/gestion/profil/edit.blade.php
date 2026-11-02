@@ -5,14 +5,6 @@
 @section('content')
 <h1 class="h3 mb-3">Mon profil</h1>
 
-@if ($errors->any())
-    <div class="alert alert-danger" style="max-width: 620px;">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 <form method="POST" action="{{ route('gestion.profil.update') }}" enctype="multipart/form-data" style="max-width: 620px;">
     @csrf
     @method('PUT')

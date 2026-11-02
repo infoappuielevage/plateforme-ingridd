@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ListeTriable;
 use App\Models\AuditLog;
 use App\Models\Document;
 use App\Models\Enseignant;
@@ -19,6 +20,7 @@ use App\Notifications\MotDePasseReinitialiseParAdminNotification;
 use App\Support\AlerteDossierRh;
 use App\Support\ResourceAccess;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -60,6 +62,8 @@ use Illuminate\Validation\Rule;
  */
 class PersonnelController extends Controller
 {
+    use ListeTriable;
+
     /** Jamais SVG — même liste et même raisonnement que PvSoutenanceController::TYPES_PHOTO_ACCEPTES. */
     protected const TYPES_PHOTO_ACCEPTES = ['image/png', 'image/jpeg', 'image/webp'];
 
@@ -68,13 +72,48 @@ class PersonnelController extends Controller
         abort_unless(ResourceAccess::can('personnel', 'view'), 403);
     }
 
+    /**
+     * Colonnes triables de la liste — demande explicite du client ("ajoute
+     * la fonctionnalité de trier sur les tableaux"), voir
+     * App\Http\Controllers\Concerns\ListeTriable. "nom" trie sur nom PUIS
+     * prenoms (Closure) : les deux colonnes forment ensemble le nom complet
+     * affiché (nomComplet()), un tri sur la seule colonne `nom` laisserait
+     * les prénoms dans un ordre arbitraire à nom égal. "valide" trie sur
+     * `valide_le` : NULL (non validé) en premier en tri ascendant côté SQL,
+     * ce qui correspond à l'ordre naturel attendu (dossiers à traiter avant
+     * les dossiers déjà validés).
+     *
+     * @return array<string, string|\Closure>
+     */
+    protected function colonnesTriables(): array
+    {
+        return [
+            'nom' => function (Builder $query, string $direction) {
+                $query->orderBy('nom', $direction)->orderBy('prenoms', $direction);
+            },
+            'fonction' => 'fonction',
+            'date_embauche' => 'date_embauche',
+            'valide' => 'valide_le',
+        ];
+    }
+
     public function index(Request $request): View
     {
         $corbeille = $request->boolean('corbeille');
 
+        // Filtre "validation" — demande explicite du client ("ajoute
+        // d'autre filtres... pour faciliter les recherches") : permet de
+        // retrouver rapidement les dossiers encore incomplets/non validés
+        // (voir valider()/invalider() ci-dessous) parmi tout le personnel.
+        $valideFiltre = $request->string('valide')->toString();
+
+        $triResolu = $this->resoudreTri($request, $this->colonnesTriables(), 'nom');
+
         $requete = Personnel::query()
             ->with('utilisateur')
             ->when($corbeille, fn ($q) => $q->onlyTrashed())
+            ->when($valideFiltre === '1', fn ($q) => $q->whereNotNull('valide_le'))
+            ->when($valideFiltre === '0', fn ($q) => $q->whereNull('valide_le'))
             ->when($request->filled('recherche'), function ($q) use ($request) {
                 $terme = $request->string('recherche');
                 $q->where(function ($q2) use ($terme) {
@@ -83,14 +122,18 @@ class PersonnelController extends Controller
                         ->orWhere('email', 'like', "%{$terme}%")
                         ->orWhere('fonction', 'like', "%{$terme}%");
                 });
-            })
-            ->orderBy('nom')->orderBy('prenoms');
+            });
+
+        $this->appliquerTri($requete, $this->colonnesTriables(), $triResolu);
 
         $personnels = $requete->paginate(8)->withQueryString();
 
         return view('gestion.personnel.index', [
             'personnels' => $personnels,
             'corbeille' => $corbeille,
+            'valideFiltre' => $valideFiltre,
+            'triActuel' => $triResolu[0],
+            'directionActuelle' => $triResolu[1],
             'corbeillePeutEtreVidee' => $corbeille && Personnel::onlyTrashed()->exists(),
         ]);
     }

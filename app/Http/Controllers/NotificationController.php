@@ -11,19 +11,19 @@ use Illuminate\Support\Facades\Auth;
 
 /**
  * "Mes notifications" — cloche de la barre de navigation (voir layouts/
- * gestion.blade.php ET, depuis la demande explicite du client "le tableau
- * de bord enseignant n'est pas assez riche", layouts/portail.blade.php
- * aussi) et cet écran, qui liste TOUTES les notifications de la personne
- * connectée, paginées comme le reste de l'application (voir le commentaire
- * équivalent dans UserController::index()).
+ * gestion.blade.php) et cet écran, qui liste TOUTES les notifications de la
+ * personne connectée, paginées comme le reste de l'application (voir le
+ * commentaire équivalent dans UserController::index()).
  *
  * Entièrement générique (seulement Auth::user(), AUCUN App\Support\
- * ResourceAccess) : réutilisé SANS DUPLICATION par les deux espaces
- * (`gestion.notifications.*` ET `portail.notifications.*`, voir
- * routes/web.php) — seul index() distingue lequel des deux a appelé la
- * route (via le préfixe du nom de la route courante) pour choisir la vue
- * assortie au bon layout ; les autres méthodes n'affichent aucune vue,
- * rien à distinguer.
+ * ResourceAccess).
+ *
+ * Avait aussi, jusqu'au retrait du portail enseignant (demande explicite du
+ * client : un enseignant n'a plus aucun compte de connexion, voir le
+ * docblock de App\Models\Enseignant), une seconde vue partagée pour
+ * `portail.notifications.*` — index() ne distingue donc plus rien
+ * aujourd'hui, mais reste volontairement une méthode à part (plutôt qu'un
+ * simple retour direct) pour rester cohérent avec le reste de la classe.
  *
  * Volontairement réservé à SES PROPRES notifications : aucune route
  * n'accepte un identifiant de notification appartenant à quelqu'un d'autre
@@ -35,9 +35,7 @@ class NotificationController extends Controller
 {
     public function index(): View
     {
-        $vue = request()->routeIs('portail.*') ? 'portail.notifications' : 'gestion.notifications.index';
-
-        return view($vue, [
+        return view('gestion.notifications.index', [
             // paginate(8) plutôt que get() : demande explicite du client
             // (voir le commentaire équivalent dans UserController::index()).
             'notifications' => Auth::user()->notifications()->paginate(8),
@@ -74,8 +72,7 @@ class NotificationController extends Controller
      * de la barre de navigation (voir le script en bas de layouts/
      * gestion.blade.php) pour tenir la pastille à jour, ET pour décider si
      * le son de notification doit se jouer, sur TOUTE page de l'application
-     * (pas seulement "Mes notifications"). Même principe que
-     * MessagerieController::nombreNonLus().
+     * (pas seulement "Mes notifications").
      */
     public function nombreNonLues(): JsonResponse
     {

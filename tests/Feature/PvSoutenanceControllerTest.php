@@ -147,7 +147,15 @@ class PvSoutenanceControllerTest extends TestCase
         $this->assertEquals($this->ligneImportValide(), $lignes[0]);
     }
 
-    /** N° PV inconnu → nouveau PV créé, avec ses deux cases fixes précréées exactement comme store(). */
+    /**
+     * N° PV inconnu → nouveau PV créé, avec ses cases fixes précréées
+     * exactement comme store() — DIPLOME, ATTESTATION_SUCCES et
+     * IMAGE_REGISTRE (voir App\Models\PvSoutenanceFichier::ROLES_FIXES,
+     * désormais trois rôles depuis l'ajout du suivi de l'attestation de
+     * succès). `assertEqualsCanonicalizing` plutôt que `assertSame` : seul
+     * l'ENSEMBLE des rôles précréés importe ici, pas leur ordre de
+     * retour (non garanti sans ->orderBy() explicite sur la relation).
+     */
     public function test_import_cree_un_nouveau_pv_et_precree_les_cases(): void
     {
         $admin = User::factory()->admin()->create();
@@ -164,8 +172,8 @@ class PvSoutenanceControllerTest extends TestCase
         $this->assertSame('Ouédraogo', $pv->nom);
         $this->assertSame('licence', $pv->niveau);
         $this->assertEquals(14.5, $pv->moyenne);
-        $this->assertSame(
-            [PvSoutenanceFichier::ROLE_DIPLOME, PvSoutenanceFichier::ROLE_IMAGE_REGISTRE],
+        $this->assertEqualsCanonicalizing(
+            [PvSoutenanceFichier::ROLE_DIPLOME, PvSoutenanceFichier::ROLE_ATTESTATION_SUCCES, PvSoutenanceFichier::ROLE_IMAGE_REGISTRE],
             $pv->fichiers()->pluck('role')->all()
         );
     }
@@ -301,8 +309,13 @@ class PvSoutenanceControllerTest extends TestCase
         $this->assertEquals(14.75, PvSoutenance::query()->where('numero_pv', 'PV-2026-001')->firstOrFail()->moyenne);
     }
 
-    /** Diplôme + image du registre : les deux cases fixes, toujours créées. */
-    public function test_la_creation_dun_pv_precree_les_deux_cases_fixes(): void
+    /**
+     * Diplôme + attestation de succès + image du registre : les trois cases
+     * fixes, toujours créées — voir le docblock du test équivalent sur
+     * import() ci-dessus pour le détail du troisième rôle et le choix de
+     * `assertEqualsCanonicalizing`.
+     */
+    public function test_la_creation_dun_pv_precree_les_trois_cases_fixes(): void
     {
         $admin = User::factory()->admin()->create();
 
@@ -312,9 +325,9 @@ class PvSoutenanceControllerTest extends TestCase
 
         $pv = PvSoutenance::query()->firstOrFail();
 
-        $this->assertSame(2, $pv->fichiers()->count());
-        $this->assertSame(
-            [PvSoutenanceFichier::ROLE_DIPLOME, PvSoutenanceFichier::ROLE_IMAGE_REGISTRE],
+        $this->assertSame(3, $pv->fichiers()->count());
+        $this->assertEqualsCanonicalizing(
+            [PvSoutenanceFichier::ROLE_DIPLOME, PvSoutenanceFichier::ROLE_ATTESTATION_SUCCES, PvSoutenanceFichier::ROLE_IMAGE_REGISTRE],
             $pv->fichiers()->pluck('role')->all()
         );
     }
@@ -795,8 +808,15 @@ class PvSoutenanceControllerTest extends TestCase
         $this->assertSame($session->id, $pv->session_soutenance_id);
 
         // Sans session renseignée, la création reste possible (facultatif).
+        // `numero_ordre_registre` surchargé : sinon identique à la première
+        // création ci-dessus pour le même niveau, ce qui violerait la
+        // contrainte d'unicité par niveau (voir valider()) et ferait
+        // échouer la validation plutôt que créer ce second PV.
         $this->actingAs($admin)
-            ->post(route('gestion.pv-soutenances.store'), $this->donneesValides(['numero_pv' => 'PV-SANS-SESSION']))
+            ->post(route('gestion.pv-soutenances.store'), $this->donneesValides([
+                'numero_pv' => 'PV-SANS-SESSION',
+                'numero_ordre_registre' => '43',
+            ]))
             ->assertRedirect();
 
         $this->assertNull(PvSoutenance::query()->where('numero_pv', 'PV-SANS-SESSION')->firstOrFail()->session_soutenance_id);

@@ -32,18 +32,6 @@
     </div>
 @endif
 
-@if (session('succes'))
-    <div class="alert alert-success">{{ session('succes') }}</div>
-@endif
-
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 {{--
     "Actualiser les informations de leur compte" — demande explicite du
     client, MÊME PÉRIMÈTRE que portail/profil.blade.php (identité/contact

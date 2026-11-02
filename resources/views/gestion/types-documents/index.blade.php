@@ -47,14 +47,6 @@
     </div>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 <div class="card shadow-sm p-3 mb-3">
     <form method="GET" action="{{ route('gestion.types-documents.index') }}" class="row g-2 align-items-end">
         @if ($corbeille)

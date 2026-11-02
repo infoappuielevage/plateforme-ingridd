@@ -43,14 +43,6 @@
     </div>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 {{-- Onglets par année académique — remplace l'ancien filtre "Année
      académique" à liste déroulante, demande explicite du client ("fait de
      même pour les PV de réunion pour les couleurs et pour le tableau fait

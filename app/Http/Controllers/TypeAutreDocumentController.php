@@ -1,0 +1,167 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Http\Controllers\Concerns\ListeTriable;
+use App\Models\TypeAutreDocument;
+use App\Support\ResourceAccess;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+
+/**
+ * Référentiel des types de document divers — voir le docblock de la
+ * migration 2026_10_31_000008_create_types_autres_documents_table.php pour
+ * le contexte complet. MIROIR volontaire de App\Http\Controllers\
+ * TypeFicheRenseignementController, à l'exception du champ `code` (absent
+ * ici) et du filtre de recherche/statut ajouté à index() ci-dessous —
+ * demande explicite du client ("filtres facilement") pour ce volet
+ * volontairement extensible.
+ */
+class TypeAutreDocumentController extends Controller
+{
+    use ListeTriable;
+
+    public function index(Request $request): View
+    {
+        abort_unless(ResourceAccess::can('types_autres_documents', 'view'), 403);
+
+        $corbeille = $request->boolean('corbeille');
+
+        $colonnesTriables = $this->colonnesTriables();
+        $triResolu = $this->resoudreTri($request, $colonnesTriables, 'ordre', 'asc');
+
+        $requete = TypeAutreDocument::query()
+            ->when($corbeille, fn ($q) => $q->onlyTrashed())
+            ->when($request->filled('recherche'), function ($q) use ($request) {
+                $terme = $request->string('recherche');
+                $q->where('libelle', 'like', "%{$terme}%");
+            })
+            ->when($request->filled('actif'), function ($q) use ($request) {
+                $q->where('actif', $request->string('actif') === '1');
+            });
+        $this->appliquerTri($requete, $colonnesTriables, $triResolu);
+
+        $types = $requete->paginate(8)->withQueryString();
+
+        return view('gestion.types-autres-documents.index', [
+            'types' => $types,
+            'corbeille' => $corbeille,
+            'corbeillePeutEtreVidee' => $corbeille && TypeAutreDocument::onlyTrashed()->exists(),
+            'triActuel' => $triResolu[0],
+            'directionActuelle' => $triResolu[1],
+        ]);
+    }
+
+    /** @return array<string, string> */
+    protected function colonnesTriables(): array
+    {
+        return [
+            'libelle' => 'libelle',
+            'ordre' => 'ordre',
+            'actif' => 'actif',
+        ];
+    }
+
+    public function create(): View
+    {
+        abort_unless(ResourceAccess::can('types_autres_documents', 'create'), 403);
+
+        return view('gestion.types-autres-documents.form', ['type' => null]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_autres_documents', 'create'), 403);
+
+        $type = TypeAutreDocument::create($this->valider($request, null));
+        $type->synchroniserCasesRetroactives();
+
+        return redirect()->route('gestion.types-autres-documents.index')->with('succes', 'Type de document ajouté.');
+    }
+
+    public function edit(TypeAutreDocument $typeAutreDocument): View
+    {
+        abort_unless(ResourceAccess::can('types_autres_documents', 'edit'), 403);
+
+        return view('gestion.types-autres-documents.form', ['type' => $typeAutreDocument]);
+    }
+
+    public function update(Request $request, TypeAutreDocument $typeAutreDocument): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_autres_documents', 'edit'), 403);
+
+        $typeAutreDocument->update($this->valider($request, $typeAutreDocument));
+        $typeAutreDocument->synchroniserCasesRetroactives();
+
+        return redirect()->route('gestion.types-autres-documents.index')->with('succes', 'Type de document modifié.');
+    }
+
+    public function destroy(TypeAutreDocument $typeAutreDocument): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_autres_documents', 'delete'), 403);
+
+        if ($typeAutreDocument->autresDocuments()->whereNotNull('document_id')->exists()) {
+            return back()->withErrors([
+                'suppression' => 'Ce type est encore utilisé par au moins un document déposé : impossible de le mettre à la corbeille.',
+            ]);
+        }
+
+        $typeAutreDocument->delete();
+
+        return back()->with('succes', 'Type de document mis à la corbeille.');
+    }
+
+    public function restore(int $id): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_autres_documents', 'delete'), 403);
+
+        $type = TypeAutreDocument::onlyTrashed()->findOrFail($id);
+        $type->restore();
+        $type->synchroniserCasesRetroactives();
+
+        return back()->with('succes', 'Type de document restauré.');
+    }
+
+    public function forceDestroy(int $id): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_autres_documents', 'delete_definitif'), 403);
+
+        TypeAutreDocument::onlyTrashed()->findOrFail($id)->forceDelete();
+
+        return back()->with('succes', 'Type de document supprimé définitivement.');
+    }
+
+    public function viderCorbeille(): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_autres_documents', 'delete_definitif'), 403);
+
+        $types = TypeAutreDocument::onlyTrashed()->get();
+
+        foreach ($types as $type) {
+            $type->forceDelete();
+        }
+
+        return back()->with('succes', $types->count().' type(s) de document supprimé(s) définitivement.');
+    }
+
+    protected function valider(Request $request, ?TypeAutreDocument $type): array
+    {
+        $donnees = $request->validate([
+            'libelle' => ['required', 'string', 'max:150'],
+            'ordre' => ['required', 'integer', 'min:0'],
+        ]);
+
+        $donnees['lie_a_filiere'] = $request->boolean('lie_a_filiere');
+        $donnees['actif'] = $request->boolean('actif');
+
+        if ($type) {
+            // lie_a_filiere ne se modifie jamais après création — même
+            // raison que App\Http\Controllers\TypeFicheRenseignementController
+            // (voir son docblock).
+            unset($donnees['lie_a_filiere']);
+        }
+
+        return $donnees;
+    }
+}

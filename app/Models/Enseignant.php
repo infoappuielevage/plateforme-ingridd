@@ -14,14 +14,40 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * (voir son docblock pour le détail des choix communs). Table séparée
  * (demande explicite du client, deux modules distincts).
  *
- * `user_id` : contrairement à Personnel, le compte créé ici a TOUJOURS le
- * rôle App\Models\User::ROLE_ENSEIGNANT (voir EnseignantController::store())
- * — un enseignant ne se connecte qu'à son propre espace restreint, voir
- * App\Http\Controllers\Portail\PortailController.
+ * AUCUN compte de connexion — demande explicite du client : "dans la gestion
+ * des enseignants, j'aimerais que ça reste en interne au lieu qu'on ouvre un
+ * compte pour eux, que ce soit les ressources humaines qui gèrent ces
+ * documents". Un enseignant n'a donc jamais accès à la plateforme (ni à
+ * l'espace de gestion, ni à un espace personnel) : c'est TOUJOURS le
+ * Secrétariat/les Ressources humaines qui dépose/retire les pièces de son
+ * dossier, depuis l'écran de gestion (voir EnseignantController). Voir la
+ * migration 2026_10_31_000011_retirer_comptes_enseignants.php, qui a retiré
+ * la colonne `user_id` (et supprimé les comptes qui existaient avant ce
+ * changement) — contrairement à App\Models\Personnel, qui garde la
+ * possibilité d'un compte pour d'AUTRES fonctions (secrétariat, comptabilité...).
+ *
+ * `statut` : distingue un enseignant réellement EN POSTE d'un simple
+ * CANDIDAT ayant postulé pour une vacation — demande explicite du client :
+ * "pour les enseignants, j'aimerais qu'on puisse distinguer les enseignants
+ * qui enseignent actuellement et les enseignants ayant postulé pour des
+ * vacations" (voir STATUTS ci-dessous et le filtre de
+ * EnseignantController::index()).
  */
 class Enseignant extends Model
 {
     use Auditable, HasFactory, SoftDeletes;
+
+    /** Enseigne réellement, actuellement — valeur par défaut (voir la migration qui ajoute la colonne). */
+    public const STATUT_EN_POSTE = 'en_poste';
+
+    /** A simplement postulé pour une vacation — n'enseigne pas (encore) forcément. */
+    public const STATUT_CANDIDAT_VACATION = 'candidat_vacation';
+
+    /** @var array<string, string> Code => libellé affiché — voir statutLibelle() et le filtre de EnseignantController::index(). */
+    public const STATUTS = [
+        self::STATUT_EN_POSTE => 'En poste',
+        self::STATUT_CANDIDAT_VACATION => 'Candidat à une vacation',
+    ];
 
     protected $fillable = [
         'nom',
@@ -34,11 +60,11 @@ class Enseignant extends Model
         'lieu_naissance',
         'adresse',
         'specialite',
+        'statut',
         'grade_id',
         'modules_enseignables',
         'date_embauche',
         'photo',
-        'user_id',
         'created_by',
     ];
 
@@ -60,11 +86,6 @@ class Enseignant extends Model
     public function fichiers(): HasMany
     {
         return $this->hasMany(EnseignantFichier::class);
-    }
-
-    public function utilisateur(): BelongsTo
-    {
-        return $this->belongsTo(User::class, 'user_id');
     }
 
     /** Voir le docblock de 2026_10_30_000002_remplacer_grade_texte_par_grade_id_sur_enseignants.php — remplace l'ancienne colonne `grade` (texte libre). */
@@ -114,8 +135,7 @@ class Enseignant extends Model
      * qui remplace la virgule par une liste de lignes +Ajouter/Retirer,
      * demande explicite du client) — cette méthode ne fait plus que
      * sécuriser le null, gardée pour ne rien changer aux vues qui
-     * l'appellent déjà (ex. une puce par module sur le tableau de bord
-     * enseignant).
+     * l'appellent déjà (ex. une puce par module sur la fiche enseignant).
      *
      * @return array<int, string>
      */
@@ -142,6 +162,12 @@ class Enseignant extends Model
         return $this->grade?->libelle;
     }
 
+    /** Libellé affiché du statut (voir STATUTS ci-dessus) — jamais null, `statut` a toujours une valeur par défaut en base. */
+    public function statutLibelle(): string
+    {
+        return self::STATUTS[$this->statut] ?? $this->statut;
+    }
+
     /**
      * Nettoie la liste brute soumise par le composant répéteur (voir
      * resources/views/components/repeteur-texte.blade.php) — des lignes
@@ -150,9 +176,7 @@ class Enseignant extends Model
      * avant que le DOM ne se mette à jour...) : on les retire ici plutôt que
      * de les valider comme "required", et on réindexe (array_values) pour
      * toujours stocker un tableau JSON propre (['a', 'b'], jamais
-     * {"0": "a", "2": "b"}). Utilisée à l'identique par
-     * EnseignantController::validerIdentite() et
-     * App\Http\Controllers\Portail\PortailController::profilMettreAJour().
+     * {"0": "a", "2": "b"}). Utilisée par EnseignantController::validerIdentite().
      *
      * @param  array<int, string|null>|null  $valeurs
      * @return array<int, string>

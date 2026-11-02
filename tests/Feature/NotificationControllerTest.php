@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\Enseignant;
 use App\Models\User;
 use App\Notifications\AnnonceAdministrateurNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -93,9 +92,8 @@ class NotificationControllerTest extends TestCase
      * seulement "Mes notifications". La pastille (#notifications-badge-
      * nonlues) est TOUJOURS présente dans le DOM, même à 0 (juste masquée
      * par la classe "d-none") : le script de sondage sitewide en bas du
-     * layout doit pouvoir la faire réapparaître sans recharger la page,
-     * même raisonnement que #messagerie-badge-nonlus dans la sidebar — d'où
-     * l'extraction de la classe réellement rendue plutôt qu'un simple
+     * layout doit pouvoir la faire réapparaître sans recharger la page —
+     * d'où l'extraction de la classe réellement rendue plutôt qu'un simple
      * assertSee/assertDontSee sur un fragment fixe de HTML.
      */
     public function test_la_cloche_affiche_le_nombre_de_notifications_non_lues_et_leur_contenu(): void
@@ -160,56 +158,13 @@ class NotificationControllerTest extends TestCase
             ->assertSee('id="sonNotifToggle"', false);
     }
 
-    /**
-     * NotificationController::index() est partagé SANS DUPLICATION entre
-     * `gestion.notifications.*` et `portail.notifications.*` (voir son
-     * docblock) — ce test couvre spécifiquement le second cas (espace
-     * enseignant, demande explicite du client "le tableau de bord
-     * enseignant n'est pas assez riche"), pendant du premier déjà couvert
-     * par test_la_page_mes_notifications_affiche_les_notifications_de_lutilisateur_connecte.
-     */
-    public function test_la_page_mes_notifications_du_portail_enseignant_affiche_les_notifications_et_le_bon_layout(): void
-    {
-        $compte = User::factory()->enseignant()->create();
-        Enseignant::factory()->create(['user_id' => $compte->id]);
-        $compte->notify(new AnnonceAdministrateurNotification('Bienvenue enseignant', 'Ceci est un test.'));
-
-        $this->actingAs($compte)
-            ->get(route('portail.notifications.index'))
-            ->assertOk()
-            ->assertSee('Bienvenue enseignant')
-            ->assertSee('Ceci est un test.')
-            // Layout dédié de l'espace enseignant (voir layouts/portail.blade.php) — pas la sidebar de layouts/gestion.blade.php.
-            ->assertSee('Mon espace');
-    }
-
-    /** Marquer comme lu depuis la cloche/l'écran du portail enseignant — même route partagée, même contrôle de propriété que gestion.notifications.*. */
-    public function test_marquer_une_notification_comme_lue_depuis_le_portail_enseignant(): void
-    {
-        $compte = User::factory()->enseignant()->create();
-        Enseignant::factory()->create(['user_id' => $compte->id]);
-        $compte->notify(new AnnonceAdministrateurNotification('Titre', 'Message'));
-        $notification = $compte->notifications()->firstOrFail();
-
-        $this->actingAs($compte)
-            ->post(route('portail.notifications.marquer-comme-lue', $notification->id))
-            ->assertRedirect();
-
-        $this->assertNotNull($notification->fresh()->read_at);
-    }
-
-    /** Sondé par le script de la cloche dans layouts/portail.blade.php — même logique que le sondage de l'espace de gestion. */
-    public function test_lendpoint_nombre_de_notifications_non_lues_fonctionne_aussi_depuis_le_portail_enseignant(): void
-    {
-        $compte = User::factory()->enseignant()->create();
-        Enseignant::factory()->create(['user_id' => $compte->id]);
-        $compte->notify(new AnnonceAdministrateurNotification('Un', 'Message'));
-
-        $this->actingAs($compte)
-            ->getJson(route('portail.notifications.nombre-non-lues'))
-            ->assertOk()
-            ->assertJson(['nombre' => 1]);
-    }
+    // Les trois tests qui vérifiaient ici le partage de NotificationController
+    // avec le portail enseignant (`portail.notifications.*`) ont été
+    // retirés : ce portail (préfixe `/mon-espace`) a été entièrement
+    // supprimé — demande explicite du client, un enseignant n'a plus aucun
+    // compte de connexion (voir le docblock de App\Models\Enseignant et
+    // tests/Feature/PortailControllerTest.php). `gestion.notifications.*`
+    // (testé ci-dessus) reste, lui, inchangé.
 
     /** Extrait la classe CSS réellement rendue pour la pastille de la cloche, pour vérifier sa visibilité sans dépendre des espaces exacts autour de "notif-dot". */
     private function classeDeLaPastille(string $html): string

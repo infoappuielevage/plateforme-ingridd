@@ -43,14 +43,6 @@
     </div>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 {{-- Onglets par année académique — même principe que resources/views/gestion/reunions/index.blade.php
      (voir son docblock pour le détail des couleurs par rotation). --}}
 @unless ($corbeille)

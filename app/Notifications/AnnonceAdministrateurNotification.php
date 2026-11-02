@@ -5,19 +5,20 @@ namespace App\Notifications;
 use Illuminate\Notifications\Notification;
 
 /**
- * Premier message d'une conversation, rédigé et envoyé par un administrateur
- * depuis Administration > Messagerie > Nouveau message (voir
- * App\Http\Controllers\MessagerieController::envoyerNouveau()) à un
- * utilisateur précis, à tous les utilisateurs d'un rôle, ou à tout le
- * monde — demande explicite du client, qui voulait pouvoir "gérer" les
- * notifications plutôt que de se limiter aux seules alertes automatiques
- * (blocage de compte, réinitialisation de mot de passe, sauvegarde/espace
- * disque — voir les autres classes de ce dossier).
+ * À l'origine, le message envoyé par un administrateur depuis
+ * Administration > Messagerie > Nouveau message (App\Http\Controllers\
+ * MessagerieController::envoyerNouveau(), retiré — voir le docblock de la
+ * migration 2026_10_31_000010_supprimer_messagerie.php, "supprime la
+ * messagerie de façon générale") à un utilisateur précis, à tous les
+ * utilisateurs d'un rôle, ou à tout le monde.
  *
- * Pour une RÉPONSE dans une conversation déjà existante, voir plutôt
- * App\Notifications\NouveauMessageNotification : deux classes distinctes
- * pour ne pas réétiqueter cette notification-ci après coup (son nom reste
- * celui d'origine, repris tel quel par tests/Feature/NotificationControllerTest.php).
+ * Conservée malgré la suppression de la messagerie : simple notification
+ * "database" générique (titre + message + icône + url facultative), encore
+ * utilisée telle quelle par tests/Feature/NotificationControllerTest.php
+ * comme exemple pour vérifier l'affichage de la cloche de notifications —
+ * son nom reste celui d'origine plutôt que d'être réétiqueté après coup.
+ * Réutilisable sans changement pour une future annonce administrateur qui ne
+ * passerait pas par une conversation.
  */
 class AnnonceAdministrateurNotification extends Notification
 {

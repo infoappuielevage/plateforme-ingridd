@@ -21,10 +21,11 @@ use Illuminate\Support\Facades\Schema;
  * (même découpage que l'ancien Enseignant::modulesEnseignablesListe(),
  * `preg_split('/[\n,]+/', ...)`, pour ne perdre aucun module déjà saisi),
  * ancienne colonne supprimée, colonne temporaire renommée à la place —
- * aucune donnée existante n'est perdue. `CHANGE COLUMN` en SQL brut pour le
- * renommage final (pas Schema::table()->renameColumn(), pour rester
- * explicite sur le type final sans dépendre de doctrine/dbal, absent de ce
- * projet — voir composer.json).
+ * aucune donnée existante n'est perdue. Renommage final via
+ * Schema::table()->renameColumn(), natif depuis Laravel 11 (sans
+ * doctrine/dbal, absent de ce projet — voir composer.json) sur MySQL,
+ * PostgreSQL ET SQLite : la colonne garde le type JSON déjà déclaré lors de
+ * sa création ci-dessous, pas besoin de le redéclarer au renommage.
  *
  * Idempotente à chaque étape (même leçon que
  * 2026_10_29_000002_add_retrait_attestation_succes_to_pv_soutenances_table.php,
@@ -68,7 +69,15 @@ return new class extends Migration
         }
 
         if (Schema::hasColumn('enseignants', 'modules_enseignables_json') && ! Schema::hasColumn('enseignants', 'modules_enseignables')) {
-            DB::statement('ALTER TABLE enseignants CHANGE modules_enseignables_json modules_enseignables JSON NULL');
+            // Renommage portable (plus de `CHANGE ... JSON NULL` en SQL brut,
+            // syntaxe propre à MySQL) — voir le docblock de la classe et le
+            // commentaire de colonneEstType() ci-dessous : Laravel 11+ sait
+            // renommer une colonne nativement (sans doctrine/dbal) sur
+            // MySQL, PostgreSQL ET SQLite, qui garde son type JSON déjà
+            // déclaré ci-dessus sans rien reperdre au passage.
+            Schema::table('enseignants', function (Blueprint $table) {
+                $table->renameColumn('modules_enseignables_json', 'modules_enseignables');
+            });
         }
     }
 
@@ -99,18 +108,32 @@ return new class extends Migration
         }
 
         if (Schema::hasColumn('enseignants', 'modules_enseignables_texte') && ! Schema::hasColumn('enseignants', 'modules_enseignables')) {
-            DB::statement('ALTER TABLE enseignants CHANGE modules_enseignables_texte modules_enseignables TEXT NULL');
+            // Renommage portable — voir le commentaire équivalent dans up().
+            Schema::table('enseignants', function (Blueprint $table) {
+                $table->renameColumn('modules_enseignables_texte', 'modules_enseignables');
+            });
         }
     }
 
-    /** Vrai si la colonne `modules_enseignables` existe déjà avec ce type exact — voir le commentaire au point d'appel dans up()/down(). */
+    /**
+     * Vrai si la colonne `modules_enseignables` existe déjà avec ce type
+     * exact — voir le commentaire au point d'appel dans up()/down().
+     *
+     * `Schema::getColumnType()` (natif Laravel, sans doctrine/dbal) plutôt
+     * qu'une requête directe sur `information_schema.columns` : cette
+     * dernière n'existe que sur MySQL/PostgreSQL, absente sur SQLite
+     * (utilisé par la suite de tests, voir phpunit.xml : DB_CONNECTION=
+     * sqlite, :memory:), où la requête échouait systématiquement ("no such
+     * table: information_schema.columns") — même leçon que
+     * 2026_10_29_000002_add_retrait_attestation_succes_to_pv_soutenances_table.php,
+     * voir son docblock pour le détail de cette classe de bug.
+     */
     protected function colonneEstType(string $colonne, string $type): bool
     {
-        return DB::table('information_schema.columns')
-            ->where('table_schema', DB::getDatabaseName())
-            ->where('table_name', 'enseignants')
-            ->where('column_name', $colonne)
-            ->where('data_type', $type)
-            ->exists();
+        if (! Schema::hasColumn('enseignants', $colonne)) {
+            return false;
+        }
+
+        return Schema::getColumnType('enseignants', $colonne) === $type;
     }
 };

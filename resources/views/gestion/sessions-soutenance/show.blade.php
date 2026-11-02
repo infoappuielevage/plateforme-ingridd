@@ -30,18 +30,6 @@
     </div>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
-@if (session('succes'))
-    <div class="alert alert-success">{{ session('succes') }}</div>
-@endif
-
 {{-- Les deux fichiers de la session — EXACT MIROIR de
      resources/views/gestion/rapports-ingridd/index.blade.php (deux colonnes
      document_id fixes). --}}

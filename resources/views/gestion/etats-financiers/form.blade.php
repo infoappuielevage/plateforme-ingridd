@@ -10,14 +10,6 @@
     </a>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 @php $v = fn (string $champ, $defaut = null) => old($champ, $etatFinancier->{$champ} ?? $defaut); @endphp
 
 <form method="POST"
@@ -31,8 +23,8 @@
             <div class="row g-3">
                 <div class="col-md-6">
                     <label class="form-label">Année <span class="text-danger">*</span></label>
-                    <input type="number" name="annee" class="form-control" min="2000" max="2100" value="{{ $v('annee') }}" required>
-                    <div class="form-text">Année civile (ex. 2023), pas une année académique.</div>
+                    <input type="number" name="annee" class="form-control" min="2000" max="{{ now()->year }}" value="{{ $v('annee') }}" required>
+                    <div class="form-text">Année civile (ex. 2023), pas une année académique — jusqu'à {{ now()->year }} inclus.</div>
                 </div>
                 <div class="col-12">
                     <label class="form-label">Observation</label>

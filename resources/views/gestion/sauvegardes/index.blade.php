@@ -21,14 +21,6 @@
     </div>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 <div class="alert alert-info">
     <i class="bi bi-info-circle"></i>
     Une sauvegarde <strong>« Créer une sauvegarde »</strong> contient la base de données ET tous les documents déposés sur la plateforme, dans une seule archive .zip.

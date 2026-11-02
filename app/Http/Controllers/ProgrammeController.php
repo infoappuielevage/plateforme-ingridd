@@ -51,13 +51,31 @@ class ProgrammeController extends Controller
     public function index(Request $request): View
     {
         $corbeille = $request->boolean('corbeille');
+        // Filtres — demande explicite du client ("ajoute d'autre filtres...
+        // pour faciliter les recherches") : par niveau, par filière, par état
+        // (actif/inactif), par état du curriculum (déposé/vide) et une
+        // recherche libre sur le libellé — même principe que les filtres déjà
+        // ajoutés sur les autres écrans (voir App\Http\Controllers\
+        // CourrierArriveeController::index()/ClassementMesriController::index()).
+        $niveauFiltre = $request->integer('niveau_id') ?: null;
+        $filiereFiltre = $request->integer('filiere_id') ?: null;
+        $actifFiltre = $request->string('actif')->toString();
+        $curriculumFiltre = $request->string('curriculum')->toString();
+        $recherche = trim((string) $request->string('recherche'));
 
         $colonnesTriables = $this->colonnesTriables();
         $triResolu = $this->resoudreTri($request, $colonnesTriables, 'ordre', 'asc');
 
         $requete = Programme::query()
             ->with(['niveau', 'filiere', 'curriculum'])
-            ->when($corbeille, fn ($q) => $q->onlyTrashed());
+            ->when($corbeille, fn ($q) => $q->onlyTrashed())
+            ->when($niveauFiltre, fn ($q) => $q->where('niveau_id', $niveauFiltre))
+            ->when($filiereFiltre, fn ($q) => $q->where('filiere_id', $filiereFiltre))
+            ->when($actifFiltre === '1', fn ($q) => $q->where('actif', true))
+            ->when($actifFiltre === '0', fn ($q) => $q->where('actif', false))
+            ->when($curriculumFiltre === 'depose', fn ($q) => $q->whereNotNull('curriculum_document_id'))
+            ->when($curriculumFiltre === 'vide', fn ($q) => $q->whereNull('curriculum_document_id'))
+            ->when($recherche !== '', fn ($q) => $q->where('libelle', 'like', "%{$recherche}%"));
         $this->appliquerTri($requete, $colonnesTriables, $triResolu);
 
         $programmes = $requete->paginate(10)->withQueryString();
@@ -65,6 +83,13 @@ class ProgrammeController extends Controller
         return view('gestion.curricula.index', [
             'programmes' => $programmes,
             'corbeille' => $corbeille,
+            'niveauFiltre' => $niveauFiltre,
+            'filiereFiltre' => $filiereFiltre,
+            'actifFiltre' => $actifFiltre,
+            'curriculumFiltre' => $curriculumFiltre,
+            'recherche' => $recherche,
+            'niveaux' => Niveau::query()->orderBy('ordre')->get(),
+            'filieres' => Filiere::query()->orderBy('ordre')->get(),
             'corbeillePeutEtreVidee' => $corbeille && Programme::onlyTrashed()->exists(),
             'tailleMaxMo' => \App\Models\Parametre::actuel()->taille_max_document_mo,
             'triActuel' => $triResolu[0],

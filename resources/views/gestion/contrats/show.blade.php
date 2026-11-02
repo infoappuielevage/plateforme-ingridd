@@ -26,14 +26,6 @@
     </div>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 @php
     $peutModifier = \App\Support\ResourceAccess::can('contrats', 'edit');
     $peutSupprimer = \App\Support\ResourceAccess::can('contrats', 'delete');

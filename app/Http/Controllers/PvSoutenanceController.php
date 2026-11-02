@@ -126,6 +126,84 @@ class PvSoutenanceController extends Controller
     }
 
     /**
+     * Statistiques de soutenance — demande explicite du client ("il faudrait
+     * aussi prévoir un onglet ou bouton pour qu'on puisse avoir les
+     * statistiques de soutenance"). Porte sur TOUS les PV de soutenance non
+     * corbeillés (aucun filtre de niveau/filière — une vue d'ensemble), voir
+     * le bouton "Statistiques" sur resources/views/gestion/pv-soutenances/
+     * index.blade.php.
+     *
+     * Chaque bloc est une simple agrégation SQL (groupBy + count), sans
+     * modèle ni table dédiés — ces chiffres sont entièrement dérivés des
+     * colonnes déjà existantes sur `pv_soutenances` (niveau, mention,
+     * decision_jury, structure_stage, president_jury, nationalite,
+     * diplome_date_retrait), aucune donnée supplémentaire à saisir.
+     */
+    public function statistiques(): View
+    {
+        $base = PvSoutenance::query();
+
+        $total = $base->clone()->count();
+
+        $parNiveau = $base->clone()
+            ->selectRaw('niveau, count(*) as total')
+            ->groupBy('niveau')
+            ->pluck('total', 'niveau');
+
+        $parMention = $base->clone()
+            ->selectRaw('mention, count(*) as total')
+            ->groupBy('mention')
+            ->pluck('total', 'mention');
+
+        // "Diplômés" = décision du jury "Admis" — demande explicite du
+        // client ("statistique des diplômés par nationalité"), une
+        // soutenance "Ajourné" n'aboutit pas à un diplôme.
+        $diplomesParNationalite = $base->clone()
+            ->where('decision_jury', PvSoutenance::DECISION_ADMIS)
+            ->whereNotNull('nationalite')
+            ->selectRaw('nationalite, count(*) as total')
+            ->groupBy('nationalite')
+            ->orderByDesc('total')
+            ->pluck('total', 'nationalite');
+
+        $structuresStage = $base->clone()
+            ->whereNotNull('structure_stage')
+            ->where('structure_stage', '!=', '')
+            ->selectRaw('structure_stage, count(*) as total')
+            ->groupBy('structure_stage')
+            ->orderByDesc('total')
+            ->pluck('total', 'structure_stage');
+
+        // "Nombre de fois où le même président du jury est intervenu" —
+        // demande explicite du client. `president_jury` est un simple champ
+        // texte (pas un référentiel dédié) : deux saisies légèrement
+        // différentes pour la même personne compteraient comme deux
+        // présidents distincts — limite connue, signalée au client plutôt
+        // que masquée.
+        $jurysPresidents = $base->clone()
+            ->selectRaw('president_jury, count(*) as total')
+            ->groupBy('president_jury')
+            ->orderByDesc('total')
+            ->pluck('total', 'president_jury');
+
+        $diplomesRetiresParNiveau = $base->clone()
+            ->whereNotNull('diplome_date_retrait')
+            ->selectRaw('niveau, count(*) as total')
+            ->groupBy('niveau')
+            ->pluck('total', 'niveau');
+
+        return view('gestion.pv-soutenances.statistiques', [
+            'total' => $total,
+            'parNiveau' => $parNiveau,
+            'parMention' => $parMention,
+            'diplomesParNationalite' => $diplomesParNationalite,
+            'structuresStage' => $structuresStage,
+            'jurysPresidents' => $jurysPresidents,
+            'diplomesRetiresParNiveau' => $diplomesRetiresParNiveau,
+        ]);
+    }
+
+    /**
      * Formulaire d'import — se contente d'afficher la page, voir import()
      * pour le traitement. La liste des filières est transmise pour le
      * rappel de leurs codes affiché sur la page (demande explicite du
@@ -670,6 +748,16 @@ class PvSoutenanceController extends Controller
                 $document->delete();
             }
         }
+
+        // Les deux pièces justificatives de retrait (procuration, voir
+        // creerDocumentRetrait()) vivent directement sur le PV, pas dans la
+        // relation `fichiers` ci-dessus — mêmes garde-fous.
+        foreach ($this->documentsRetraitIds($pvSoutenance) as $documentId) {
+            $document = Document::query()->find($documentId);
+            if ($document && ! $document->trashed()) {
+                $document->delete();
+            }
+        }
     }
 
     /** Cascade RESTAURATION, symétrique à mettreFichiersALaCorbeille() ci-dessus. */
@@ -682,6 +770,27 @@ class PvSoutenanceController extends Controller
                 Document::onlyTrashed()->find($fichier->document_id)?->restore();
             }
         }
+
+        foreach ($this->documentsRetraitIds($pvSoutenance) as $documentId) {
+            Document::onlyTrashed()->find($documentId)?->restore();
+        }
+    }
+
+    /**
+     * Les deux documents de retrait (procuration diplôme/attestation de
+     * succès) éventuellement déposés — voir creerDocumentRetrait(). Centralisé
+     * ici pour que les six cascades (mise à la corbeille/restauration/
+     * suppression définitive, simples et groupées) les traitent toutes de la
+     * même façon, sans dupliquer `array_filter([...])` à chaque fois.
+     *
+     * @return array<int, int>
+     */
+    protected function documentsRetraitIds(PvSoutenance $pvSoutenance): array
+    {
+        return array_values(array_filter([
+            $pvSoutenance->diplome_retrait_document_id,
+            $pvSoutenance->attestation_succes_retrait_document_id,
+        ]));
     }
 
     /**
@@ -699,6 +808,10 @@ class PvSoutenanceController extends Controller
             if ($fichier->document_id) {
                 Document::query()->find($fichier->document_id)?->delete();
             }
+        }
+
+        foreach ($this->documentsRetraitIds($pv) as $documentId) {
+            Document::query()->find($documentId)?->delete();
         }
 
         $pv->forceDelete();
@@ -723,6 +836,10 @@ class PvSoutenanceController extends Controller
                 if ($fichier->document_id) {
                     Document::query()->find($fichier->document_id)?->delete();
                 }
+            }
+
+            foreach ($this->documentsRetraitIds($pvSoutenance) as $documentId) {
+                Document::query()->find($documentId)?->delete();
             }
 
             $pvSoutenance->forceDelete();
@@ -751,6 +868,10 @@ class PvSoutenanceController extends Controller
                 if ($fichier->document_id) {
                     Document::query()->find($fichier->document_id)?->delete();
                 }
+            }
+
+            foreach ($this->documentsRetraitIds($pvSoutenance) as $documentId) {
+                Document::query()->find($documentId)?->delete();
             }
 
             $pvSoutenance->forceDelete();
@@ -827,6 +948,10 @@ class PvSoutenanceController extends Controller
                 if ($fichier->document_id) {
                     Document::query()->find($fichier->document_id)?->delete();
                 }
+            }
+
+            foreach ($this->documentsRetraitIds($pvSoutenance) as $documentId) {
+                Document::query()->find($documentId)?->delete();
             }
 
             $pvSoutenance->forceDelete();
@@ -923,11 +1048,22 @@ class PvSoutenanceController extends Controller
      * Enregistre (ou corrige) le retrait du diplôme — demande explicite du
      * client : savoir non seulement SI le diplôme a été retiré, mais QUI est
      * venu le chercher (l'étudiant lui-même, ou une autre personne — auquel
-     * cas son nom est précisé) et À QUELLE DATE. Voir le docblock de
-     * App\Models\PvSoutenance pour la distinction entre `diplome_date_retrait`
-     * (saisie à la main) et `diplome_retrait_enregistre_le` (toujours
-     * "maintenant", jamais modifiable). Peut être rappelée plusieurs fois
-     * pour corriger une saisie (pas de verrou après le premier enregistrement).
+     * cas son nom ET son contact sont précisés) et À QUELLE DATE. Voir le
+     * docblock de App\Models\PvSoutenance pour la distinction entre
+     * `diplome_date_retrait` (saisie à la main) et
+     * `diplome_retrait_enregistre_le` (toujours "maintenant", jamais
+     * modifiable). Peut être rappelée plusieurs fois pour corriger une saisie
+     * (pas de verrou après le premier enregistrement).
+     *
+     * Trois ajouts (demande explicite du client, "renseigner le contact de
+     * celui qui est venu prendre... un champ (libellé à renseigner)... une
+     * option pour importer le fichier") : `diplome_contact_retirant` (simple
+     * texte), le champ libre `diplome_champ_libre_libelle`/`_valeur` (tous
+     * deux facultatifs et saisis par l'utilisateur, voir le docblock du
+     * modèle), et un fichier facultatif (ex. une procuration) déposé via
+     * creerDocumentRetrait() ci-dessous — un nouveau fichier envoyé REMPLACE
+     * l'ancien (même règle que uploaderFichier()), un champ laissé vide
+     * GARDE le fichier déjà déposé.
      */
     public function enregistrerRetraitDiplome(Request $request, PvSoutenance $pvSoutenance): RedirectResponse
     {
@@ -939,31 +1075,67 @@ class PvSoutenanceController extends Controller
                 'nullable', 'string', 'max:150',
                 'required_if:diplome_retirant,'.PvSoutenance::RETIRANT_AUTRE,
             ],
-            'diplome_date_retrait' => ['required', 'date'],
+            'diplome_contact_retirant' => ['nullable', 'string', 'max:30'],
+            'diplome_champ_libre_libelle' => ['nullable', 'string', 'max:150', 'required_with:diplome_champ_libre_valeur'],
+            'diplome_champ_libre_valeur' => ['nullable', 'string', 'max:500', 'required_with:diplome_champ_libre_libelle'],
+            // "before_or_equal:today" + comparaison avec date_soutenance —
+            // demande explicite du client, incohérence signalée sur les champs
+            // date/année : on ne retire pas un diplôme dans le futur, ni avant
+            // la date de la soutenance elle-même (comparaison avec un attribut
+            // du modèle, pas un autre champ du formulaire — Rule::date()
+            // n'aide pas ici, d'où la closure).
+            'diplome_date_retrait' => [
+                'required', 'date', 'before_or_equal:today',
+                function (string $attribute, $value, \Closure $fail) use ($pvSoutenance) {
+                    if ($pvSoutenance->date_soutenance && \Illuminate\Support\Carbon::parse($value)->lt($pvSoutenance->date_soutenance)) {
+                        $fail('La date de retrait ne peut pas être antérieure à la date de soutenance ('.$pvSoutenance->date_soutenance->format('d/m/Y').').');
+                    }
+                },
+            ],
         ]);
 
-        // "L'étudiant lui-même" : on efface un éventuel nom saisi avant un
-        // changement de choix, pour ne jamais garder un nom orphelin en base.
+        // "L'étudiant lui-même" : on efface un éventuel nom/contact saisi
+        // avant un changement de choix, pour ne jamais garder un nom orphelin
+        // en base.
         if ($donnees['diplome_retirant'] === PvSoutenance::RETIRANT_ETUDIANT) {
             $donnees['diplome_nom_retirant'] = null;
+            $donnees['diplome_contact_retirant'] = null;
         }
 
         $donnees['diplome_retrait_enregistre_par_id'] = Auth::id();
         $donnees['diplome_retrait_enregistre_le'] = now();
 
+        $ancienDocumentId = $pvSoutenance->diplome_retrait_document_id;
+        $nouveauDocument = $this->creerDocumentRetrait($request, $pvSoutenance, 'Procuration — retrait du diplôme');
+        if ($nouveauDocument) {
+            $donnees['diplome_retrait_document_id'] = $nouveauDocument->id;
+        }
+
         $pvSoutenance->update($donnees);
+
+        if ($nouveauDocument && $ancienDocumentId) {
+            Document::query()->find($ancienDocumentId)?->delete();
+        }
 
         return back()->with('succes', 'Retrait du diplôme enregistré.');
     }
 
-    /** Annule un retrait enregistré par erreur — remet le diplôme à "Non retiré". */
+    /** Annule un retrait enregistré par erreur — remet le diplôme à "Non retiré", et met à la corbeille l'éventuel fichier joint (procuration). */
     public function annulerRetraitDiplome(PvSoutenance $pvSoutenance): RedirectResponse
     {
         abort_unless(ResourceAccess::can('pv_soutenances', 'edit'), 403);
 
+        if ($pvSoutenance->diplome_retrait_document_id) {
+            Document::query()->find($pvSoutenance->diplome_retrait_document_id)?->delete();
+        }
+
         $pvSoutenance->update([
             'diplome_retirant' => null,
             'diplome_nom_retirant' => null,
+            'diplome_contact_retirant' => null,
+            'diplome_champ_libre_libelle' => null,
+            'diplome_champ_libre_valeur' => null,
+            'diplome_retrait_document_id' => null,
             'diplome_date_retrait' => null,
             'diplome_retrait_enregistre_par_id' => null,
             'diplome_retrait_enregistre_le' => null,
@@ -988,17 +1160,39 @@ class PvSoutenanceController extends Controller
                 'nullable', 'string', 'max:150',
                 'required_if:attestation_succes_retirant,'.PvSoutenance::RETIRANT_AUTRE,
             ],
-            'attestation_succes_date_retrait' => ['required', 'date'],
+            'attestation_succes_contact_retirant' => ['nullable', 'string', 'max:30'],
+            'attestation_succes_champ_libre_libelle' => ['nullable', 'string', 'max:150', 'required_with:attestation_succes_champ_libre_valeur'],
+            'attestation_succes_champ_libre_valeur' => ['nullable', 'string', 'max:500', 'required_with:attestation_succes_champ_libre_libelle'],
+            // EXACT MIROIR du garde-fou diplome_date_retrait ci-dessus.
+            'attestation_succes_date_retrait' => [
+                'required', 'date', 'before_or_equal:today',
+                function (string $attribute, $value, \Closure $fail) use ($pvSoutenance) {
+                    if ($pvSoutenance->date_soutenance && \Illuminate\Support\Carbon::parse($value)->lt($pvSoutenance->date_soutenance)) {
+                        $fail('La date de retrait ne peut pas être antérieure à la date de soutenance ('.$pvSoutenance->date_soutenance->format('d/m/Y').').');
+                    }
+                },
+            ],
         ]);
 
         if ($donnees['attestation_succes_retirant'] === PvSoutenance::RETIRANT_ETUDIANT) {
             $donnees['attestation_succes_nom_retirant'] = null;
+            $donnees['attestation_succes_contact_retirant'] = null;
         }
 
         $donnees['attestation_succes_retrait_enregistre_par_id'] = Auth::id();
         $donnees['attestation_succes_retrait_enregistre_le'] = now();
 
+        $ancienDocumentId = $pvSoutenance->attestation_succes_retrait_document_id;
+        $nouveauDocument = $this->creerDocumentRetrait($request, $pvSoutenance, "Procuration — retrait de l'attestation de succès");
+        if ($nouveauDocument) {
+            $donnees['attestation_succes_retrait_document_id'] = $nouveauDocument->id;
+        }
+
         $pvSoutenance->update($donnees);
+
+        if ($nouveauDocument && $ancienDocumentId) {
+            Document::query()->find($ancienDocumentId)?->delete();
+        }
 
         return back()->with('succes', "Retrait de l'attestation de succès enregistré.");
     }
@@ -1008,15 +1202,68 @@ class PvSoutenanceController extends Controller
     {
         abort_unless(ResourceAccess::can('pv_soutenances', 'edit'), 403);
 
+        if ($pvSoutenance->attestation_succes_retrait_document_id) {
+            Document::query()->find($pvSoutenance->attestation_succes_retrait_document_id)?->delete();
+        }
+
         $pvSoutenance->update([
             'attestation_succes_retirant' => null,
             'attestation_succes_nom_retirant' => null,
+            'attestation_succes_contact_retirant' => null,
+            'attestation_succes_champ_libre_libelle' => null,
+            'attestation_succes_champ_libre_valeur' => null,
+            'attestation_succes_retrait_document_id' => null,
             'attestation_succes_date_retrait' => null,
             'attestation_succes_retrait_enregistre_par_id' => null,
             'attestation_succes_retrait_enregistre_le' => null,
         ]);
 
         return back()->with('succes', "Retrait de l'attestation de succès annulé.");
+    }
+
+    /**
+     * Dépose, si envoyé, le fichier justificatif FACULTATIF d'un retrait
+     * (ex. une procuration — demande explicite du client, "une option pour
+     * importer le fichier") — partagé par enregistrerRetraitDiplome()/
+     * enregistrerRetraitAttestationSucces() ci-dessus. Retourne null si aucun
+     * fichier n'a été envoyé (le champ est facultatif, contrairement à
+     * uploaderFichier() où le fichier est obligatoire) : dans ce cas l'appelant
+     * garde simplement le document déjà déposé, s'il y en avait un.
+     */
+    protected function creerDocumentRetrait(Request $request, PvSoutenance $pvSoutenance, string $libellePiece): ?Document
+    {
+        if (! $request->hasFile('fichier_retrait')) {
+            return null;
+        }
+
+        $type = $this->typeDocumentPvSoutenance();
+        abort_if(! $type, 500, "Le type de document \"PV_SOUTENANCE\" est introuvable — contactez l'administrateur.");
+
+        $parametres = Parametre::actuel();
+        $tailleMaxKo = $parametres->taille_max_document_mo * 1024;
+        $mimesAutorises = TypesFichiers::mimesPour($parametres->types_fichiers_autorises);
+
+        $donnees = $request->validate([
+            'fichier_retrait' => [
+                'file',
+                'max:'.$tailleMaxKo,
+                Rule::when(! empty($mimesAutorises), ['mimetypes:'.implode(',', $mimesAutorises)]),
+            ],
+        ]);
+
+        $fichierUploade = $donnees['fichier_retrait'];
+        $chemin = $fichierUploade->store('uploads', 'documents');
+
+        return Document::create([
+            'description' => $pvSoutenance->niveauLibelle().' — '.$pvSoutenance->nomComplet().' — '.$libellePiece,
+            'type_document_id' => $type->id,
+            'filiere_id' => $pvSoutenance->filiere_id,
+            'chemin' => $chemin,
+            'nom_original' => $fichierUploade->getClientOriginalName(),
+            'extension' => pathinfo($fichierUploade->getClientOriginalName(), PATHINFO_EXTENSION),
+            'taille' => $fichierUploade->getSize(),
+            'uploaded_by' => Auth::id(),
+        ]);
     }
 
     /**
@@ -1029,7 +1276,10 @@ class PvSoutenanceController extends Controller
         return $request->validate([
             'photo' => ['nullable', 'image', 'mimetypes:'.implode(',', self::TYPES_PHOTO_ACCEPTES), 'max:'.$tailleMaxPhotoKo],
             'niveau' => ['required', Rule::in(array_keys(PvSoutenance::NIVEAUX))],
-            'date_soutenance' => ['required', 'date'],
+            // "before_or_equal:today" — demande explicite du client, incohérence
+            // signalée sur les champs date/année : une soutenance déjà tenue ne
+            // peut pas être enregistrée avec une date dans le futur.
+            'date_soutenance' => ['required', 'date', 'before_or_equal:today'],
             // Unique PAR NIVEAU (chaque registre papier a sa propre
             // numérotation) — voir le docblock de la migration
             // 2026_10_04_000001_create_pv_soutenances_table.php.
@@ -1041,8 +1291,15 @@ class PvSoutenanceController extends Controller
             ],
             'nom' => ['required', 'string', 'max:150'],
             'prenoms' => ['required', 'string', 'max:150'],
-            'date_naissance' => ['required', 'date'],
+            // "before:today" — même garde-fou que date_soutenance ci-dessus :
+            // une date de naissance ne peut pas être aujourd'hui ni dans le futur.
+            'date_naissance' => ['required', 'date', 'before:today'],
             'lieu_naissance' => ['required', 'string', 'max:150'],
+            // Facultatifs (demande explicite du client, "ajoute le contact
+            // de l'étudiant, la structure de stage, la nationalité") — voir
+            // le docblock d'App\Models\PvSoutenance.
+            'contact_etudiant' => ['nullable', 'string', 'max:30'],
+            'nationalite' => ['nullable', 'string', 'max:100'],
             // Unique pour toute la plateforme.
             'numero_pv' => [
                 'required', 'string', 'max:50',
@@ -1061,6 +1318,9 @@ class PvSoutenanceController extends Controller
             'directeur_memoire' => ['nullable', 'string', 'max:150'],
             'rapporteur' => ['nullable', 'string', 'max:150'],
             'maitre_stage' => ['nullable', 'string', 'max:150'],
+            // Facultatif (demande explicite du client) — voir le docblock
+            // d'App\Models\PvSoutenance.
+            'structure_stage' => ['nullable', 'string', 'max:150'],
         ]);
     }
 

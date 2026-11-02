@@ -21,7 +21,7 @@
             </a>
             @if ($corbeillePeutEtreVidee && $peutSupprimerDefinitivement)
                 <form method="POST" action="{{ route('gestion.enseignants.corbeille.vider') }}" class="d-inline"
-                      onsubmit="return confirm('Toutes les fiches enseignant actuellement dans la corbeille seront supprimées définitivement, y compris leur compte de connexion. Cette action est irréversible. Continuer ?');">
+                      onsubmit="return confirm('Toutes les fiches enseignant actuellement dans la corbeille seront supprimées définitivement. Cette action est irréversible. Continuer ?');">
                     @csrf
                     @method('DELETE')
                     <button type="submit" class="btn btn-outline-danger">
@@ -44,30 +44,49 @@
     </div>
 </div>
 
-@if (session('succes'))
-    <div class="alert alert-success">{{ session('succes') }}</div>
-@endif
-
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 <div class="card shadow-sm p-3 mb-3">
-    <form method="GET" action="{{ route('gestion.enseignants.index') }}" class="row g-2 align-items-end form-filtres-auto">
+    {{-- Filtres — demande explicite du client ("ajoute d'autre filtres...
+         pour faciliter les recherches") : par grade et par état de
+         validation du dossier, en plus de statut/recherche déjà existants.
+         Auto-filtrant comme les autres écrans — EXACT MIROIR de
+         resources/views/gestion/classement-mesri/index.blade.php. --}}
+    <form method="GET" id="formFiltresEnseignants" action="{{ route('gestion.enseignants.index') }}" class="row g-2 align-items-end">
         @if ($corbeille)
             <input type="hidden" name="corbeille" value="1">
         @endif
-        <div class="col-md-6">
+        <div class="col-md-4">
             <label class="form-label small">Recherche (nom, prénoms, email, spécialité)</label>
-            <input type="text" name="recherche" class="form-control" value="{{ request('recherche') }}">
+            <input type="text" name="recherche" id="rechercheFiltreEnseignants" class="form-control" value="{{ request('recherche') }}">
         </div>
-        <div class="col-12 d-flex gap-2">
-            <button type="submit" class="btn btn-primary" title="Filtrer"><i class="bi bi-search"></i> Filtrer</button>
-            @if (request()->filled('recherche'))
+        <div class="col-md-2">
+            <label class="form-label small">Statut</label>
+            <select name="statut" class="form-select filtre-auto-enseignants">
+                <option value="">— Tous —</option>
+                @foreach (\App\Models\Enseignant::STATUTS as $code => $libelle)
+                    <option value="{{ $code }}" {{ $statutActuel === $code ? 'selected' : '' }}>{{ $libelle }}</option>
+                @endforeach
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small">Grade</label>
+            <select name="grade_id" class="form-select filtre-auto-enseignants">
+                <option value="">Tous</option>
+                @foreach ($grades as $grade)
+                    <option value="{{ $grade->id }}" @selected((int) $gradeFiltre === $grade->id)>{{ $grade->libelle }}</option>
+                @endforeach
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small">Validation</label>
+            <select name="valide" class="form-select filtre-auto-enseignants">
+                <option value="">Toutes</option>
+                <option value="1" @selected($valideFiltre === '1')>Validé</option>
+                <option value="0" @selected($valideFiltre === '0')>Non validé</option>
+            </select>
+        </div>
+        <div class="col-md-2 d-flex gap-2">
+            <button type="submit" class="btn btn-primary flex-grow-1" title="Filtrer"><i class="bi bi-search"></i> Filtrer</button>
+            @if (request()->filled('recherche') || request()->filled('statut') || $gradeFiltre || $valideFiltre !== '')
                 <a href="{{ route('gestion.enseignants.index', $corbeille ? ['corbeille' => 1] : []) }}"
                    class="btn btn-outline-secondary" title="Réinitialiser les filtres">
                     <i class="bi bi-arrow-clockwise"></i>
@@ -82,10 +101,12 @@
         <table class="table table-hover align-middle mb-0">
             <thead>
                 <tr>
-                    <th>Nom et prénoms</th>
-                    <th>Spécialité</th>
+                    <x-th-triable cle="nom" libelle="Nom et prénoms" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.enseignants.index" :parametres="$corbeille ? ['corbeille' => 1] : []" />
+                    <x-th-triable cle="specialite" libelle="Spécialité" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.enseignants.index" :parametres="$corbeille ? ['corbeille' => 1] : []" />
+                    <x-th-triable cle="grade" libelle="Grade" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.enseignants.index" :parametres="$corbeille ? ['corbeille' => 1] : []" />
                     <th>Email</th>
-                    <th>Compte</th>
+                    <th>Statut</th>
+                    <x-th-triable cle="valide" libelle="Validation" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.enseignants.index" :parametres="$corbeille ? ['corbeille' => 1] : []" />
                     <th class="text-end">Actions</th>
                 </tr>
             </thead>
@@ -94,12 +115,16 @@
                     <tr>
                         <td>{{ $item->nomComplet() }}</td>
                         <td>{{ $item->specialite ?? '—' }}</td>
+                        <td class="text-muted small">{{ $item->grade?->libelle ?? '—' }}</td>
                         <td>{{ $item->email }}</td>
                         <td class="text-muted small">
-                            @if ($item->utilisateur)
-                                <span class="badge text-bg-success">Actif</span>
+                            <span class="badge text-bg-light border">{{ $item->statutLibelle() }}</span>
+                        </td>
+                        <td>
+                            @if ($item->valide_le)
+                                <span class="badge text-bg-success">Validé</span>
                             @else
-                                <span class="text-danger">Aucun compte</span>
+                                <span class="badge text-bg-secondary">Non validé</span>
                             @endif
                         </td>
                         <td class="text-end">
@@ -134,7 +159,7 @@
                                     @endif
                                     @if ($peutSupprimerDefinitivement)
                                         <form method="POST" action="{{ route('gestion.enseignants.force-destroy', $item->id) }}" class="d-inline"
-                                              onsubmit="return confirm('Supprimer définitivement cette fiche et son compte de connexion ? Cette action est irréversible.');">
+                                              onsubmit="return confirm('Supprimer définitivement cette fiche ? Cette action est irréversible.');">
                                             @csrf
                                             @method('DELETE')
                                             <button type="submit" class="btn btn-outline-danger" title="Supprimer définitivement">
@@ -148,7 +173,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="5">
+                        <td colspan="7">
                             <div class="empty-state text-center py-5">
                                 <i class="bi bi-easel2 fs-1 text-muted"></i>
                                 <p class="text-muted mb-0">
@@ -168,4 +193,28 @@
         </div>
     @endif
 </div>
+@endsection
+
+@section('scripts')
+    {{-- Filtres auto-filtrants — EXACT MIROIR de
+         resources/views/gestion/classement-mesri/index.blade.php. --}}
+    <script>
+        (function () {
+            const formulaire = document.getElementById('formFiltresEnseignants');
+            if (! formulaire) return;
+
+            formulaire.querySelectorAll('.filtre-auto-enseignants').forEach(function (champ) {
+                champ.addEventListener('change', function () { formulaire.submit(); });
+            });
+
+            const champRecherche = document.getElementById('rechercheFiltreEnseignants');
+            if (champRecherche) {
+                let delai;
+                champRecherche.addEventListener('input', function () {
+                    clearTimeout(delai);
+                    delai = setTimeout(function () { formulaire.submit(); }, 600);
+                });
+            }
+        })();
+    </script>
 @endsection

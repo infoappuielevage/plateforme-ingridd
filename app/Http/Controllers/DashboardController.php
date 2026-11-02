@@ -49,24 +49,25 @@ class DashboardController extends Controller
         // gestion/dashboard.blade.php), mais pas les cartes ni cette liste.
         $peutVoirDocuments = ResourceAccess::can('documents', 'view');
 
-        // "Mon dossier" — demande explicite du client (voir le docblock de
-        // App\Http\Controllers\MonDossierPersonnelController). Chargé une
-        // seule fois ici, réutilisé pour $tableauDeBordSimplifie ci-dessous
-        // ET pour la carte dédiée (voir resources/views/gestion/dashboard.blade.php).
-        $monDossierPersonnel = Personnel::query()->where('user_id', Auth::id())->with('fichiers')->first();
+        // Un "agent dossier uniquement" = lié à une fiche Personnel (sinon
+        // ce compte n'a de toute façon RIEN à voir avec les ressources
+        // humaines) — chargé ici uniquement pour $tableauDeBordSimplifie
+        // ci-dessous, voir son docblock. Depuis le retrait de la carte
+        // "Mon dossier personnel" (demande explicite du client : "retirer
+        // Mon dossier, les RH gèrent tout" — voir l'ancien
+        // App\Http\Controllers\MonDossierPersonnelController, supprimé),
+        // cette variable n'est plus transmise à la vue.
+        $monDossierPersonnel = Personnel::query()->where('user_id', Auth::id())->first();
 
         // Tableau de bord simplifié — demande explicite du client : "pour
         // les agents qui n'auront pas d'autre tâche à faire sur la
         // plateforme, revoir le tableau de bord... ne pas afficher par
         // exemple les types actifs, l'espace de stockage". Un "agent
-        // dossier uniquement" = lié à une fiche Personnel (sinon ce
-        // compte n'a de toute façon RIEN à voir avec les ressources
-        // humaines) ET dont le rôle n'a AUCUN droit ResourceAccess, sur
-        // AUCUNE ressource (voir ResourceAccess::roleADesDroits()) — un
-        // compte "secrétariat"/"chargée de cours" (qui a d'autres tâches)
-        // garde le tableau de bord complet, EN PLUS de sa carte "Mon
-        // dossier personnel" (voir plus bas, jamais conditionnée par
-        // $tableauDeBordSimplifie).
+        // dossier uniquement" = lié à une fiche Personnel ET dont le rôle
+        // n'a AUCUN droit ResourceAccess, sur AUCUNE ressource (voir
+        // ResourceAccess::roleADesDroits()) — un compte "secrétariat"/
+        // "chargée de cours" (qui a d'autres tâches) garde le tableau de
+        // bord complet.
         $tableauDeBordSimplifie = Auth::user()?->role !== User::ROLE_ADMIN
             && $monDossierPersonnel !== null
             && ! ResourceAccess::roleADesDroits(Auth::user()->role);
@@ -200,7 +201,6 @@ class DashboardController extends Controller
             'documentsRecents' => $documentsRecents,
             'graphiques' => $peutVoirDocuments ? $this->graphiques($typeDiplomeAttestationIds) : [],
             'monCompte' => $this->monCompte(),
-            'monDossierPersonnel' => $monDossierPersonnel,
             'tableauDeBordSimplifie' => $tableauDeBordSimplifie,
             'calendrier' => $this->calendrier(),
         ]);

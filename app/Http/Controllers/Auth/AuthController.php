@@ -92,16 +92,19 @@ class AuthController extends Controller
 
     /**
      * Où envoyer un utilisateur juste après connexion (ou s'il revisite
-     * `/connexion` déjà connecté) — un compte "enseignant" (voir
-     * App\Models\User::ROLE_ENSEIGNANT) est TOUJOURS envoyé vers son espace
-     * personnel, jamais vers le tableau de bord de l'espace de gestion
-     * (demande explicite du client, voir aussi
-     * App\Http\Middleware\RedirigerEnseignantVersPortail, qui bloquerait de
-     * toute façon l'accès si ce détour n'existait pas ici).
+     * `/connexion` déjà connecté) — toujours le tableau de bord de l'espace
+     * de gestion.
+     *
+     * Un compte "enseignant" (voir App\Models\User::ROLE_ENSEIGNANT)
+     * n'existe plus du tout (demande explicite du client : "ça reste en
+     * interne... les ressources humaines gèrent ces documents" — voir le
+     * docblock de App\Models\Enseignant) : l'ancien détour vers un espace
+     * personnel dédié (`/mon-espace`) a disparu avec lui, voir la migration
+     * 2026_10_31_000011_retirer_comptes_enseignants.php.
      */
     protected function destinationApresConnexion(User $utilisateur): RedirectResponse
     {
-        return redirect()->route($utilisateur->role === User::ROLE_ENSEIGNANT ? 'portail.tableau-de-bord' : 'gestion.dashboard');
+        return redirect()->route('gestion.dashboard');
     }
 
     public function deconnexion(Request $request): RedirectResponse

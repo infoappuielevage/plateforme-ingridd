@@ -10,14 +10,6 @@
     </a>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 <form method="POST" action="{{ route('gestion.recettes.dossiers.store', ['type' => $typeUrl]) }}" style="max-width: 480px;">
     @csrf
 

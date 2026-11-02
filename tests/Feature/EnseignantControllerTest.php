@@ -7,17 +7,16 @@ use App\Models\Grade;
 use App\Models\Role;
 use App\Models\TypePieceEnseignant;
 use App\Models\User;
-use App\Notifications\CompteCreeNotification;
-use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 /**
  * App\Http\Controllers\EnseignantController — module "Ressources humaines" >
  * Enseignant. MIROIR de tests/Feature/PersonnelControllerTest.php, avec la
- * différence de fond entre les deux modules : le compte créé ici a TOUJOURS
- * le rôle App\Models\User::ROLE_ENSEIGNANT, jamais de choix.
+ * différence de fond entre les deux modules : un enseignant n'a JAMAIS de
+ * compte de connexion (voir le docblock de la classe testée) — demande
+ * explicite du client, "ça reste en interne... les ressources humaines
+ * gèrent ces documents".
  */
 class EnseignantControllerTest extends TestCase
 {
@@ -32,57 +31,50 @@ class EnseignantControllerTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_creer_une_fiche_enseignant_cree_un_compte_restreint(): void
+    public function test_creer_une_fiche_enseignant_ne_cree_aucun_compte(): void
     {
-        Notification::fake();
-
         $admin = User::factory()->admin()->create();
         TypePieceEnseignant::query()->create(['code' => 'CNIB', 'libelle' => 'CNIB', 'ordre' => 1, 'actif' => true]);
+
+        $nombreUtilisateursAvant = User::query()->count();
 
         $reponse = $this->actingAs($admin)->post(route('gestion.enseignants.store'), [
             'nom' => 'Kaboré',
             'prenoms' => 'Issa',
             'email' => 'issa.kabore@ingridd.test',
+            'statut' => Enseignant::STATUT_EN_POSTE,
         ]);
 
         $enseignant = Enseignant::query()->where('email', 'issa.kabore@ingridd.test')->firstOrFail();
         $reponse->assertRedirect(route('gestion.enseignants.show', $enseignant));
 
-        $compte = $enseignant->utilisateur;
-        $this->assertNotNull($compte);
-        // Jamais de choix de rôle pour un enseignant — toujours restreint.
-        $this->assertSame(User::ROLE_ENSEIGNANT, $compte->role);
-
-        Notification::assertSentTo($compte, ResetPassword::class);
-        Notification::assertSentTo($compte, CompteCreeNotification::class);
+        // Aucun compte créé — demande explicite du client, voir le docblock
+        // de la classe testée.
+        $this->assertSame($nombreUtilisateursAvant, User::query()->count());
 
         $this->assertSame(1, $enseignant->fichiers()->count());
     }
 
-    public function test_un_compte_enseignant_est_redirige_vers_son_espace_apres_connexion(): void
-    {
-        $compte = User::factory()->enseignant()->create(['password' => bcrypt('MotDePasse123')]);
-        Enseignant::factory()->create(['user_id' => $compte->id]);
-
-        $this->post(route('gestion.connexion.soumettre'), [
-            'email' => $compte->email,
-            'password' => 'MotDePasse123',
-        ])->assertRedirect(route('portail.tableau-de-bord'));
-    }
-
     /**
-     * Demande explicite du client : un enseignant ne doit JAMAIS accéder à
-     * l'espace de gestion, quelle que soit la route — voir le docblock de
-     * App\Http\Middleware\RedirigerEnseignantVersPortail.
+     * Demande explicite du client : "pour les enseignants, j'aimerais qu'on
+     * puisse distinguer les enseignants qui enseignent actuellement et les
+     * enseignants ayant postulé pour des vacations" — voir
+     * App\Models\Enseignant::STATUTS et le filtre de
+     * EnseignantController::index().
      */
-    public function test_un_compte_enseignant_ne_peut_pas_ouvrir_lespace_de_gestion(): void
+    public function test_le_statut_distingue_les_enseignants_en_poste_des_candidats_a_une_vacation(): void
     {
-        $compte = User::factory()->enseignant()->create();
-        Enseignant::factory()->create(['user_id' => $compte->id]);
+        $admin = User::factory()->admin()->create();
+        Enseignant::factory()->create(['nom' => 'EnPoste', 'statut' => Enseignant::STATUT_EN_POSTE]);
+        Enseignant::factory()->create(['nom' => 'Candidat', 'statut' => Enseignant::STATUT_CANDIDAT_VACATION]);
 
-        $this->actingAs($compte)
-            ->get(route('gestion.dashboard'))
-            ->assertRedirect(route('portail.tableau-de-bord'));
+        $reponse = $this->actingAs($admin)
+            ->get(route('gestion.enseignants.index', ['statut' => Enseignant::STATUT_CANDIDAT_VACATION]));
+
+        $reponse->assertOk();
+        $enseignants = $reponse->viewData('enseignants');
+        $this->assertCount(1, $enseignants);
+        $this->assertSame('Candidat', $enseignants->first()->nom);
     }
 
     /**
@@ -92,15 +84,12 @@ class EnseignantControllerTest extends TestCase
      * 2026_10_30_000002_remplacer_grade_texte_par_grade_id_sur_enseignants.php)
      * et `modules_enseignables` (JSON, voir
      * 2026_10_30_000004_convertir_modules_enseignables_en_json_sur_enseignants.php)
-     * restent modifiables par l'administration, en plus de pouvoir
-     * désormais l'être aussi par l'enseignant lui-même (voir
-     * PortailControllerTest).
+     * restent modifiables par l'administration.
      */
     public function test_un_administrateur_peut_renseigner_le_grade_et_les_modules_dune_fiche_enseignant(): void
     {
         $admin = User::factory()->admin()->create();
-        $compte = User::factory()->enseignant()->create();
-        $enseignant = Enseignant::factory()->create(['user_id' => $compte->id]);
+        $enseignant = Enseignant::factory()->create();
         $grade = Grade::factory()->create(['libelle' => 'Maître de conférences']);
 
         $this->actingAs($admin)
@@ -108,6 +97,7 @@ class EnseignantControllerTest extends TestCase
                 'nom' => $enseignant->nom,
                 'prenoms' => $enseignant->prenoms,
                 'email' => $enseignant->email,
+                'statut' => $enseignant->statut,
                 'grade_id' => $grade->id,
                 'modules_enseignables' => ['Algorithmique', 'Analyse'],
             ])
@@ -121,21 +111,21 @@ class EnseignantControllerTest extends TestCase
 
     /**
      * Demande explicite du client : "renseigner plusieurs adresses mail et
-     * plusieurs contacts" (en plus de l'email de connexion/téléphone
-     * principal, qui restent uniques) — voir le docblock de la migration
+     * plusieurs contacts" (en plus de l'email/téléphone principal, qui
+     * restent uniques) — voir le docblock de la migration
      * 2026_10_30_000003_add_contacts_multiples_to_enseignants_table.php.
      */
     public function test_un_administrateur_peut_renseigner_les_emails_et_contacts_secondaires_dune_fiche_enseignant(): void
     {
         $admin = User::factory()->admin()->create();
-        $compte = User::factory()->enseignant()->create();
-        $enseignant = Enseignant::factory()->create(['user_id' => $compte->id]);
+        $enseignant = Enseignant::factory()->create();
 
         $this->actingAs($admin)
             ->put(route('gestion.enseignants.update', $enseignant), [
                 'nom' => $enseignant->nom,
                 'prenoms' => $enseignant->prenoms,
                 'email' => $enseignant->email,
+                'statut' => $enseignant->statut,
                 'emails_secondaires' => ['', 'autre@exemple.com', '  '],
                 'contacts_secondaires' => ['70000000', ''],
             ])

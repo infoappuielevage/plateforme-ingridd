@@ -33,14 +33,6 @@
     </div>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 <div class="card shadow-sm mb-3">
     <div class="card-header header-primary d-flex align-items-center gap-2">
         <i class="bi bi-info-circle"></i> Détails
@@ -58,6 +50,15 @@
             <div class="col-md-3">
                 <div class="text-muted small">Date et lieu de naissance</div>
                 <div>{{ $pvSoutenance->date_naissance?->format('d/m/Y') }} — {{ $pvSoutenance->lieu_naissance }}</div>
+            </div>
+            {{-- Contact/nationalité — demande explicite du client. --}}
+            <div class="col-md-3">
+                <div class="text-muted small">Contact de l'étudiant</div>
+                <div>{{ $pvSoutenance->contact_etudiant ?: '—' }}</div>
+            </div>
+            <div class="col-md-3">
+                <div class="text-muted small">Nationalité</div>
+                <div>{{ $pvSoutenance->nationalite ?: '—' }}</div>
             </div>
             <div class="col-md-3">
                 <div class="text-muted small">Décision du jury</div>
@@ -94,6 +95,11 @@
             <div class="col-md-4">
                 <div class="text-muted small">Maître de stage</div>
                 <div>{{ $pvSoutenance->maitre_stage ?: '—' }}</div>
+            </div>
+            {{-- Demande explicite du client ("la structure de stage"). --}}
+            <div class="col-md-4">
+                <div class="text-muted small">Structure de stage</div>
+                <div>{{ $pvSoutenance->structure_stage ?: '—' }}</div>
             </div>
         </div>
     </div>
@@ -161,6 +167,30 @@
                     <div class="text-muted small">Date de retrait</div>
                     <div>{{ $pvSoutenance->diplome_date_retrait?->format('d/m/Y') }}</div>
                 </div>
+                {{-- Contact/champ libre/fichier — demande explicite du
+                     client ("renseigner le contact de celui qui est venu
+                     prendre... un champ (libellé à renseigner)... une
+                     option pour importer le fichier (ex. procuration)"). --}}
+                <div class="col-md-2">
+                    <div class="text-muted small">Contact</div>
+                    <div>{{ $pvSoutenance->diplome_contact_retirant ?: '—' }}</div>
+                </div>
+                @if ($pvSoutenance->diplome_champ_libre_libelle)
+                    <div class="col-md-12">
+                        <div class="text-muted small">{{ $pvSoutenance->diplome_champ_libre_libelle }}</div>
+                        <div>{{ $pvSoutenance->diplome_champ_libre_valeur }}</div>
+                    </div>
+                @endif
+                <div class="col-md-12">
+                    <div class="text-muted small">Pièce jointe</div>
+                    @if ($pvSoutenance->diplome_retrait_document_id)
+                        <a href="{{ route('documents.telecharger', $pvSoutenance->diplome_retrait_document_id) }}" class="text-decoration-none">
+                            <i class="bi bi-file-earmark-text"></i> {{ $pvSoutenance->diplomeRetraitDocument->nom_original }}
+                        </a>
+                    @else
+                        <span class="text-muted">Aucune.</span>
+                    @endif
+                </div>
                 <div class="col-md-12">
                     <span class="text-muted small">
                         Enregistré par {{ $pvSoutenance->diplomeRetraitEnregistrePar?->name ?? '—' }}
@@ -194,7 +224,7 @@
 
         @if ($peutModifier)
             <div class="collapse {{ $errors->has('diplome_retirant') || $errors->has('diplome_nom_retirant') || $errors->has('diplome_date_retrait') ? 'show' : '' }} mt-3" id="formRetraitDiplome">
-                <form method="POST" action="{{ route('gestion.pv-soutenances.retrait-diplome.store', $pvSoutenance->id) }}" class="row g-3 border-top pt-3">
+                <form method="POST" action="{{ route('gestion.pv-soutenances.retrait-diplome.store', $pvSoutenance->id) }}" enctype="multipart/form-data" class="row g-3 border-top pt-3">
                     @csrf
                     <div class="col-md-4">
                         <label class="form-label">Qui est venu le chercher <span class="text-danger">*</span></label>
@@ -210,10 +240,40 @@
                         <input type="text" name="diplome_nom_retirant" class="form-control" maxlength="150"
                                value="{{ old('diplome_nom_retirant', $pvSoutenance->diplome_nom_retirant) }}">
                     </div>
+                    <div class="col-md-4" id="groupe-contact-retirant">
+                        <label class="form-label">Contact</label>
+                        <input type="text" name="diplome_contact_retirant" class="form-control" maxlength="30"
+                               value="{{ old('diplome_contact_retirant', $pvSoutenance->diplome_contact_retirant) }}">
+                    </div>
                     <div class="col-md-4">
                         <label class="form-label">Date de retrait <span class="text-danger">*</span></label>
+                        {{-- min = date de soutenance (on ne retire pas un diplôme avant la
+                             soutenance), max = aujourd'hui — demande explicite du client,
+                             incohérence signalée sur les champs date/année. --}}
                         <input type="date" name="diplome_date_retrait" class="form-control"
+                               min="{{ $pvSoutenance->date_soutenance?->format('Y-m-d') }}" max="{{ now()->format('Y-m-d') }}"
                                value="{{ old('diplome_date_retrait', $pvSoutenance->diplome_date_retrait?->format('Y-m-d')) }}" required>
+                    </div>
+                    {{-- Champ libre (libellé ET valeur saisis par
+                         l'utilisateur) — demande explicite du client, voir
+                         le docblock d'App\Models\PvSoutenance. --}}
+                    <div class="col-md-4">
+                        <label class="form-label">Champ libre — libellé</label>
+                        <input type="text" name="diplome_champ_libre_libelle" class="form-control" maxlength="150"
+                               placeholder="Ex. Pièce d'identité présentée"
+                               value="{{ old('diplome_champ_libre_libelle', $pvSoutenance->diplome_champ_libre_libelle) }}">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Champ libre — valeur</label>
+                        <input type="text" name="diplome_champ_libre_valeur" class="form-control" maxlength="500"
+                               value="{{ old('diplome_champ_libre_valeur', $pvSoutenance->diplome_champ_libre_valeur) }}">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Fichier joint (ex. procuration)</label>
+                        <input type="file" name="fichier_retrait" class="form-control">
+                        @if ($pvSoutenance->diplome_retrait_document_id)
+                            <div class="form-text">Laissez vide pour garder le fichier déjà déposé.</div>
+                        @endif
                     </div>
                     <div class="col-12">
                         <button type="submit" class="btn btn-primary btn-sm">Enregistrer</button>
@@ -223,11 +283,14 @@
             <script>
                 (function () {
                     const select = document.getElementById('diplome_retirant');
-                    const groupe = document.getElementById('groupe-nom-retirant');
-                    if (!select || !groupe) return;
+                    const groupeNom = document.getElementById('groupe-nom-retirant');
+                    const groupeContact = document.getElementById('groupe-contact-retirant');
+                    if (!select || !groupeNom) return;
 
                     function actualiser() {
-                        groupe.style.display = select.value === '{{ \App\Models\PvSoutenance::RETIRANT_AUTRE }}' ? '' : 'none';
+                        const affiche = select.value === '{{ \App\Models\PvSoutenance::RETIRANT_AUTRE }}' ? '' : 'none';
+                        groupeNom.style.display = affiche;
+                        if (groupeContact) groupeContact.style.display = affiche;
                     }
 
                     select.addEventListener('change', actualiser);
@@ -263,6 +326,26 @@
                     <div class="text-muted small">Date de retrait</div>
                     <div>{{ $pvSoutenance->attestation_succes_date_retrait?->format('d/m/Y') }}</div>
                 </div>
+                <div class="col-md-2">
+                    <div class="text-muted small">Contact</div>
+                    <div>{{ $pvSoutenance->attestation_succes_contact_retirant ?: '—' }}</div>
+                </div>
+                @if ($pvSoutenance->attestation_succes_champ_libre_libelle)
+                    <div class="col-md-12">
+                        <div class="text-muted small">{{ $pvSoutenance->attestation_succes_champ_libre_libelle }}</div>
+                        <div>{{ $pvSoutenance->attestation_succes_champ_libre_valeur }}</div>
+                    </div>
+                @endif
+                <div class="col-md-12">
+                    <div class="text-muted small">Pièce jointe</div>
+                    @if ($pvSoutenance->attestation_succes_retrait_document_id)
+                        <a href="{{ route('documents.telecharger', $pvSoutenance->attestation_succes_retrait_document_id) }}" class="text-decoration-none">
+                            <i class="bi bi-file-earmark-text"></i> {{ $pvSoutenance->attestationSuccesRetraitDocument->nom_original }}
+                        </a>
+                    @else
+                        <span class="text-muted">Aucune.</span>
+                    @endif
+                </div>
                 <div class="col-md-12">
                     <span class="text-muted small">
                         Enregistré par {{ $pvSoutenance->attestationSuccesRetraitEnregistrePar?->name ?? '—' }}
@@ -296,7 +379,7 @@
 
         @if ($peutModifier)
             <div class="collapse {{ $errors->has('attestation_succes_retirant') || $errors->has('attestation_succes_nom_retirant') || $errors->has('attestation_succes_date_retrait') ? 'show' : '' }} mt-3" id="formRetraitAttestationSucces">
-                <form method="POST" action="{{ route('gestion.pv-soutenances.retrait-attestation-succes.store', $pvSoutenance->id) }}" class="row g-3 border-top pt-3">
+                <form method="POST" action="{{ route('gestion.pv-soutenances.retrait-attestation-succes.store', $pvSoutenance->id) }}" enctype="multipart/form-data" class="row g-3 border-top pt-3">
                     @csrf
                     <div class="col-md-4">
                         <label class="form-label">Qui est venu la chercher <span class="text-danger">*</span></label>
@@ -312,10 +395,35 @@
                         <input type="text" name="attestation_succes_nom_retirant" class="form-control" maxlength="150"
                                value="{{ old('attestation_succes_nom_retirant', $pvSoutenance->attestation_succes_nom_retirant) }}">
                     </div>
+                    <div class="col-md-4" id="groupe-contact-retirant-attestation">
+                        <label class="form-label">Contact</label>
+                        <input type="text" name="attestation_succes_contact_retirant" class="form-control" maxlength="30"
+                               value="{{ old('attestation_succes_contact_retirant', $pvSoutenance->attestation_succes_contact_retirant) }}">
+                    </div>
                     <div class="col-md-4">
                         <label class="form-label">Date de retrait <span class="text-danger">*</span></label>
+                        {{-- EXACT MIROIR du garde-fou diplome_date_retrait ci-dessus. --}}
                         <input type="date" name="attestation_succes_date_retrait" class="form-control"
+                               min="{{ $pvSoutenance->date_soutenance?->format('Y-m-d') }}" max="{{ now()->format('Y-m-d') }}"
                                value="{{ old('attestation_succes_date_retrait', $pvSoutenance->attestation_succes_date_retrait?->format('Y-m-d')) }}" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Champ libre — libellé</label>
+                        <input type="text" name="attestation_succes_champ_libre_libelle" class="form-control" maxlength="150"
+                               placeholder="Ex. Pièce d'identité présentée"
+                               value="{{ old('attestation_succes_champ_libre_libelle', $pvSoutenance->attestation_succes_champ_libre_libelle) }}">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Champ libre — valeur</label>
+                        <input type="text" name="attestation_succes_champ_libre_valeur" class="form-control" maxlength="500"
+                               value="{{ old('attestation_succes_champ_libre_valeur', $pvSoutenance->attestation_succes_champ_libre_valeur) }}">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Fichier joint (ex. procuration)</label>
+                        <input type="file" name="fichier_retrait" class="form-control">
+                        @if ($pvSoutenance->attestation_succes_retrait_document_id)
+                            <div class="form-text">Laissez vide pour garder le fichier déjà déposé.</div>
+                        @endif
                     </div>
                     <div class="col-12">
                         <button type="submit" class="btn btn-primary btn-sm">Enregistrer</button>
@@ -325,11 +433,14 @@
             <script>
                 (function () {
                     const select = document.getElementById('attestation_succes_retirant');
-                    const groupe = document.getElementById('groupe-nom-retirant-attestation');
-                    if (!select || !groupe) return;
+                    const groupeNom = document.getElementById('groupe-nom-retirant-attestation');
+                    const groupeContact = document.getElementById('groupe-contact-retirant-attestation');
+                    if (!select || !groupeNom) return;
 
                     function actualiser() {
-                        groupe.style.display = select.value === '{{ \App\Models\PvSoutenance::RETIRANT_AUTRE }}' ? '' : 'none';
+                        const affiche = select.value === '{{ \App\Models\PvSoutenance::RETIRANT_AUTRE }}' ? '' : 'none';
+                        groupeNom.style.display = affiche;
+                        if (groupeContact) groupeContact.style.display = affiche;
                     }
 
                     select.addEventListener('change', actualiser);

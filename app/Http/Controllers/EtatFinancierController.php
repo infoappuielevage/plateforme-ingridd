@@ -357,7 +357,10 @@ class EtatFinancierController extends Controller
     protected function valider(Request $request, ?EtatFinancier $etatFinancier = null): array
     {
         return $request->validate([
-            'annee' => ['required', 'integer', 'min:2000', 'max:2100', Rule::unique('etats_financiers', 'annee')->ignore($etatFinancier?->id)],
+            // max dynamique = année civile en cours — demande explicite du
+            // client, incohérence signalée : on ne peut pas enregistrer un
+            // exercice pour une année qui n'est pas encore arrivée.
+            'annee' => ['required', 'integer', 'min:2000', 'max:'.now()->year, Rule::unique('etats_financiers', 'annee')->ignore($etatFinancier?->id)],
             'observation' => ['nullable', 'string', 'max:2000'],
         ]);
     }

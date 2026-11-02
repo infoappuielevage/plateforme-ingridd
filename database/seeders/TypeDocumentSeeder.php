@@ -112,7 +112,8 @@ use Illuminate\Database\Seeder;
  * code entièrement NOUVEAU, absent de
  * `$types` avant leur ajout, la ligne n'existait donc pas encore sur la base
  * déjà en service — `updateOrCreate()` la crée directement avec le bon
- * `actif` (voir `run()` ci-dessous, `$actifExistant` vaut `null`). Une fois
+ * `actif` (voir `run()` ci-dessous, `$actifExistant` vaut `null`). Même
+ * principe pour SORTIE_ETUDE (voir plus bas). Une fois
  * une ligne créée, `actif` n'est PLUS JAMAIS réécrit par ce seeder — sinon
  * rejouer ce seeder lors d'un futur déploiement annulerait en silence une
  * réactivation faite entre-temps par le client depuis Administration >
@@ -127,6 +128,57 @@ use Illuminate\Database\Seeder;
  * réactivation (2026_10_07_000003_activer_pv_reunion.php,
  * 2026_10_23_000004_activer_contrat.php) en plus de son ajout ici à
  * CODES_ACTIFS_PAR_DEFAUT (utile seulement pour une installation neuve).
+ *
+ * AUDIT "Tous les documents" (demande explicite du client, "verifiont le
+ * MENU tous les document pour les types qui n'on pas d'ecran sur le menue
+ * creons en comme comme pour les autres puis nous allons le supprimer") :
+ * comparaison de la liste `$types` ci-dessous avec App\Support\
+ * TypesEcranDedie::CODES pour recenser tout type actif sans écran dédié, en
+ * dehors d'`AUTRE` (filet de sécurité à garder). Décisions du client,
+ * type par type :
+ * - `ORGANIGRAMME`, `CAHIER_CHARGE_MINISTERE`, `UNUPEL`, `LISTE_PERSONNEL` :
+ *   rejoignent "Dossier INGRIDD" (App\Http\Controllers\
+ *   DossierIngriddController) comme simples NOUVELLES PIÈCES ajoutées par le
+ *   client lui-même depuis l'administration (référentiel 100% administrable,
+ *   voir le docblock du contrôleur) — aucun code à écrire.
+ * - `DOSSIER_EXTENSION_FILIERE` : rejoint "Fiche de renseignement"
+ *   (App\Http\Controllers\TypeFicheRenseignementController) comme NOUVEAU
+ *   TYPE DE FICHE ajouté par le client lui-même (référentiel également
+ *   100% administrable) — aucun code à écrire. `NOTICE_RENSEIGNEMENT` et
+ *   `SPOT_TELE_RADIO` y étaient déjà, confirmé par le client.
+ * - `CANEVAS_RAPPORT_RENTREE`, `LISTE_DIPLOME`, `BORDEREAU`, `COURRIER`
+ *   (générique, "Correspondance et lettre de partenariat") : confirmés par
+ *   le client comme déjà pleinement couverts par un écran existant
+ *   (respectivement RAPPORT_RENTREE/RAPPORT_FIN_ANNEE, PV_SOUTENANCE, le
+ *   module Dépenses, et CONTRAT/COURRIER_ARRIVEE/COURRIER_DEPART) — rien à
+ *   faire, ces quatre codes restent simplement inactifs et inutilisés.
+ * - `BILAN_COURS_LIGNE`, `CANDIDAT_BTS` : confirmés par le client comme
+ *   VRAIMENT NOUVEAUX — ont donc reçu leur propre écran dédié, EXACT MIROIR
+ *   de `SORTIE_ETUDE` (voir plus bas et App\Http\Controllers\
+ *   BilanCoursSoirController/CandidatBtsController).
+ *
+ * `BILAN_COURS_LIGNE` a ensuite été renommé `BILAN_COURS_SOIR` (demande
+ * explicite du client, "remplacer en ligne par du soir") lors de sa
+ * restructuration complète — voir le docblock de la migration
+ * 2026_11_07_000003_renommer_type_bilan_cours_en_ligne_en_soir.php : le code
+ * et le libellé ci-dessous reflètent directement ce renommage pour toute
+ * réinstallation future (`php artisan migrate:fresh --seed`), la migration
+ * 2026_11_07_000003 ne faisant que rattraper les installations déjà seedées
+ * avant le renommage.
+ *
+ * `ATTESTATION` (seul cas laissé de côté lors du premier passage de
+ * l'audit ci-dessus) est confirmée à son tour par le client comme déjà
+ * prise en compte par le registre PV de soutenance (`retrait_attestation_succes`
+ * sur App\Models\PvSoutenance) — rien à construire, ce code reste
+ * simplement inactif. Avec cette clôture, tout type actif sans écran dédié
+ * se résume désormais à `AUTRE` (filet de sécurité générique) et aux sept
+ * types confirmés par le client comme fourre-tout générique assumé :
+ * `CONGE`, `DIPLOME`, `FACTURE`, `LISTE_ETUDIANTS`, `ORDRE_MISSION`,
+ * `RAPPORT` — voir la migration 2026_11_09_000001_cloturer_audit_tous_les_documents.php
+ * pour l'application effective de ces décisions sur une base déjà en
+ * service (`COURRIER` y est le seul code réellement réactivé à ce
+ * moment-là, voir CODES_ACTIFS_PAR_DEFAUT ci-dessous, corrigé dans le même
+ * commit pour qu'une installation neuve ne le réactive plus par erreur).
  */
 class TypeDocumentSeeder extends Seeder
 {
@@ -145,6 +197,46 @@ class TypeDocumentSeeder extends Seeder
         // emploi avec leur lien direct dans la sidebar.
         'PV_SOUTENANCE' => ['champs_soutenance_actifs' => true],
         'RELEVE_NOTES' => ['champ_semestre_actif' => true],
+        // "Gestion des courriers" / "gestion des sorties d'étude" / "gestion
+        // des notes d'information" — demande explicite du client. Même
+        // mécanisme qu'ATTESTATION ci-dessus : une simple liste
+        // administrative, gérée par le Secrétariat, SANS écran dédié propre
+        // (contrairement à PV_SOUTENANCE/RELEVE_NOTES ci-dessus) — voir
+        // App\Http\Controllers\SecretariatController, qui fonctionne pour
+        // tout type épinglé sans code supplémentaire. COURRIER et
+        // NOTE_INFORMATION existaient déjà dans $types (désactivés et non
+        // épinglés jusqu'ici, voir 2026_10_06_000001_desactiver_types_document_non_prioritaires.php) :
+        // leur réactivation sur une base déjà en service passe par la
+        // migration 2026_10_31_000013_activer_courrier_note_information.php
+        // (même principe que 2026_10_31_000003_activer_cahier_pedagogique.php).
+        // SORTIE_ETUDE est un code ENTIÈREMENT NOUVEAU (voir $types
+        // ci-dessous) : inutile d'écrire une migration pour lui, voir le
+        // docblock de la classe.
+        //
+        // COURRIER et NOTE_INFORMATION ont depuis chacun reçu un véritable
+        // écran dédié (App\Models\CourrierArrivee/CourrierDepart/
+        // NoteInformation) — EXACT MIROIR du chemin déjà suivi par
+        // PV_SOUTENANCE/RELEVE_NOTES/PV_DELIBERATION ci-dessus — et ont donc
+        // été retirés du Secrétariat par
+        // 2026_11_03_000001_retirer_courrier_note_information_du_secretariat.php,
+        // `epingle_secretariat` passé à `false` en base pour les deux.
+        // BUG CORRIGÉ ICI : cette constante gardait encore `true` pour les
+        // deux, alors que `run()` ci-dessous RÉÉCRIT `epingle_secretariat` à
+        // CHAQUE exécution du seeder (contrairement à `actif`, volontairement
+        // préservé, voir le docblock de la classe) — rejouer ce seeder (ex.
+        // pour créer COURRIER_ARRIVEE/COURRIER_DEPART, voir plus bas) aurait
+        // donc silencieusement ANNULÉ cette migration et fait réapparaître
+        // les deux dans le menu Secrétariat. Les deux clés sont retirées
+        // ci-dessous (false par défaut, voir $drapeauxParDefaut).
+        //
+        // SORTIE_ETUDE a depuis reçu, à son tour, un véritable écran dédié
+        // (App\Models\SortieEtude, demande explicite du client, "ajoute un
+        // menu pour les sorties d'étude") — EXACT MIROIR du chemin ci-dessus,
+        // retiré du Secrétariat par
+        // 2026_11_05_000002_retirer_sortie_etude_du_secretariat.php. Sa clé
+        // est donc retirée ci-dessous elle aussi (false par défaut), pour la
+        // même raison que COURRIER/NOTE_INFORMATION : éviter qu'un futur
+        // rejeu de ce seeder n'annule silencieusement cette migration.
     ];
 
     /**
@@ -183,6 +275,55 @@ class TypeDocumentSeeder extends Seeder
         // de $types avant leur ajout ci-dessous), inutile d'écrire une
         // migration d'activation pour eux (voir le docblock de la classe).
         'PROGRAMME_SOUTENANCE', 'LISTE_ATTESTATIONS_SOUTENANCE',
+        // "Autres documents" (demande explicite du client, "gestion des
+        // autres documents... extensible") — voir App\Support\TypesEcranDedie
+        // et App\Http\Controllers\AutreDocumentController. Code ENTIÈREMENT
+        // NOUVEAU (absent de $types avant son ajout ci-dessous), inutile
+        // d'écrire une migration d'activation (voir le docblock de la
+        // classe). À ne pas confondre avec 'AUTRE' ci-dessus, le type
+        // générique préexistant de l'écran principal "Documents".
+        'AUTRE_DOCUMENT',
+        // "Gestion des sorties d'étude" / "gestion des notes d'information"
+        // — demande explicite du client (voir self::CONFIGURATION ci-dessus
+        // pour le détail). NOTE_INFORMATION existait déjà dans $types ; sur
+        // une base déjà en service, sa réactivation passe par la migration
+        // 2026_10_31_000013_activer_courrier_note_information.php.
+        // SORTIE_ETUDE est un code ENTIÈREMENT NOUVEAU (absent de $types
+        // avant son ajout ci-dessous), inutile d'écrire une migration
+        // d'activation pour lui (voir le docblock de la classe).
+        // COURRIER avait été ajouté ici en même temps que NOTE_INFORMATION
+        // (étape intermédiaire), mais retiré depuis la clôture de l'audit
+        // "Tous les documents" (voir le docblock de la classe et la
+        // migration 2026_11_09_000001_cloturer_audit_tous_les_documents.php)
+        // : Courrier Arrivée/Départ le remplace désormais entièrement, et ce
+        // tableau ne doit plus réactiver ce code sur une installation
+        // neuve.
+        'NOTE_INFORMATION', 'SORTIE_ETUDE',
+        // Cinq nouveaux menus "annuels" façon États financiers (demande
+        // explicite du client, voir le docblock de
+        // App\Http\Controllers\ClassementMesriController et consorts) — codes
+        // ENTIÈREMENT NOUVEAUX (absents de $types avant leur ajout
+        // ci-dessous), inutile d'écrire une migration d'activation pour eux
+        // (voir le docblock de la classe).
+        'CLASSEMENT_MESRI', 'CERTIFICAT_SALUBRITE', 'VISA_PUBLICITE', 'ASSURANCE', 'OST',
+        // Fichier joint optionnel sur "Courrier — Arrivée"/"Courrier —
+        // Départ" — demande explicite du client, voir self::CONFIGURATION
+        // ci-dessus pour le détail. Codes ENTIÈREMENT NOUVEAUX.
+        'COURRIER_ARRIVEE', 'COURRIER_DEPART',
+        // Bilan des cours en ligne / Candidats BTS — trouvés sans écran
+        // dédié lors de l'audit du menu "Tous les documents" (demande
+        // explicite du client, "verifiont le MENU tous les document pour
+        // les types qui n'on pas d'ecran sur le menue creons en comme comme
+        // pour les autres"), confirmés par le client comme vraiment
+        // nouveaux — voir App\Support\TypesEcranDedie. Ces deux codes
+        // EXISTAIENT DÉJÀ dans $types ci-dessous (désactivés par
+        // 2026_10_06_000001_desactiver_types_document_non_prioritaires) :
+        // leur réactivation sur une base déjà en service passe par la
+        // migration 2026_11_06_000003_activer_bilan_cours_ligne_et_candidat_bts.php
+        // (même principe que SYLLABUS_FILIERES/CAHIER_PEDAGOGIQUE). Code
+        // BILAN_COURS_LIGNE renommé BILAN_COURS_SOIR depuis (voir le
+        // docblock de classe ci-dessus).
+        'BILAN_COURS_SOIR', 'CANDIDAT_BTS',
     ];
 
     public function run(): void
@@ -190,7 +331,7 @@ class TypeDocumentSeeder extends Seeder
         $types = [
             ['code' => 'ATTESTATION', 'libelle' => 'Attestation', 'ordre' => 1],
             ['code' => 'CONGE', 'libelle' => 'Autorisation de congé', 'ordre' => 2],
-            ['code' => 'BILAN_COURS_LIGNE', 'libelle' => 'Bilan des cours en ligne', 'ordre' => 3],
+            ['code' => 'BILAN_COURS_SOIR', 'libelle' => 'Bilan des cours du soir', 'ordre' => 3],
             ['code' => 'BORDEREAU', 'libelle' => 'Bordereau', 'ordre' => 4],
             ['code' => 'CANDIDAT_BTS', 'libelle' => 'Candidat BTS', 'ordre' => 5],
             ['code' => 'CAHIER_PEDAGOGIQUE', 'libelle' => 'Cahier pédagogique', 'ordre' => 6],
@@ -244,6 +385,37 @@ class TypeDocumentSeeder extends Seeder
             // App\Support\TypesEcranDedie pour le détail).
             ['code' => 'PROGRAMME_SOUTENANCE', 'libelle' => 'Programme de soutenance', 'ordre' => 41],
             ['code' => 'LISTE_ATTESTATIONS_SOUTENANCE', 'libelle' => 'Liste des attestations (soutenance)', 'ordre' => 42],
+            // "Autres documents" — demande explicite du client (voir
+            // App\Support\TypesEcranDedie pour le détail). À ne pas
+            // confondre avec 'AUTRE' ci-dessous, le type générique
+            // préexistant de l'écran principal "Documents".
+            ['code' => 'AUTRE_DOCUMENT', 'libelle' => 'Autre document', 'ordre' => 43],
+            // "Gestion des sorties d'étude" — demande explicite du client,
+            // voir self::CONFIGURATION ci-dessus. Code ENTIÈREMENT NOUVEAU.
+            ['code' => 'SORTIE_ETUDE', 'libelle' => "Sortie d'étude", 'ordre' => 44],
+            // Cinq nouveaux menus "annuels" façon États financiers — demande
+            // explicite du client, voir self::CODES_ACTIFS_PAR_DEFAUT
+            // ci-dessus. Codes ENTIÈREMENT NOUVEAUX.
+            ['code' => 'CLASSEMENT_MESRI', 'libelle' => 'Classement du MESRI', 'ordre' => 45],
+            ['code' => 'CERTIFICAT_SALUBRITE', 'libelle' => 'Certificat de salubrité', 'ordre' => 46],
+            ['code' => 'VISA_PUBLICITE', 'libelle' => 'Visa de publicité', 'ordre' => 47],
+            ['code' => 'ASSURANCE', 'libelle' => 'Assurance', 'ordre' => 48],
+            ['code' => 'OST', 'libelle' => 'OST (visite médicale et visite des locaux)', 'ordre' => 49],
+            // Fichier joint optionnel sur "Courrier — Arrivée"/"Courrier —
+            // Départ" (demande explicite du client, revirement sur le choix
+            // initial "sans document" — voir le docblock de
+            // database/migrations/2026_11_04_000001_add_document_id_to_courriers_arrivee_table.php).
+            // Codes ENTIÈREMENT NOUVEAUX, dédiés à ce fichier joint (le code
+            // `COURRIER` préexistant est désormais réutilisé pour tout autre
+            // chose, "Correspondance et lettre de partenariat", voir plus
+            // haut — impossible de le réutiliser ici sans ambiguïté). "Notes
+            // d'information" réutilise en revanche directement le code
+            // `NOTE_INFORMATION` déjà présent plus haut (ordre 23) : son
+            // libellé ("Note d'information") correspond déjà exactement à ce
+            // nouveau fichier joint — pas besoin d'un code séparé, voir
+            // App\Http\Controllers\NoteInformationController::typeDocument().
+            ['code' => 'COURRIER_ARRIVEE', 'libelle' => 'Courrier — Arrivée', 'ordre' => 50],
+            ['code' => 'COURRIER_DEPART', 'libelle' => 'Courrier — Départ', 'ordre' => 51],
             ['code' => 'AUTRE', 'libelle' => 'Autre', 'ordre' => 99],
         ];
 

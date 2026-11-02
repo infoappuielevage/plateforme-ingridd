@@ -49,17 +49,65 @@
     </div>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
+@unless ($corbeille)
+    {{-- Filtres — demande explicite du client ("ajoute d'autre filtres...
+         pour faciliter les recherches") : par niveau, par filière, par état
+         (actif/inactif), par état du curriculum et une recherche libre sur
+         le libellé — même principe que
+         resources/views/gestion/classement-mesri/index.blade.php. --}}
+    <div class="card shadow-sm mb-3">
+        <div class="card-body py-2">
+            <form method="GET" id="formFiltresCurricula" class="row g-2 align-items-end">
+                <div class="col-md-2">
+                    <label class="form-label small mb-1">Niveau</label>
+                    <select name="niveau_id" class="form-select form-select-sm filtre-auto-curricula">
+                        <option value="">Tous</option>
+                        @foreach ($niveaux as $niveau)
+                            <option value="{{ $niveau->id }}" @selected((int) $niveauFiltre === $niveau->id)>{{ $niveau->libelle }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small mb-1">Filière</label>
+                    <select name="filiere_id" class="form-select form-select-sm filtre-auto-curricula">
+                        <option value="">Toutes</option>
+                        @foreach ($filieres as $filiere)
+                            <option value="{{ $filiere->id }}" @selected((int) $filiereFiltre === $filiere->id)>{{ $filiere->libelle }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small mb-1">État</label>
+                    <select name="actif" class="form-select form-select-sm filtre-auto-curricula">
+                        <option value="">Tous</option>
+                        <option value="1" @selected($actifFiltre === '1')>Actif</option>
+                        <option value="0" @selected($actifFiltre === '0')>Inactif</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small mb-1">Curriculum</label>
+                    <select name="curriculum" class="form-select form-select-sm filtre-auto-curricula">
+                        <option value="">Tous</option>
+                        <option value="depose" @selected($curriculumFiltre === 'depose')>Déposé</option>
+                        <option value="vide" @selected($curriculumFiltre === 'vide')>Vide</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small mb-1">Recherche (libellé)</label>
+                    <input type="text" name="recherche" id="rechercheFiltreCurricula" class="form-control form-control-sm" value="{{ $recherche }}">
+                </div>
+                <div class="col-md-2 d-flex gap-2">
+                    <button type="submit" class="btn btn-sm btn-primary flex-grow-1" title="Filtrer"><i class="bi bi-search"></i> Filtrer</button>
+                    @if ($niveauFiltre || $filiereFiltre || $actifFiltre !== '' || $curriculumFiltre !== '' || $recherche !== '')
+                        <a href="{{ route('gestion.curricula.index') }}" class="btn btn-sm btn-outline-secondary" title="Réinitialiser les filtres">
+                            <i class="bi bi-arrow-clockwise"></i>
+                        </a>
+                    @endif
+                </div>
+            </form>
+        </div>
     </div>
-@endif
-
-@if (session('succes'))
-    <div class="alert alert-success">{{ session('succes') }}</div>
-@endif
+@endunless
 
 @php
     $peutModifier = \App\Support\ResourceAccess::can('curricula', 'edit');
@@ -176,3 +224,29 @@
     @endif
 </div>
 @endsection
+
+@unless ($corbeille)
+    @section('scripts')
+        {{-- Filtres auto-filtrants — EXACT MIROIR de
+             resources/views/gestion/classement-mesri/index.blade.php. --}}
+        <script>
+            (function () {
+                const formulaire = document.getElementById('formFiltresCurricula');
+                if (! formulaire) return;
+
+                formulaire.querySelectorAll('.filtre-auto-curricula').forEach(function (champ) {
+                    champ.addEventListener('change', function () { formulaire.submit(); });
+                });
+
+                const champRecherche = document.getElementById('rechercheFiltreCurricula');
+                if (champRecherche) {
+                    let delai;
+                    champRecherche.addEventListener('input', function () {
+                        clearTimeout(delai);
+                        delai = setTimeout(function () { formulaire.submit(); }, 600);
+                    });
+                }
+            })();
+        </script>
+    @endsection
+@endunless

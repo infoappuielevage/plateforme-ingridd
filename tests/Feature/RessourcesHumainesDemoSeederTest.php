@@ -40,9 +40,11 @@ class RessourcesHumainesDemoSeederTest extends TestCase
         $this->assertSame(0, Personnel::query()->where('email', 'secretariat@ingridd.local')->count());
 
         // Les deux autres scénarios, eux, ne dépendent pas de UserSeeder :
-        // ils doivent malgré tout avoir été créés normalement.
+        // ils doivent malgré tout avoir été créés normalement. Le scénario 3
+        // (Enseignant) ne crée de toute façon plus aucun compte — voir
+        // test_cree_des_fiches_enseignant_demo() ci-dessous.
         $this->assertNotNull(User::query()->where('email', 'agent.accueil@ingridd.local')->first());
-        $this->assertNotNull(User::query()->where('email', 'enseignant.demo1@ingridd.local')->first());
+        $this->assertNotNull(Enseignant::query()->where('email', 'enseignant.demo1@ingridd.local')->first());
     }
 
     /** Scénario 1 — voir le docblock de la classe. */
@@ -88,18 +90,29 @@ class RessourcesHumainesDemoSeederTest extends TestCase
         $this->assertTrue($personnel->compte_cree_automatiquement);
     }
 
-    /** Scénario 3 — voir le docblock de la classe. */
-    public function test_cree_des_comptes_enseignant_demo(): void
+    /**
+     * Scénario 3 — voir le docblock de la classe. Aucun compte créé (demande
+     * explicite du client, voir le docblock de App\Models\Enseignant) : une
+     * fiche "en poste" et une fiche "candidat à une vacation", pour
+     * illustrer App\Models\Enseignant::STATUTS.
+     */
+    public function test_cree_des_fiches_enseignant_demo(): void
     {
         $this->seed(\Database\Seeders\TypePiecePersonnelSeeder::class);
         $this->seed(\Database\Seeders\TypePieceEnseignantSeeder::class);
 
+        $nombreUtilisateursAvant = User::query()->count();
+
         $this->seed(RessourcesHumainesDemoSeeder::class);
 
-        $compte = User::query()->where('email', 'enseignant.demo1@ingridd.local')->firstOrFail();
-        $this->assertSame(User::ROLE_ENSEIGNANT, $compte->role);
+        // Aucun compte créé pour ce scénario.
+        $this->assertSame($nombreUtilisateursAvant, User::query()->count());
 
-        $this->assertNotNull(Enseignant::query()->where('user_id', $compte->id)->first());
+        $enPoste = Enseignant::query()->where('email', 'enseignant.demo1@ingridd.local')->firstOrFail();
+        $this->assertSame(Enseignant::STATUT_EN_POSTE, $enPoste->statut);
+
+        $candidat = Enseignant::query()->where('email', 'enseignant.demo2@ingridd.local')->firstOrFail();
+        $this->assertSame(Enseignant::STATUT_CANDIDAT_VACATION, $candidat->statut);
     }
 
     /**
@@ -125,8 +138,7 @@ class RessourcesHumainesDemoSeederTest extends TestCase
         $personnelAgent = Personnel::query()->where('user_id', $compteAgent->id)->firstOrFail();
         $this->assertSame(1, $personnelAgent->fichiers()->count());
 
-        $compteEnseignant = User::query()->where('email', 'enseignant.demo1@ingridd.local')->firstOrFail();
-        $enseignant = Enseignant::query()->where('user_id', $compteEnseignant->id)->firstOrFail();
+        $enseignant = Enseignant::query()->where('email', 'enseignant.demo1@ingridd.local')->firstOrFail();
         $this->assertSame(1, $enseignant->fichiers()->count());
     }
 

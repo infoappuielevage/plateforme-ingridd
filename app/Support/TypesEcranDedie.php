@@ -99,6 +99,71 @@ use App\Models\TypeDocument;
  * jusqu'ici aucun écran dédié — voir 2026_10_31_000003_activer_cahier_pedagogique.php
  * pour sa réactivation sur une base déjà en service, même principe que
  * SYLLABUS_FILIERES avant lui.
+ *
+ * COURRIER_ARRIVEE, COURRIER_DEPART et NOTE_INFORMATION ont rejoint la liste
+ * à leur tour avec l'ajout du dépôt de fichier sur Courrier Arrivée/Départ
+ * et Notes d'information (voir App\Http\Controllers\CourrierArriveeController/
+ * CourrierDepartController/NoteInformationController, qui attachent un
+ * App\Models\Document via un simple `document_id` sur leur propre table,
+ * MÊME MIROIR que CLASSEMENT_MESRI et consorts). Précision explicite du
+ * client une fois le fichier testé : la demande initiale "je ne veux pas
+ * que ça soit relié au document" (voir les migrations) ne visait pas
+ * l'impossibilité de joindre un fichier, mais le fait qu'il ne devait PAS
+ * apparaître dans le menu "Tous les documents".
+ *
+ * CLASSEMENT_MESRI, CERTIFICAT_SALUBRITE, VISA_PUBLICITE, ASSURANCE, OST et
+ * AUTRE_DOCUMENT ont rejoint la liste à leur tour (constaté par le client en
+ * testant l'écran "Types de documents" : "il y'a des sous-menus qu'on a déjà
+ * dans le menu... éviter qu'il n'y ait trop de redondance") — ces six-là
+ * avaient chacun DÉJÀ leur propre écran dédié (voir App\Http\Controllers\
+ * ClassementMesriController/CertificatSalubriteController/
+ * VisaPubliciteController/AssuranceController/OstController/
+ * AutreDocumentController, chacun avec son propre typeDocument()) mais
+ * avaient été oubliés de cette liste lors de leur création, exactement
+ * l'oubli que le docblock de App\Support\MenuDocuments décrit déjà plus haut
+ * dans le projet pour PV_SOUTENANCE et consorts ("sans cette exclusion,
+ * cliquer sur une entrée de ce menu... menait tout droit à une liste
+ * TOUJOURS VIDE (lien mort)") : ils réapparaissaient donc en double dans le
+ * seau "Autres types" du sous-menu "Types de documents" (voir
+ * App\Support\MenuDocuments::elements()) en plus de leur propre lien de
+ * premier niveau dans la sidebar, ET restaient visibles/modifiables depuis
+ * "Tous les documents" malgré leur écran dédié — corrigé ici en les ajoutant
+ * à CODES/RESSOURCE_PAR_CODE, exactement comme les autres volets ci-dessus.
+ *
+ * SORTIE_ETUDE a rejoint la liste à son tour avec l'ajout du nouveau menu
+ * "Sortie d'étude" (demande explicite du client, "ajoute un menu pour les
+ * sorties d'étude") — voir App\Http\Controllers\SortieEtudeController, EXACT
+ * MIROIR structurel de CLASSEMENT_MESRI (choix explicite du client, "registre
+ * annuel simple"). Remplace l'ancien fonctionnement "épinglé Secrétariat",
+ * voir 2026_11_05_000002_retirer_sortie_etude_du_secretariat.php.
+ *
+ * BILAN_COURS_LIGNE et CANDIDAT_BTS ont rejoint la liste à leur tour —
+ * trouvés sans écran dédié lors de l'audit du menu "Tous les documents"
+ * demandé par le client ("verifiont le MENU tous les document pour les
+ * types qui n'on pas d'ecran sur le menue creons en comme comme pour les
+ * autres"). Contrairement à la plupart des autres types examinés lors de cet
+ * audit (ORGANIGRAMME/CAHIER_CHARGE_MINISTERE/UNUPEL/LISTE_PERSONNEL rejoints
+ * dans "Dossier INGRIDD", DOSSIER_EXTENSION_FILIERE/NOTICE_RENSEIGNEMENT/
+ * SPOT_TELE_RADIO rejoints dans "Fiche de renseignement", et
+ * CANEVAS_RAPPORT_RENTREE/LISTE_DIPLOME/BORDEREAU/COURRIER déjà couverts par
+ * un écran existant — voir database/seeders/TypeDocumentSeeder.php pour le
+ * détail), le client a confirmé que ces deux-là sont vraiment nouveaux : voir
+ * App\Http\Controllers\BilanCoursSoirController/CandidatBtsController, EXACT
+ * MIROIR structurel de SORTIE_ETUDE ci-dessus (même principe "registre annuel
+ * simple").
+ *
+ * SORTIE_ETUDE, BILAN_COURS_LIGNE (renommé BILAN_COURS_SOIR) et CANDIDAT_BTS
+ * ont ensuite été restructurés (demande explicite du client, voir le
+ * docblock de SortieEtudeController/BilanCoursSoirController/
+ * CandidatBtsController) : année civile remplacée par une relation vers
+ * App\Models\AnneeAcademique, et pour les deux premiers un champ libellé
+ * libre (qui lève la contrainte "un seul enregistrement par année"). Le code
+ * BILAN_COURS_LIGNE devient BILAN_COURS_SOIR dans TypeDocument (voir
+ * 2026_11_07_000003_renommer_type_bilan_cours_en_ligne_en_soir.php) ; les
+ * anciens fichiers BilanCoursLigne/BilanCoursLigneController/
+ * resources/views/gestion/bilan-cours-ligne/* restent sur le disque mais ne
+ * sont plus référencés nulle part (contrainte technique : suppression de
+ * fichier impossible depuis cette session).
  */
 class TypesEcranDedie
 {
@@ -115,6 +180,24 @@ class TypesEcranDedie
         // (même raisonnement que RAPPORT_RENTREE/RAPPORT_FIN_ANNEE ci-dessus :
         // un seul écran gère les deux).
         'PROGRAMME_SOUTENANCE', 'LISTE_ATTESTATIONS_SOUTENANCE',
+        // Courrier Arrivée/Départ et Notes d'information (voir le docblock de
+        // classe ci-dessus) — demande explicite du client, pour ne PAS
+        // apparaître dans "Tous les documents".
+        'COURRIER_ARRIVEE', 'COURRIER_DEPART', 'NOTE_INFORMATION',
+        // Oubli corrigé ici (voir le docblock de classe ci-dessus, "il y'a
+        // des sous-menus qu'on a déjà dans le menu... éviter la redondance")
+        // : ces six-là avaient déjà leur propre écran dédié mais n'avaient
+        // jamais rejoint cette liste.
+        'CLASSEMENT_MESRI', 'CERTIFICAT_SALUBRITE', 'VISA_PUBLICITE', 'ASSURANCE', 'OST',
+        'AUTRE_DOCUMENT',
+        // Sortie d'étude (voir le docblock de classe ci-dessus) — demande
+        // explicite du client.
+        'SORTIE_ETUDE',
+        // Bilan des cours du soir (code renommé depuis BILAN_COURS_LIGNE) /
+        // Candidats BTS (voir le docblock de classe ci-dessus) — audit du
+        // menu "Tous les documents", confirmés vraiment nouveaux par le
+        // client.
+        'BILAN_COURS_SOIR', 'CANDIDAT_BTS',
     ];
 
     /**
@@ -158,6 +241,18 @@ class TypesEcranDedie
         'CAHIER_PEDAGOGIQUE' => 'cahiers_pedagogiques',
         'PROGRAMME_SOUTENANCE' => 'sessions_soutenance',
         'LISTE_ATTESTATIONS_SOUTENANCE' => 'sessions_soutenance',
+        'COURRIER_ARRIVEE' => 'courriers_arrivee',
+        'COURRIER_DEPART' => 'courriers_depart',
+        'NOTE_INFORMATION' => 'notes_information',
+        'CLASSEMENT_MESRI' => 'classement_mesri',
+        'CERTIFICAT_SALUBRITE' => 'certificats_salubrite',
+        'VISA_PUBLICITE' => 'visas_publicite',
+        'ASSURANCE' => 'assurances',
+        'OST' => 'ost',
+        'AUTRE_DOCUMENT' => 'autres_documents',
+        'SORTIE_ETUDE' => 'sorties_etude',
+        'BILAN_COURS_SOIR' => 'bilans_cours_soir',
+        'CANDIDAT_BTS' => 'candidats_bts',
     ];
 
     /**

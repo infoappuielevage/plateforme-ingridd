@@ -53,28 +53,6 @@
     $notificationsRecentes = $utilisateurConnecte->notifications()->latest()->limit(8)->get();
     $nombreNotificationsNonLues = $utilisateurConnecte->unreadNotifications()->count();
 
-    // Badge "non lus" du lien Messagerie (voir App\Http\Controllers\
-    // MessagerieController et resources/views/gestion/messagerie/) —
-    // calculé une première fois ici pour l'affichage initial de la page ;
-    // tenu à jour ensuite par sondage périodique (voir le script en bas de
-    // ce fichier), car ce lien est visible sur TOUTES les pages, pas
-    // seulement l'écran Messagerie lui-même.
-    $conversationUtilisateurConnecte = $utilisateurConnecte->role === \App\Models\User::ROLE_ADMIN
-        ? null
-        : \App\Models\Conversation::query()
-            ->with(['dernierMessage', 'lectures' => fn ($q) => $q->where('user_id', $utilisateurConnecte->id)])
-            ->where('utilisateur_id', $utilisateurConnecte->id)
-            ->first();
-
-    $nombreMessagesNonLus = $utilisateurConnecte->role === \App\Models\User::ROLE_ADMIN
-        ? \App\Models\Conversation::query()
-            ->whereNotNull('dernier_message_a')
-            ->with(['dernierMessage', 'lectures' => fn ($q) => $q->where('user_id', $utilisateurConnecte->id)])
-            ->get()
-            ->filter(fn ($conversation) => $conversation->estNonLuePour($utilisateurConnecte))
-            ->count()
-        : ($conversationUtilisateurConnecte && $conversationUtilisateurConnecte->estNonLuePour($utilisateurConnecte) ? 1 : 0);
-
     // Menu "Secrétariat" : une entrée par type de document "épinglé" (voir
     // App\Models\TypeDocument::$epingle_secretariat) — remplace l'ancien
     // menu Filament construit dans AdminPanelProvider, désormais piloté
@@ -157,6 +135,11 @@
         // renseignement" elle-même) — même emplacement que les trois
         // "Types de pièces" ci-dessus (un référentiel administrable).
         ['cle' => 'types_fiches_renseignement', 'icone' => 'bi-folder2-open', 'label' => 'Types de fiches de renseignement', 'url' => route('gestion.types-fiche-renseignement.index'), 'actif' => request()->routeIs('gestion.types-fiche-renseignement.*')],
+        // Référentiel des types de document divers (voir le docblock du
+        // groupe "Document INGRIDD" plus bas pour "Autres documents"
+        // elle-même) — même emplacement/principe que "Types de fiches de
+        // renseignement" ci-dessus.
+        ['cle' => 'types_autres_documents', 'icone' => 'bi-folder2-open', 'label' => 'Types de documents divers', 'url' => route('gestion.types-autres-documents.index'), 'actif' => request()->routeIs('gestion.types-autres-documents.*')],
         ['cle' => 'types_depenses', 'icone' => 'bi-credit-card-2-front-fill', 'label' => 'Catégories de dépenses', 'url' => route('gestion.types-depenses.index'), 'actif' => request()->routeIs('gestion.types-depenses.*')],
         ['cle' => 'types_contrats', 'icone' => 'bi-vector-pen', 'label' => 'Catégories de contrats', 'url' => route('gestion.types-contrats.index'), 'actif' => request()->routeIs('gestion.types-contrats.*')],
     ])->filter(fn (array $ref) => \App\Support\ResourceAccess::can($ref['cle'], 'view'));
@@ -205,14 +188,6 @@
         $ressourceDocumentPrevisualise = \App\Support\TypesEcranDedie::ressourcePourCode($documentPrevisualise?->typeDocument?->code);
     }
 
-    // "Mon dossier" — demande explicite du client : ce lien ne dépend
-    // d'AUCUN droit App\Support\ResourceAccess (contrairement à "Personnel"/
-    // "Enseignants" ci-dessous, qui gouvernent la gestion des AUTRES
-    // fiches) — seulement de la présence d'une fiche Personnel liée à CE
-    // compte (voir App\Http\Controllers\MonDossierPersonnelController).
-    // Jamais affiché pour un enseignant : son compte ne voit jamais ce
-    // layout du tout (voir App\Http\Middleware\RedirigerEnseignantVersPortail).
-    $monDossierPersonnel = \App\Models\Personnel::query()->where('user_id', $utilisateurConnecte->id)->first();
 @endphp
 
 <div class="app-shell">
@@ -229,16 +204,6 @@
             <div class="sidebar-group-label">Général</div>
             <a href="{{ route('gestion.dashboard') }}" class="sidebar-link {{ request()->routeIs('gestion.dashboard') ? 'active' : '' }}" title="Tableau de bord">
                 <i class="bi bi-grid-1x2-fill"></i><span class="sidebar-label">Tableau de bord</span>
-            </a>
-
-            {{-- Visible par TOUT utilisateur connecté (pas seulement l'admin) : contrairement à
-                 l'ancien écran "Annonces", chacun a désormais sa propre conversation à lire et à
-                 laquelle répondre — voir App\Http\Controllers\MessagerieController. --}}
-            <a href="{{ route('gestion.messagerie.index') }}" class="sidebar-link {{ request()->routeIs('gestion.messagerie.*') ? 'active' : '' }}" title="Messagerie">
-                <i class="bi bi-chat-dots-fill"></i><span class="sidebar-label">Messagerie</span>
-                {{-- Toujours présent dans le DOM, même à 0 (juste masqué) : le script de sondage
-                     en bas de ce fichier doit pouvoir le faire réapparaître sans recharger la page. --}}
-                <span class="sidebar-link-badge {{ $nombreMessagesNonLus > 0 ? '' : 'd-none' }}" id="messagerie-badge-nonlus">{{ $nombreMessagesNonLus > 9 ? '9+' : $nombreMessagesNonLus }}</span>
             </a>
 
             @if (\App\Support\ResourceAccess::can('documents', 'view'))
@@ -362,6 +327,128 @@
                 @endif
             @endif
 
+            {{-- "Conformité réglementaire" — cinq menus "annuels" façon
+                 "États financiers" ci-dessus (demande explicite du client,
+                 "comme pour la gestion des états financiers, j'ai besoin
+                 d'un menu pour la Gestion Classement du MESRI... Gestion
+                 Certificat de Salubrité... Gestion Visa de Publicité...
+                 Gestion des Assurances... Gestion OST"), chacun avec son
+                 propre droit App\Support\ResourceAccess — même principe de
+                 regroupement visuel que "Finances"/"Ressources humaines".
+                 Regroupés ici plutôt que dans "Finances" : ce sont des
+                 pièces réglementaires/administratives, pas financières. --}}
+            @if (\App\Support\ResourceAccess::can('classement_mesri', 'view') || \App\Support\ResourceAccess::can('certificats_salubrite', 'view') || \App\Support\ResourceAccess::can('visas_publicite', 'view') || \App\Support\ResourceAccess::can('assurances', 'view') || \App\Support\ResourceAccess::can('ost', 'view'))
+                <div class="sidebar-group-label">Conformité réglementaire</div>
+
+                @if (\App\Support\ResourceAccess::can('classement_mesri', 'view'))
+                    <a href="{{ route('gestion.classement-mesri.index') }}" class="sidebar-link {{ request()->routeIs('gestion.classement-mesri.*') || $ressourceDocumentPrevisualise === 'classement_mesri' ? 'active' : '' }}" title="Classement du MESRI">
+                        <i class="bi bi-list-ol"></i><span class="sidebar-label">Classement du MESRI</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('certificats_salubrite', 'view'))
+                    <a href="{{ route('gestion.certificats-salubrite.index') }}" class="sidebar-link {{ request()->routeIs('gestion.certificats-salubrite.*') || $ressourceDocumentPrevisualise === 'certificats_salubrite' ? 'active' : '' }}" title="Certificat de salubrité">
+                        <i class="bi bi-droplet-fill"></i><span class="sidebar-label">Certificat de salubrité</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('visas_publicite', 'view'))
+                    <a href="{{ route('gestion.visas-publicite.index') }}" class="sidebar-link {{ request()->routeIs('gestion.visas-publicite.*') || $ressourceDocumentPrevisualise === 'visas_publicite' ? 'active' : '' }}" title="Visa de publicité">
+                        <i class="bi bi-megaphone-fill"></i><span class="sidebar-label">Visa de publicité</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('assurances', 'view'))
+                    <a href="{{ route('gestion.assurances.index') }}" class="sidebar-link {{ request()->routeIs('gestion.assurances.*') || $ressourceDocumentPrevisualise === 'assurances' ? 'active' : '' }}" title="Assurances">
+                        <i class="bi bi-shield-check"></i><span class="sidebar-label">Assurances</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('ost', 'view'))
+                    <a href="{{ route('gestion.ost.index') }}" class="sidebar-link {{ request()->routeIs('gestion.ost.*') || $ressourceDocumentPrevisualise === 'ost' ? 'active' : '' }}" title="OST">
+                        <i class="bi bi-heart-pulse-fill"></i><span class="sidebar-label">OST</span>
+                    </a>
+                @endif
+            @endif
+
+            {{-- "Sortie d'étude" — demande explicite du client ("ajoute un
+                 menu pour les sorties d'étude"), promu depuis l'ancien
+                 fonctionnement "épinglé Secrétariat" (voir le docblock
+                 d'App\Http\Controllers\SortieEtudeController), EXACT MIROIR
+                 structurel du groupe "Conformité réglementaire" ci-dessus
+                 (choix explicite du client, "registre annuel simple") — un
+                 groupe à part plutôt qu'ajouté à "Conformité réglementaire" :
+                 une sortie d'étude n'est pas une pièce réglementaire. --}}
+            @if (\App\Support\ResourceAccess::can('sorties_etude', 'view'))
+                <div class="sidebar-group-label">Sortie d'étude</div>
+
+                <a href="{{ route('gestion.sortie-etude.index') }}" class="sidebar-link {{ request()->routeIs('gestion.sortie-etude.*') || $ressourceDocumentPrevisualise === 'sorties_etude' ? 'active' : '' }}" title="Sortie d'étude">
+                    <i class="bi bi-signpost-2-fill"></i><span class="sidebar-label">Sortie d'étude</span>
+                </a>
+            @endif
+
+            {{-- "Bilan des cours en ligne" / "Candidats BTS" — trouvés sans
+                 écran dédié lors de l'audit du menu "Tous les documents"
+                 (demande explicite du client, "verifiont le MENU tous les
+                 document pour les types qui n'on pas d'ecran sur le menue
+                 creons en comme comme pour les autres"), confirmés vraiment
+                 nouveaux par le client — un groupe à part, regroupés
+                 ensemble car décidés dans le même lot plutôt que rattachés
+                 chacun à un groupe existant qui ne leur correspond pas
+                 sémantiquement. EXACT MIROIR structurel du groupe
+                 "Sortie d'étude" ci-dessus. "Bilan des cours en ligne"
+                 renommé "Bilan des cours du soir" (demande explicite du
+                 client) lors de sa restructuration. --}}
+            @if (\App\Support\ResourceAccess::can('bilans_cours_soir', 'view') || \App\Support\ResourceAccess::can('candidats_bts', 'view'))
+                <div class="sidebar-group-label">Autres registres</div>
+
+                @if (\App\Support\ResourceAccess::can('bilans_cours_soir', 'view'))
+                    <a href="{{ route('gestion.bilan-cours-soir.index') }}" class="sidebar-link {{ request()->routeIs('gestion.bilan-cours-soir.*') || $ressourceDocumentPrevisualise === 'bilans_cours_soir' ? 'active' : '' }}" title="Bilan des cours du soir">
+                        <i class="bi bi-moon-stars-fill"></i><span class="sidebar-label">Bilan des cours du soir</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('candidats_bts', 'view'))
+                    <a href="{{ route('gestion.candidats-bts.index') }}" class="sidebar-link {{ request()->routeIs('gestion.candidats-bts.*') || $ressourceDocumentPrevisualise === 'candidats_bts' ? 'active' : '' }}" title="Candidats BTS">
+                        <i class="bi bi-person-badge-fill"></i><span class="sidebar-label">Candidats BTS</span>
+                    </a>
+                @endif
+            @endif
+
+            {{-- "Courrier & notes" — gestion des courriers (arrivée/départ)
+                 et des notes d'information, demande explicite du client
+                 ("pour la gestion des couriers je ne veux pas que sa soit
+                 relier au document de meme que pour les notes
+                 d'information"). Nouveau groupe dédié plutôt que
+                 "Secrétariat" (qui ne montre que des types de document
+                 épinglés avec dépôt de fichier, voir son commentaire
+                 ci-dessus) : ces trois écrans n'ont justement AUCUN document,
+                 donc ne peuvent plus y figurer — REMPLACE l'ancien
+                 fonctionnement "épinglé Secrétariat" des codes TypeDocument
+                 COURRIER/NOTE_INFORMATION (voir database/migrations/
+                 2026_11_03_000001_retirer_courrier_note_information_du_secretariat.php). --}}
+            @if (\App\Support\ResourceAccess::can('courriers_arrivee', 'view') || \App\Support\ResourceAccess::can('courriers_depart', 'view') || \App\Support\ResourceAccess::can('notes_information', 'view'))
+                <div class="sidebar-group-label">Courrier &amp; notes</div>
+
+                @if (\App\Support\ResourceAccess::can('courriers_arrivee', 'view'))
+                    <a href="{{ route('gestion.courriers-arrivee.index') }}" class="sidebar-link {{ request()->routeIs('gestion.courriers-arrivee.*') ? 'active' : '' }}" title="Courrier — Arrivée">
+                        <i class="bi bi-inbox-fill"></i><span class="sidebar-label">Courrier — Arrivée</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('courriers_depart', 'view'))
+                    <a href="{{ route('gestion.courriers-depart.index') }}" class="sidebar-link {{ request()->routeIs('gestion.courriers-depart.*') ? 'active' : '' }}" title="Courrier — Départ">
+                        <i class="bi bi-send-fill"></i><span class="sidebar-label">Courrier — Départ</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('notes_information', 'view'))
+                    <a href="{{ route('gestion.notes-information.index') }}" class="sidebar-link {{ request()->routeIs('gestion.notes-information.*') ? 'active' : '' }}" title="Notes d'information">
+                        <i class="bi bi-info-circle-fill"></i><span class="sidebar-label">Notes d'information</span>
+                    </a>
+                @endif
+            @endif
+
             {{-- "Ressources humaines" — demande explicite du client ("créer
                  une gestion des ressources humaines"), voir le docblock de
                  App\Http\Controllers\PersonnelController/EnseignantController.
@@ -413,7 +500,8 @@
                 || \App\Support\ResourceAccess::can('conseil_etablissement', 'view')
                 || \App\Support\ResourceAccess::can('fiches_renseignement', 'view')
                 || \App\Support\ResourceAccess::can('dossier_ingridd', 'view')
-                || \App\Support\ResourceAccess::can('cahiers_pedagogiques', 'view'))
+                || \App\Support\ResourceAccess::can('cahiers_pedagogiques', 'view')
+                || \App\Support\ResourceAccess::can('autres_documents', 'view'))
                 <div class="sidebar-group-label">Document INGRIDD</div>
 
                 @if (\App\Support\ResourceAccess::can('statistiques_ingridd', 'view'))
@@ -475,18 +563,17 @@
                         <i class="bi bi-journal-bookmark-fill"></i><span class="sidebar-label">Cahier pédagogique</span>
                     </a>
                 @endif
-            @endif
 
-            {{-- "Mon dossier" — demande explicite du client : visible pour
-                 TOUT compte lié à une fiche Personnel, qu'il ait par
-                 ailleurs le droit "personnel" -> "Voir" ou non (c'est son
-                 PROPRE dossier, pas la gestion de ceux des autres — voir le
-                 docblock de App\Http\Controllers\MonDossierPersonnelController
-                 et $monDossierPersonnel ci-dessus). --}}
-            @if ($monDossierPersonnel)
-                <a href="{{ route('gestion.mon-dossier-personnel.show') }}" class="sidebar-link {{ request()->routeIs('gestion.mon-dossier-personnel.*') ? 'active' : '' }}" title="Mon dossier">
-                    <i class="bi bi-person-vcard"></i><span class="sidebar-label">Mon dossier</span>
-                </a>
+                {{-- "Autres documents" (demande explicite du client,
+                     "creer sur le menu une gestion des autres documents...
+                     extensible... filtres facilement") — même principe que
+                     "Fiches de renseignement" ci-dessus, référentiel des
+                     types séparé (voir $elementsReferentiels plus haut). --}}
+                @if (\App\Support\ResourceAccess::can('autres_documents', 'view'))
+                    <a href="{{ route('gestion.autres-documents.index') }}" class="sidebar-link {{ request()->routeIs('gestion.autres-documents.*') || $ressourceDocumentPrevisualise === 'autres_documents' ? 'active' : '' }}" title="Autres documents">
+                        <i class="bi bi-files"></i><span class="sidebar-label">Autres documents</span>
+                    </a>
+                @endif
             @endif
 
             @foreach ($menuTypesDocuments as $groupe)
@@ -632,8 +719,7 @@
                         <i class="bi bi-bell-fill"></i>
                         {{-- Toujours présent dans le DOM, même à 0 (juste masqué) : le script de
                              sondage sitewide en bas de ce fichier doit pouvoir la faire réapparaître
-                             sans recharger la page — même raisonnement que #messagerie-badge-nonlus
-                             ci-dessous dans la sidebar. --}}
+                             sans recharger la page. --}}
                         <span class="notif-dot {{ $nombreNotificationsNonLues > 0 ? '' : 'd-none' }}" id="notifications-badge-nonlues">{{ $nombreNotificationsNonLues > 9 ? '9+' : $nombreNotificationsNonLues }}</span>
                     </button>
                     <div class="dropdown-menu dropdown-menu-end shadow-sm p-0" style="width: 340px; max-width: 90vw;">
@@ -1022,23 +1108,20 @@
         bouton.setAttribute('aria-label', futureVisible ? 'Masquer le mot de passe' : 'Afficher le mot de passe');
     });
 
-    // Badges "non lus" (lien Messagerie de la sidebar ET cloche de
-    // notifications) + son de notification (demande explicite du client) —
-    // un seul sondage commun, toutes les 30 secondes, sur TOUTE page de
-    // l'application (pas seulement les écrans Messagerie/Notifications
-    // eux-mêmes), pour que les pastilles se tiennent à jour et que le son se
-    // joue même si on reste sur le tableau de bord ou un autre écran pendant
-    // qu'un message/une notification arrive. Même raisonnement que le
-    // sondage du fil de discussion (gestion/messagerie/index.blade.php) :
-    // pas d'infrastructure websocket sur l'hébergement du client.
+    // Badge "non lus" de la cloche de notifications + son de notification
+    // (demande explicite du client) — sondage périodique, toutes les 30
+    // secondes, sur TOUTE page de l'application (pas seulement l'écran
+    // Notifications lui-même), pour que la pastille se tienne à jour et que
+    // le son se joue même si on reste sur le tableau de bord ou un autre
+    // écran pendant qu'une notification arrive. Pas d'infrastructure
+    // websocket sur l'hébergement du client, d'où ce sondage plutôt qu'un
+    // push temps réel.
     //
-    // Le son ne se joue que lorsqu'un des deux compteurs AUGMENTE par
-    // rapport à sa valeur précédente (jamais simplement parce qu'il est
-    // positif) : sinon il se déclencherait à chaque sondage tant qu'il reste
-    // au moins une notification non lue, au lieu d'une seule fois à son
-    // arrivée.
+    // Le son ne se joue que lorsque le compteur AUGMENTE par rapport à sa
+    // valeur précédente (jamais simplement parce qu'il est positif) : sinon
+    // il se déclencherait à chaque sondage tant qu'il reste au moins une
+    // notification non lue, au lieu d'une seule fois à son arrivée.
     (function () {
-        const badgeMessagerie = document.getElementById('messagerie-badge-nonlus');
         const badgeNotifications = document.getElementById('notifications-badge-nonlues');
         const boutonSon = document.getElementById('sonNotifToggle');
         const iconeSon = document.getElementById('sonNotifIcone');
@@ -1104,14 +1187,12 @@
             element.textContent = nombre > 9 ? '9+' : String(nombre);
         }
 
-        // Valeurs de départ = celles déjà affichées au chargement de la page
+        // Valeur de départ = celle déjà affichée au chargement de la page
         // (voir le bloc PHP tout en haut du fichier) : le son ne doit JAMAIS
         // se jouer juste parce qu'il y avait déjà des non-lus en arrivant
         // sur la page, seulement quand ça augmente pendant qu'on y est.
-        let dernierMessagerie = {{ (int) $nombreMessagesNonLus }};
         let dernierNotifications = {{ (int) $nombreNotificationsNonLues }};
 
-        const urlMessagerie = {{ \Illuminate\Support\Js::from(route('gestion.messagerie.nombre-non-lus')) }};
         const urlNotifications = {{ \Illuminate\Support\Js::from(route('gestion.notifications.nombre-non-lues')) }};
 
         function sonder(url) {
@@ -1121,19 +1202,14 @@
         }
 
         function actualiser() {
-            Promise.all([sonder(urlMessagerie), sonder(urlNotifications)]).then(function (resultats) {
-                const nombreMessagerie = resultats[0] ? (resultats[0].nombre || 0) : dernierMessagerie;
-                const nombreNotifications = resultats[1] ? (resultats[1].nombre || 0) : dernierNotifications;
-
-                const nouveauteMessagerie = nombreMessagerie > dernierMessagerie;
+            sonder(urlNotifications).then(function (resultat) {
+                const nombreNotifications = resultat ? (resultat.nombre || 0) : dernierNotifications;
                 const nouveauteNotifications = nombreNotifications > dernierNotifications;
 
-                majBadge(badgeMessagerie, nombreMessagerie);
                 majBadge(badgeNotifications, nombreNotifications);
 
-                if (nouveauteMessagerie || nouveauteNotifications) jouerSon();
+                if (nouveauteNotifications) jouerSon();
 
-                dernierMessagerie = nombreMessagerie;
                 dernierNotifications = nombreNotifications;
             });
         }
@@ -1154,9 +1230,7 @@
     //
     // Reste un vrai rechargement de page à chaque soumission (cette
     // application ne fait du filtrage "en direct" par AJAX nulle part
-    // ailleurs non plus — seul le sondage de messages de la messagerie
-    // réécrit une portion de page sans recharger, et pour une tout autre
-    // raison, voir plus haut) : le champ Recherche reprend donc le focus ET
+    // ailleurs non plus) : le champ Recherche reprend donc le focus ET
     // la position du curseur au chargement quand il contient déjà une
     // valeur, pour ne pas avoir à recliquer dedans à chaque pause de frappe.
     document.querySelectorAll('.form-filtres-auto').forEach(function (formulaire) {

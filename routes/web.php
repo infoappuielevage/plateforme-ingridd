@@ -1,13 +1,21 @@
 <?php
 
+use App\Http\Controllers\AssuranceController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\Auth\AuthController;
+use App\Http\Controllers\AutreDocumentController;
+use App\Http\Controllers\BilanCoursSoirController;
 use App\Http\Controllers\CahierPedagogiqueController;
+use App\Http\Controllers\CandidatBtsController;
 use App\Http\Controllers\CanevasMemoireController;
+use App\Http\Controllers\CertificatSalubriteController;
 use App\Http\Controllers\ChampSupplementaireController;
+use App\Http\Controllers\ClassementMesriController;
 use App\Http\Controllers\ConseilController;
 use App\Http\Controllers\ContratController;
 use App\Http\Controllers\CorbeilleGlobaleController;
+use App\Http\Controllers\CourrierArriveeController;
+use App\Http\Controllers\CourrierDepartController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DepenseController;
 use App\Http\Controllers\DocumentController;
@@ -17,12 +25,11 @@ use App\Http\Controllers\EtatFinancierController;
 use App\Http\Controllers\EtudiantController;
 use App\Http\Controllers\FicheRenseignementController;
 use App\Http\Controllers\ListeFinanceEtudiantController;
-use App\Http\Controllers\MessagerieController;
-use App\Http\Controllers\MonDossierPersonnelController;
+use App\Http\Controllers\NoteInformationController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\OstController;
 use App\Http\Controllers\ParametresController;
 use App\Http\Controllers\PersonnelController;
-use App\Http\Controllers\Portail\PortailController;
 use App\Http\Controllers\ProfilController;
 use App\Http\Controllers\ProgrammeController;
 use App\Http\Controllers\PushSubscriptionController;
@@ -38,8 +45,10 @@ use App\Http\Controllers\SecretariatController;
 use App\Http\Controllers\SessionDeliberationController;
 use App\Http\Controllers\SessionReleveController;
 use App\Http\Controllers\SessionSoutenanceController;
+use App\Http\Controllers\SortieEtudeController;
 use App\Http\Controllers\StatistiqueIngriddController;
 use App\Http\Controllers\SyllabusController;
+use App\Http\Controllers\TypeAutreDocumentController;
 use App\Http\Controllers\TypeContratController;
 use App\Http\Controllers\TypeDepenseController;
 use App\Http\Controllers\TypeDocumentController;
@@ -48,6 +57,7 @@ use App\Http\Controllers\TypePieceEnseignantController;
 use App\Http\Controllers\TypePieceEtudiantController;
 use App\Http\Controllers\TypePiecePersonnelController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\VisaPubliciteController;
 use App\Models\Document;
 use App\Models\TypeContrat;
 use App\Models\TypeDepense;
@@ -108,11 +118,7 @@ Route::middleware('web')->group(function () {
     Route::post('/reinitialiser-mot-de-passe', [AuthController::class, 'reinitialiserMotDePasse'])->name('mot-de-passe.mettre-a-jour');
 });
 
-// `RedirigerEnseignantVersPortail` ajouté sur ce groupe (voir son docblock) :
-// un compte "enseignant" (module Ressources humaines, voir
-// App\Http\Controllers\EnseignantController) n'ouvre jamais l'espace de
-// gestion, quelle que soit la route visée à l'intérieur de ce préfixe.
-Route::middleware(['web', 'auth', \App\Http\Middleware\RedirigerEnseignantVersPortail::class])->prefix('gestion')->name('gestion.')->group(function () {
+Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(function () {
     Route::post('/deconnexion', [AuthController::class, 'deconnexion'])->name('deconnexion');
     Route::get('/tableau-de-bord', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/historique', [AuditLogController::class, 'index'])->name('historique.index');
@@ -253,6 +259,11 @@ Route::middleware(['web', 'auth', \App\Http\Middleware\RedirigerEnseignantVersPo
         // PRINCIPE que etudiants.import.* ci-dessous : déclarées AVANT
         // "/{pvSoutenance}" pour que "import"/"export" ne soient jamais pris
         // pour un id.
+        // Statistiques — demande explicite du client ("un onglet ou bouton
+        // pour qu'on puisse avoir les statistiques de soutenance"), déclarée
+        // AVANT "/{pvSoutenance}" pour les mêmes raisons que "/export" plus
+        // haut (qu'elle ne soit jamais prise pour un id).
+        Route::get('/statistiques', [PvSoutenanceController::class, 'statistiques'])->name('statistiques');
         Route::get('/import', [PvSoutenanceController::class, 'formulaireImport'])->name('import.formulaire');
         Route::get('/import/modele', [PvSoutenanceController::class, 'modeleImport'])->name('import.modele');
         Route::post('/import', [PvSoutenanceController::class, 'import'])->name('import');
@@ -431,29 +442,11 @@ Route::middleware(['web', 'auth', \App\Http\Middleware\RedirigerEnseignantVersPo
         Route::delete('/{enseignant}', [EnseignantController::class, 'destroy'])->name('destroy');
         Route::post('/{enseignant}/restaurer', [EnseignantController::class, 'restore'])->name('restore');
         Route::delete('/{enseignant}/definitivement', [EnseignantController::class, 'forceDestroy'])->name('force-destroy');
-        Route::post('/{enseignant}/renvoyer-invitation', [EnseignantController::class, 'renvoyerInvitation'])->name('renvoyer-invitation');
         Route::post('/{enseignant}/fichiers/{fichier}', [EnseignantController::class, 'uploaderFichier'])->name('fichiers.store');
         Route::delete('/{enseignant}/fichiers/{fichier}', [EnseignantController::class, 'supprimerFichier'])->name('fichiers.destroy');
         // MIROIR du groupe "personnel" ci-dessus — voir EnseignantController::valider().
         Route::post('/{enseignant}/valider', [EnseignantController::class, 'valider'])->name('valider');
         Route::post('/{enseignant}/invalider', [EnseignantController::class, 'invalider'])->name('invalider');
-    });
-
-    // "Mon dossier" — demande explicite du client : un membre du personnel
-    // qui a AUSSI d'autres droits sur la plateforme (secrétariat, chargée
-    // de cours...) doit pouvoir voir/modifier SON PROPRE dossier RH, SANS
-    // perdre le reste de son accès habituel (voir le docblock de
-    // App\Http\Controllers\MonDossierPersonnelController) — contrairement
-    // au groupe "mon-espace" plus bas (réservé aux enseignants, TOUJOURS
-    // restreint). Pas de paramètre {personnel} dans l'URL nulle part ici :
-    // toujours celle du compte connecté (voir personnelConnecte()), jamais
-    // une autre.
-    Route::prefix('mon-dossier-personnel')->name('mon-dossier-personnel.')->group(function () {
-        Route::get('/', [MonDossierPersonnelController::class, 'show'])->name('show');
-        Route::put('/', [MonDossierPersonnelController::class, 'update'])->name('update');
-        Route::post('/fichiers/{fichier}', [MonDossierPersonnelController::class, 'uploaderFichier'])->name('fichiers.store');
-        Route::delete('/fichiers/{fichier}', [MonDossierPersonnelController::class, 'supprimerFichier'])->name('fichiers.destroy');
-        Route::get('/fichiers/{fichier}/telecharger', [MonDossierPersonnelController::class, 'telechargerFichier'])->name('fichiers.telecharger');
     });
 
     // Référentiel des pièces attendues dans un dossier "Personnel"/
@@ -497,6 +490,23 @@ Route::middleware(['web', 'auth', \App\Http\Middleware\RedirigerEnseignantVersPo
         Route::delete('/{typeFicheRenseignement}', [TypeFicheRenseignementController::class, 'destroy'])->name('destroy');
         Route::post('/{id}/restaurer', [TypeFicheRenseignementController::class, 'restore'])->name('restore');
         Route::delete('/{id}/definitivement', [TypeFicheRenseignementController::class, 'forceDestroy'])->name('force-destroy');
+    });
+
+    // Référentiel des types de document divers — voir le docblock de
+    // App\Http\Controllers\TypeAutreDocumentController. Le dépôt des
+    // documents eux-mêmes est une route séparée, "autres-documents", voir
+    // plus bas avec le reste de "Document INGRIDD". Même structure que
+    // "types-fiche-renseignement" ci-dessus.
+    Route::prefix('types-autres-documents')->name('types-autres-documents.')->group(function () {
+        Route::get('/', [TypeAutreDocumentController::class, 'index'])->name('index');
+        Route::get('/creer', [TypeAutreDocumentController::class, 'create'])->name('create');
+        Route::post('/', [TypeAutreDocumentController::class, 'store'])->name('store');
+        Route::delete('/corbeille/vider', [TypeAutreDocumentController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{typeAutreDocument}/modifier', [TypeAutreDocumentController::class, 'edit'])->name('edit');
+        Route::put('/{typeAutreDocument}', [TypeAutreDocumentController::class, 'update'])->name('update');
+        Route::delete('/{typeAutreDocument}', [TypeAutreDocumentController::class, 'destroy'])->name('destroy');
+        Route::post('/{id}/restaurer', [TypeAutreDocumentController::class, 'restore'])->name('restore');
+        Route::delete('/{id}/definitivement', [TypeAutreDocumentController::class, 'forceDestroy'])->name('force-destroy');
     });
 
     // "Document INGRIDD" (demande explicite du client, "comme pour les PV de
@@ -610,6 +620,16 @@ Route::middleware(['web', 'auth', \App\Http\Middleware\RedirigerEnseignantVersPo
         Route::delete('/{ficheRenseignement}/fichier', [FicheRenseignementController::class, 'supprimerFichier'])->name('fichier.destroy');
     });
 
+    // Autres documents — dépôt des documents divers eux-mêmes (le
+    // référentiel des types est "types-autres-documents", voir plus haut).
+    // Pas de création/suppression de case ici, voir le docblock de
+    // App\Http\Controllers\AutreDocumentController.
+    Route::prefix('autres-documents')->name('autres-documents.')->group(function () {
+        Route::get('/', [AutreDocumentController::class, 'index'])->name('index');
+        Route::post('/{autreDocument}/fichier', [AutreDocumentController::class, 'uploaderFichier'])->name('fichier.store');
+        Route::delete('/{autreDocument}/fichier', [AutreDocumentController::class, 'supprimerFichier'])->name('fichier.destroy');
+    });
+
     // Dossier INGRIDD — référentiel administrable des pièces archivées pour
     // l'institution, voir le docblock de App\Http\Controllers\DossierIngriddController.
     Route::prefix('dossier-ingridd')->name('dossier-ingridd.')->group(function () {
@@ -665,6 +685,247 @@ Route::middleware(['web', 'auth', \App\Http\Middleware\RedirigerEnseignantVersPo
         Route::delete('/{etatFinancier}/definitivement', [EtatFinancierController::class, 'forceDestroy'])->name('force-destroy');
         Route::post('/{etatFinancier}/fichier', [EtatFinancierController::class, 'uploaderFichier'])->name('fichier.store');
         Route::delete('/{etatFinancier}/fichier', [EtatFinancierController::class, 'supprimerFichier'])->name('fichier.destroy');
+    });
+
+    // "Conformité réglementaire" — cinq nouveaux menus "annuels" (demande
+    // explicite du client, "comme pour la gestion des états financiers,
+    // j'ai besoin d'un menu pour la Gestion Classement du MESRI... Gestion
+    // Certificat de Salubrité... Gestion Visa de Publicité... Gestion des
+    // Assurances... Gestion OST"). QUATRE d'entre eux sont l'EXACT MIROIR
+    // des routes "etats-financiers" ci-dessus (un seul fichier par
+    // enregistrement) ; "ost" a DEUX routes fichier distinctes (visite
+    // médicale/visite des locaux) au lieu d'une — voir le docblock
+    // d'App\Http\Controllers\OstController.
+    Route::prefix('classement-mesri')->name('classement-mesri.')->group(function () {
+        Route::get('/', [ClassementMesriController::class, 'index'])->name('index');
+        Route::get('/creer', [ClassementMesriController::class, 'create'])->name('create');
+        Route::post('/', [ClassementMesriController::class, 'store'])->name('store');
+        Route::post('/corbeille-groupee', [ClassementMesriController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [ClassementMesriController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [ClassementMesriController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
+        Route::delete('/corbeille/vider', [ClassementMesriController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{classement}', [ClassementMesriController::class, 'show'])->name('show');
+        Route::get('/{classement}/modifier', [ClassementMesriController::class, 'edit'])->name('edit');
+        Route::put('/{classement}', [ClassementMesriController::class, 'update'])->name('update');
+        Route::delete('/{classement}', [ClassementMesriController::class, 'destroy'])->name('destroy');
+        Route::post('/{classement}/restaurer', [ClassementMesriController::class, 'restore'])->name('restore');
+        Route::delete('/{classement}/definitivement', [ClassementMesriController::class, 'forceDestroy'])->name('force-destroy');
+        Route::post('/{classement}/fichier', [ClassementMesriController::class, 'uploaderFichier'])->name('fichier.store');
+        Route::delete('/{classement}/fichier', [ClassementMesriController::class, 'supprimerFichier'])->name('fichier.destroy');
+    });
+
+    Route::prefix('certificats-salubrite')->name('certificats-salubrite.')->group(function () {
+        Route::get('/', [CertificatSalubriteController::class, 'index'])->name('index');
+        Route::get('/creer', [CertificatSalubriteController::class, 'create'])->name('create');
+        Route::post('/', [CertificatSalubriteController::class, 'store'])->name('store');
+        Route::post('/corbeille-groupee', [CertificatSalubriteController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [CertificatSalubriteController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [CertificatSalubriteController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
+        Route::delete('/corbeille/vider', [CertificatSalubriteController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{certificat}', [CertificatSalubriteController::class, 'show'])->name('show');
+        Route::get('/{certificat}/modifier', [CertificatSalubriteController::class, 'edit'])->name('edit');
+        Route::put('/{certificat}', [CertificatSalubriteController::class, 'update'])->name('update');
+        Route::delete('/{certificat}', [CertificatSalubriteController::class, 'destroy'])->name('destroy');
+        Route::post('/{certificat}/restaurer', [CertificatSalubriteController::class, 'restore'])->name('restore');
+        Route::delete('/{certificat}/definitivement', [CertificatSalubriteController::class, 'forceDestroy'])->name('force-destroy');
+        Route::post('/{certificat}/fichier', [CertificatSalubriteController::class, 'uploaderFichier'])->name('fichier.store');
+        Route::delete('/{certificat}/fichier', [CertificatSalubriteController::class, 'supprimerFichier'])->name('fichier.destroy');
+    });
+
+    Route::prefix('visas-publicite')->name('visas-publicite.')->group(function () {
+        Route::get('/', [VisaPubliciteController::class, 'index'])->name('index');
+        Route::get('/creer', [VisaPubliciteController::class, 'create'])->name('create');
+        Route::post('/', [VisaPubliciteController::class, 'store'])->name('store');
+        Route::post('/corbeille-groupee', [VisaPubliciteController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [VisaPubliciteController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [VisaPubliciteController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
+        Route::delete('/corbeille/vider', [VisaPubliciteController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{visa}', [VisaPubliciteController::class, 'show'])->name('show');
+        Route::get('/{visa}/modifier', [VisaPubliciteController::class, 'edit'])->name('edit');
+        Route::put('/{visa}', [VisaPubliciteController::class, 'update'])->name('update');
+        Route::delete('/{visa}', [VisaPubliciteController::class, 'destroy'])->name('destroy');
+        Route::post('/{visa}/restaurer', [VisaPubliciteController::class, 'restore'])->name('restore');
+        Route::delete('/{visa}/definitivement', [VisaPubliciteController::class, 'forceDestroy'])->name('force-destroy');
+        Route::post('/{visa}/fichier', [VisaPubliciteController::class, 'uploaderFichier'])->name('fichier.store');
+        Route::delete('/{visa}/fichier', [VisaPubliciteController::class, 'supprimerFichier'])->name('fichier.destroy');
+    });
+
+    Route::prefix('assurances')->name('assurances.')->group(function () {
+        Route::get('/', [AssuranceController::class, 'index'])->name('index');
+        Route::get('/creer', [AssuranceController::class, 'create'])->name('create');
+        Route::post('/', [AssuranceController::class, 'store'])->name('store');
+        Route::post('/corbeille-groupee', [AssuranceController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [AssuranceController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [AssuranceController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
+        Route::delete('/corbeille/vider', [AssuranceController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{assurance}', [AssuranceController::class, 'show'])->name('show');
+        Route::get('/{assurance}/modifier', [AssuranceController::class, 'edit'])->name('edit');
+        Route::put('/{assurance}', [AssuranceController::class, 'update'])->name('update');
+        Route::delete('/{assurance}', [AssuranceController::class, 'destroy'])->name('destroy');
+        Route::post('/{assurance}/restaurer', [AssuranceController::class, 'restore'])->name('restore');
+        Route::delete('/{assurance}/definitivement', [AssuranceController::class, 'forceDestroy'])->name('force-destroy');
+        Route::post('/{assurance}/fichier', [AssuranceController::class, 'uploaderFichier'])->name('fichier.store');
+        Route::delete('/{assurance}/fichier', [AssuranceController::class, 'supprimerFichier'])->name('fichier.destroy');
+    });
+
+    // "OST" — DEUX routes fichier distinctes (visite médicale/visite des
+    // locaux) au lieu d'une, voir le docblock d'App\Http\Controllers\OstController.
+    Route::prefix('ost')->name('ost.')->group(function () {
+        Route::get('/', [OstController::class, 'index'])->name('index');
+        Route::get('/creer', [OstController::class, 'create'])->name('create');
+        Route::post('/', [OstController::class, 'store'])->name('store');
+        Route::post('/corbeille-groupee', [OstController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [OstController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [OstController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
+        Route::delete('/corbeille/vider', [OstController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{ligne}', [OstController::class, 'show'])->name('show');
+        Route::get('/{ligne}/modifier', [OstController::class, 'edit'])->name('edit');
+        Route::put('/{ligne}', [OstController::class, 'update'])->name('update');
+        Route::delete('/{ligne}', [OstController::class, 'destroy'])->name('destroy');
+        Route::post('/{ligne}/restaurer', [OstController::class, 'restore'])->name('restore');
+        Route::delete('/{ligne}/definitivement', [OstController::class, 'forceDestroy'])->name('force-destroy');
+        Route::post('/{ligne}/fichier-visite-medicale', [OstController::class, 'uploaderFichierVisiteMedicale'])->name('fichier-visite-medicale.store');
+        Route::delete('/{ligne}/fichier-visite-medicale', [OstController::class, 'supprimerFichierVisiteMedicale'])->name('fichier-visite-medicale.destroy');
+        Route::post('/{ligne}/fichier-visite-locaux', [OstController::class, 'uploaderFichierVisiteLocaux'])->name('fichier-visite-locaux.store');
+        Route::delete('/{ligne}/fichier-visite-locaux', [OstController::class, 'supprimerFichierVisiteLocaux'])->name('fichier-visite-locaux.destroy');
+    });
+
+    // Sortie d'étude — demande explicite du client ("ajoute un menu pour les
+    // sorties d'étude"), promu depuis l'ancien fonctionnement "épinglé
+    // Secrétariat" (voir le docblock d'App\Http\Controllers\SortieEtudeController)
+    // vers un écran dédié, EXACT MIROIR des routes "classement-mesri"
+    // ci-dessus (choix explicite du client, "registre annuel simple").
+    Route::prefix('sortie-etude')->name('sortie-etude.')->group(function () {
+        Route::get('/', [SortieEtudeController::class, 'index'])->name('index');
+        Route::get('/creer', [SortieEtudeController::class, 'create'])->name('create');
+        Route::post('/', [SortieEtudeController::class, 'store'])->name('store');
+        Route::post('/corbeille-groupee', [SortieEtudeController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [SortieEtudeController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [SortieEtudeController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
+        Route::delete('/corbeille/vider', [SortieEtudeController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{sortie}', [SortieEtudeController::class, 'show'])->name('show');
+        Route::get('/{sortie}/modifier', [SortieEtudeController::class, 'edit'])->name('edit');
+        Route::put('/{sortie}', [SortieEtudeController::class, 'update'])->name('update');
+        Route::delete('/{sortie}', [SortieEtudeController::class, 'destroy'])->name('destroy');
+        Route::post('/{sortie}/restaurer', [SortieEtudeController::class, 'restore'])->name('restore');
+        Route::delete('/{sortie}/definitivement', [SortieEtudeController::class, 'forceDestroy'])->name('force-destroy');
+        Route::post('/{sortie}/fichier', [SortieEtudeController::class, 'uploaderFichier'])->name('fichier.store');
+        Route::delete('/{sortie}/fichier', [SortieEtudeController::class, 'supprimerFichier'])->name('fichier.destroy');
+    });
+
+    // Bilan des cours du soir / Candidats BTS — types trouvés sans écran
+    // dédié lors de l'audit du menu "Tous les documents" (demande explicite
+    // du client, "verifiont le MENU tous les document pour les types qui
+    // n'on pas d'ecran sur le menue creons en comme comme pour les
+    // autres"), confirmés par le client comme vraiment nouveaux (ni
+    // redondants avec un écran existant, ni à ranger dans "Dossier INGRIDD"
+    // ou "Fiche de renseignement" comme les autres types examinés lors de
+    // cet audit) — EXACT MIROIR des routes "sortie-etude" ci-dessus (même
+    // principe "registre annuel simple"). Module renommé de "bilan-cours-
+    // ligne" à "bilan-cours-soir" (demande explicite du client, "FAIT DE
+    // MEME POUR LE BILAN DES COURS en ligne revoir remplacer en ligne par
+    // du soir") — voir le docblock de la migration 2026_11_07_000002_
+    // renommer_et_restructurer_bilans_cours_soir.php.
+    Route::prefix('bilan-cours-soir')->name('bilan-cours-soir.')->group(function () {
+        Route::get('/', [BilanCoursSoirController::class, 'index'])->name('index');
+        Route::get('/creer', [BilanCoursSoirController::class, 'create'])->name('create');
+        Route::post('/', [BilanCoursSoirController::class, 'store'])->name('store');
+        Route::post('/corbeille-groupee', [BilanCoursSoirController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [BilanCoursSoirController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [BilanCoursSoirController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
+        Route::delete('/corbeille/vider', [BilanCoursSoirController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{bilan}', [BilanCoursSoirController::class, 'show'])->name('show');
+        Route::get('/{bilan}/modifier', [BilanCoursSoirController::class, 'edit'])->name('edit');
+        Route::put('/{bilan}', [BilanCoursSoirController::class, 'update'])->name('update');
+        Route::delete('/{bilan}', [BilanCoursSoirController::class, 'destroy'])->name('destroy');
+        Route::post('/{bilan}/restaurer', [BilanCoursSoirController::class, 'restore'])->name('restore');
+        Route::delete('/{bilan}/definitivement', [BilanCoursSoirController::class, 'forceDestroy'])->name('force-destroy');
+        Route::post('/{bilan}/fichier', [BilanCoursSoirController::class, 'uploaderFichier'])->name('fichier.store');
+        Route::delete('/{bilan}/fichier', [BilanCoursSoirController::class, 'supprimerFichier'])->name('fichier.destroy');
+    });
+
+    Route::prefix('candidats-bts')->name('candidats-bts.')->group(function () {
+        Route::get('/', [CandidatBtsController::class, 'index'])->name('index');
+        Route::get('/creer', [CandidatBtsController::class, 'create'])->name('create');
+        Route::post('/', [CandidatBtsController::class, 'store'])->name('store');
+        Route::post('/corbeille-groupee', [CandidatBtsController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [CandidatBtsController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [CandidatBtsController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
+        Route::delete('/corbeille/vider', [CandidatBtsController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{candidat}', [CandidatBtsController::class, 'show'])->name('show');
+        Route::get('/{candidat}/modifier', [CandidatBtsController::class, 'edit'])->name('edit');
+        Route::put('/{candidat}', [CandidatBtsController::class, 'update'])->name('update');
+        Route::delete('/{candidat}', [CandidatBtsController::class, 'destroy'])->name('destroy');
+        Route::post('/{candidat}/restaurer', [CandidatBtsController::class, 'restore'])->name('restore');
+        Route::delete('/{candidat}/definitivement', [CandidatBtsController::class, 'forceDestroy'])->name('force-destroy');
+        Route::post('/{candidat}/fichier', [CandidatBtsController::class, 'uploaderFichier'])->name('fichier.store');
+        Route::delete('/{candidat}/fichier', [CandidatBtsController::class, 'supprimerFichier'])->name('fichier.destroy');
+    });
+
+    // Gestion des courriers (arrivée/départ) et des notes d'information —
+    // demande explicite du client ("pour la gestion des couriers je ne veux
+    // pas que sa soit relier au document... Il y'a la gestion des courrier
+    // d'arrivé... et la gestion des courrier de depart"), REMPLACE l'ancien
+    // mécanisme générique "COURRIER"/"NOTE_INFORMATION" épinglé au
+    // Secrétariat (voir database/migrations/
+    // 2026_11_03_000001_retirer_courrier_note_information_du_secretariat.php).
+    // Routes `fichier` ajoutées depuis (demande explicite du client, qui est
+    // revenu sur le choix initial "sans document" — voir le docblock
+    // d'App\Http\Controllers\CourrierArriveeController) — en plus des routes
+    // CRUD + corbeille + actions groupées habituelles. Les trois groupes
+    // sont par ailleurs l'EXACT MIROIR les uns des autres.
+    Route::prefix('courriers-arrivee')->name('courriers-arrivee.')->group(function () {
+        Route::get('/', [CourrierArriveeController::class, 'index'])->name('index');
+        Route::get('/creer', [CourrierArriveeController::class, 'create'])->name('create');
+        Route::post('/', [CourrierArriveeController::class, 'store'])->name('store');
+        Route::post('/corbeille-groupee', [CourrierArriveeController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [CourrierArriveeController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [CourrierArriveeController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
+        Route::delete('/corbeille/vider', [CourrierArriveeController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{courrier}', [CourrierArriveeController::class, 'show'])->name('show');
+        Route::get('/{courrier}/modifier', [CourrierArriveeController::class, 'edit'])->name('edit');
+        Route::put('/{courrier}', [CourrierArriveeController::class, 'update'])->name('update');
+        Route::delete('/{courrier}', [CourrierArriveeController::class, 'destroy'])->name('destroy');
+        Route::post('/{courrier}/restaurer', [CourrierArriveeController::class, 'restore'])->name('restore');
+        Route::delete('/{courrier}/definitivement', [CourrierArriveeController::class, 'forceDestroy'])->name('force-destroy');
+        Route::post('/{courrier}/fichier', [CourrierArriveeController::class, 'uploaderFichier'])->name('fichier.store');
+        Route::delete('/{courrier}/fichier', [CourrierArriveeController::class, 'supprimerFichier'])->name('fichier.destroy');
+    });
+
+    Route::prefix('courriers-depart')->name('courriers-depart.')->group(function () {
+        Route::get('/', [CourrierDepartController::class, 'index'])->name('index');
+        Route::get('/creer', [CourrierDepartController::class, 'create'])->name('create');
+        Route::post('/', [CourrierDepartController::class, 'store'])->name('store');
+        Route::post('/corbeille-groupee', [CourrierDepartController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [CourrierDepartController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [CourrierDepartController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
+        Route::delete('/corbeille/vider', [CourrierDepartController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{courrier}', [CourrierDepartController::class, 'show'])->name('show');
+        Route::get('/{courrier}/modifier', [CourrierDepartController::class, 'edit'])->name('edit');
+        Route::put('/{courrier}', [CourrierDepartController::class, 'update'])->name('update');
+        Route::delete('/{courrier}', [CourrierDepartController::class, 'destroy'])->name('destroy');
+        Route::post('/{courrier}/restaurer', [CourrierDepartController::class, 'restore'])->name('restore');
+        Route::delete('/{courrier}/definitivement', [CourrierDepartController::class, 'forceDestroy'])->name('force-destroy');
+        Route::post('/{courrier}/fichier', [CourrierDepartController::class, 'uploaderFichier'])->name('fichier.store');
+        Route::delete('/{courrier}/fichier', [CourrierDepartController::class, 'supprimerFichier'])->name('fichier.destroy');
+    });
+
+    Route::prefix('notes-information')->name('notes-information.')->group(function () {
+        Route::get('/', [NoteInformationController::class, 'index'])->name('index');
+        Route::get('/creer', [NoteInformationController::class, 'create'])->name('create');
+        Route::post('/', [NoteInformationController::class, 'store'])->name('store');
+        Route::post('/corbeille-groupee', [NoteInformationController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [NoteInformationController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [NoteInformationController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
+        Route::delete('/corbeille/vider', [NoteInformationController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{note}', [NoteInformationController::class, 'show'])->name('show');
+        Route::get('/{note}/modifier', [NoteInformationController::class, 'edit'])->name('edit');
+        Route::put('/{note}', [NoteInformationController::class, 'update'])->name('update');
+        Route::delete('/{note}', [NoteInformationController::class, 'destroy'])->name('destroy');
+        Route::post('/{note}/restaurer', [NoteInformationController::class, 'restore'])->name('restore');
+        Route::delete('/{note}/definitivement', [NoteInformationController::class, 'forceDestroy'])->name('force-destroy');
+        Route::post('/{note}/fichier', [NoteInformationController::class, 'uploaderFichier'])->name('fichier.store');
+        Route::delete('/{note}/fichier', [NoteInformationController::class, 'supprimerFichier'])->name('fichier.destroy');
     });
 
     // Gestion des Recettes — demande explicite du client ("intègre la
@@ -1064,82 +1325,7 @@ Route::middleware(['web', 'auth', \App\Http\Middleware\RedirigerEnseignantVersPo
         Route::post('/{utilisateur}/bloquer', [UserController::class, 'basculerBlocage'])->name('bloquer');
         Route::post('/{utilisateur}/reinitialiser-mot-de-passe', [UserController::class, 'reinitialiserMotDePasse'])->name('reinitialiser-mot-de-passe');
     });
-
-    // Messagerie — voir le docblock de App\Http\Controllers\MessagerieController.
-    // "nouveau" et "non-lus/nombre" restent réservés en dur au rôle admin
-    // (gérés dans le contrôleur) ; les routes avec {conversation} sont
-    // ouvertes à tout utilisateur connecté mais vérifient dans le
-    // contrôleur qu'il s'agit bien de SA conversation (ou qu'il est admin).
-    Route::prefix('messagerie')->name('messagerie.')->group(function () {
-        Route::get('/', [MessagerieController::class, 'index'])->name('index');
-        Route::get('/nouveau', [MessagerieController::class, 'nouveau'])->name('nouveau');
-        Route::post('/nouveau', [MessagerieController::class, 'envoyerNouveau'])->name('envoyer-nouveau');
-        // Avant "/{conversation}" ci-dessous : "non-lus" ne doit jamais être
-        // interprété comme un id de conversation (même raisonnement que
-        // "corbeille/vider" avant "/{document}" sur DocumentController).
-        Route::get('/non-lus/nombre', [MessagerieController::class, 'nombreNonLus'])->name('nombre-non-lus');
-        Route::get('/{conversation}', [MessagerieController::class, 'afficher'])->name('afficher');
-        Route::get('/{conversation}/messages-recents', [MessagerieController::class, 'messagesRecents'])->name('messages-recents');
-        Route::post('/{conversation}', [MessagerieController::class, 'repondre'])->name('repondre');
-        // Suppression d'un message précis (son auteur ou un admin) avant
-        // suppression de toute la conversation (admin uniquement) — voir le
-        // docblock de App\Http\Controllers\MessagerieController.
-        Route::delete('/{conversation}/messages/{message}', [MessagerieController::class, 'supprimerMessage'])->name('message.destroy');
-        Route::delete('/{conversation}', [MessagerieController::class, 'supprimerConversation'])->name('destroy');
-    });
 });
-
-/*
-|--------------------------------------------------------------------------
-| Espace personnel des enseignants ("Ressources humaines" > Enseignant)
-|--------------------------------------------------------------------------
-|
-| HORS du préfixe `/gestion` (demande explicite du client : un enseignant ne
-| doit voir QUE cet espace, jamais le reste de la plateforme) — voir le
-| docblock de App\Http\Controllers\Portail\PortailController. Protégé par
-| App\Http\Middleware\RestreindrePortailAuxEnseignants (réserve ces routes
-| aux seuls comptes "enseignant", résout aussi la fiche App\Models\Enseignant
-| liée), pendant symétrique de App\Http\Middleware\RedirigerEnseignantVersPortail
-| posé sur le groupe `gestion.` ci-dessus.
-*/
-Route::middleware(['web', 'auth', \App\Http\Middleware\RestreindrePortailAuxEnseignants::class])
-    ->prefix('mon-espace')->name('portail.')->group(function () {
-        // Demande explicite du client : "le tableau de bord enseignant
-        // n'est pas assez riche" — nouvelle page d'accueil distincte du
-        // simple formulaire "Mon profil" (voir PortailController::tableauDeBord()).
-        Route::get('/', fn () => redirect()->route('portail.tableau-de-bord'))->name('index');
-        Route::get('/tableau-de-bord', [PortailController::class, 'tableauDeBord'])->name('tableau-de-bord');
-
-        Route::prefix('profil')->name('profil.')->group(function () {
-            Route::get('/', [PortailController::class, 'profil'])->name('edit');
-            Route::put('/', [PortailController::class, 'profilMettreAJour'])->name('update');
-        });
-
-        Route::prefix('documents')->name('documents.')->group(function () {
-            Route::get('/', [PortailController::class, 'documents'])->name('index');
-            Route::post('/{fichier}', [PortailController::class, 'uploaderFichier'])->name('store');
-            Route::delete('/{fichier}', [PortailController::class, 'supprimerFichier'])->name('destroy');
-            Route::get('/{fichier}/telecharger', [PortailController::class, 'telechargerFichier'])->name('telecharger');
-        });
-
-        // Cloche de notifications (voir layouts/portail.blade.php) — réutilise
-        // le MÊME contrôleur générique que l'espace de gestion (voir le
-        // docblock de App\Http\Controllers\NotificationController : aucune
-        // notion de ResourceAccess là-dedans, seulement Auth::user(), donc
-        // rien à dupliquer pour cet espace restreint).
-        Route::prefix('notifications')->name('notifications.')->group(function () {
-            Route::get('/', [NotificationController::class, 'index'])->name('index');
-            Route::post('/tout-marquer-comme-lu', [NotificationController::class, 'toutMarquerCommeLue'])->name('tout-marquer-comme-lu');
-            Route::post('/{notification}/marquer-comme-lue', [NotificationController::class, 'marquerCommeLue'])->name('marquer-comme-lue');
-            Route::get('/non-lues/nombre', [NotificationController::class, 'nombreNonLues'])->name('nombre-non-lues');
-        });
-
-        // Déconnexion — réutilise AuthController::deconnexion() (générique,
-        // ne dépend d'aucun rôle particulier), sous un nom de route propre à
-        // ce préfixe plutôt que "gestion.deconnexion" (hors d'atteinte ici,
-        // bloqué par App\Http\Middleware\RedirigerEnseignantVersPortail).
-        Route::post('/deconnexion', [AuthController::class, 'deconnexion'])->name('deconnexion');
-    });
 
 /*
 |--------------------------------------------------------------------------
@@ -1192,12 +1378,8 @@ Route::middleware(['web', 'auth'])
 | Abonnement/désabonnement "Web Push" (demande explicite du client,
 | "intégrer des notifications push") — voir App\Http\Controllers\
 | PushSubscriptionController. MÊME PRINCIPE que la route partagée
-| "documents.telecharger" ci-dessus : un groupe à PART, HORS des préfixes
-| `gestion.`/`portail.`, car App\Http\Middleware\RedirigerEnseignantVersPortail
-| bloque les comptes "enseignant" sur TOUTES les routes `gestion.*`, tandis
-| que App\Http\Middleware\RestreindrePortailAuxEnseignants bloque tous les
-| autres comptes sur les routes `portail.*` — placée dans l'un ou l'autre
-| groupe, cette route serait injoignable pour l'un des deux publics.
+| "documents.telecharger" ci-dessus : un groupe à PART, HORS du préfixe
+| `gestion.`, accessible à tout compte connecté quel qu'il soit.
 */
 Route::middleware(['web', 'auth'])->prefix('notifications-push')->name('notifications-push.')->group(function () {
     Route::post('/abonner', [PushSubscriptionController::class, 'abonner'])->name('abonner');

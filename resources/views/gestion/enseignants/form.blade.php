@@ -10,14 +10,6 @@
     </a>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 @php $v = fn (string $champ, $defaut = null) => old($champ, $enseignant->{$champ} ?? $defaut); @endphp
 
 <form method="POST"
@@ -41,7 +33,15 @@
                 <div class="col-md-4">
                     <label class="form-label">Spécialité / domaine d'enseignement</label>
                     <input type="text" name="specialite" class="form-control" maxlength="150" value="{{ $v('specialite') }}" placeholder="Ex. Mathématiques, Informatique...">
-                    <div class="form-text">Modifiable aussi par l'enseignant lui-même depuis son espace.</div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Statut <span class="text-danger">*</span></label>
+                    <select name="statut" class="form-select" required>
+                        @foreach (\App\Models\Enseignant::STATUTS as $code => $libelle)
+                            <option value="{{ $code }}" {{ old('statut', $enseignant?->statut ?? \App\Models\Enseignant::STATUT_EN_POSTE) === $code ? 'selected' : '' }}>{{ $libelle }}</option>
+                        @endforeach
+                    </select>
+                    <div class="form-text">Permet de distinguer les enseignants réellement en poste des candidats ayant postulé pour une vacation.</div>
                 </div>
                 <div class="col-md-4">
                     <label class="form-label">Grade</label>
@@ -51,7 +51,7 @@
                             <option value="{{ $grade->id }}" {{ (int) old('grade_id', $enseignant?->grade_id) === $grade->id ? 'selected' : '' }}>{{ $grade->libelle }}</option>
                         @endforeach
                     </select>
-                    <div class="form-text">Modifiable aussi par l'enseignant lui-même depuis son espace — justifié par une pièce du dossier (ex. arrêté/attestation de grade). Liste gérée depuis Référentiels &gt; Grades.</div>
+                    <div class="form-text">Justifié par une pièce du dossier (ex. arrêté/attestation de grade). Liste gérée depuis Référentiels &gt; Grades.</div>
                 </div>
                 <div class="col-md-4">
                     <label class="form-label">Date de naissance</label>
@@ -78,27 +78,19 @@
                 </div>
                 <div class="col-12">
                     <x-repeteur-texte nom="modules_enseignables" libelle="Modules qu'il/elle peut enseigner"
-                        :valeurs="$enseignant?->modulesEnseignablesListe() ?? []" placeholder="Ex. Algèbre L1"
-                        aide="Modifiable aussi par l'enseignant lui-même depuis son espace." />
+                        :valeurs="$enseignant?->modulesEnseignablesListe() ?? []" placeholder="Ex. Algèbre L1" />
                 </div>
             </div>
         </div>
     </div>
 
     <div class="card shadow-sm mb-3">
-        <div class="card-header bg-transparent"><i class="bi bi-key"></i> Compte de connexion</div>
+        <div class="card-header bg-transparent"><i class="bi bi-envelope"></i> Coordonnées</div>
         <div class="card-body">
             <div class="row g-3">
                 <div class="col-md-6">
                     <label class="form-label">Email <span class="text-danger">*</span></label>
                     <input type="email" name="email" class="form-control" maxlength="150" value="{{ $v('email') }}" required>
-                    <div class="form-text">
-                        @if ($enseignant)
-                            Identifiant de connexion du compte lié.
-                        @else
-                            Un compte de connexion restreint (espace personnel uniquement) sera créé automatiquement avec cet email — un lien de définition de mot de passe lui sera envoyé.
-                        @endif
-                    </div>
                 </div>
                 <div class="col-md-6">
                     <label class="form-label">Téléphone</label>
@@ -107,18 +99,12 @@
                 <div class="col-md-6">
                     <x-repeteur-texte nom="emails_secondaires" libelle="Adresses mail secondaires" type="email"
                         :valeurs="$enseignant?->emailsSecondairesListe() ?? []" placeholder="autre.adresse@exemple.com"
-                        aide="En plus de l'email de connexion ci-dessus." />
+                        aide="En plus de l'email principal ci-dessus." />
                 </div>
                 <div class="col-md-6">
                     <x-repeteur-texte nom="contacts_secondaires" libelle="Contacts secondaires"
                         :valeurs="$enseignant?->contactsSecondairesListe() ?? []" placeholder="Ex. 70 00 00 00" :maxlength="50"
                         aide="En plus du téléphone ci-dessus." />
-                </div>
-                <div class="col-12">
-                    <div class="alert alert-info mb-0 small">
-                        <i class="bi bi-info-circle"></i>
-                        Un enseignant ne se connecte qu'à son propre espace personnel (profil + documents) — jamais à l'espace de gestion.
-                    </div>
                 </div>
             </div>
         </div>

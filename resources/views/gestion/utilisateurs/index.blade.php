@@ -10,13 +10,59 @@
     </a>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
+{{-- Filtres nom/rôle/email — demande explicite du client, même pattern que
+     resources/views/gestion/etudiants/index.blade.php. --}}
+<div class="card shadow-sm p-3 mb-3">
+    <form method="GET" action="{{ route('gestion.utilisateurs.index') }}" class="row g-2 align-items-end" id="formFiltresUtilisateurs">
+        <div class="col-md-4">
+            <label class="form-label small">Nom</label>
+            <input type="text" name="name" id="rechercheNomFiltreUtilisateurs" class="form-control" value="{{ request('name') }}">
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small">Rôle</label>
+            <select name="role" class="form-select filtre-auto">
+                <option value="">Tous</option>
+                @foreach ($roles as $slug => $nom)
+                    <option value="{{ $slug }}" @selected(request('role') === $slug)>{{ $nom }}</option>
+                @endforeach
+            </select>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small">Email</label>
+            <input type="text" name="email" id="rechercheEmailFiltreUtilisateurs" class="form-control" value="{{ request('email') }}">
+        </div>
+        <div class="col-12 d-flex gap-2">
+            <button type="submit" class="btn btn-primary" title="Filtrer"><i class="bi bi-search"></i> Filtrer</button>
+            @if (request()->hasAny(['name', 'role', 'email']))
+                <a href="{{ route('gestion.utilisateurs.index') }}" class="btn btn-outline-secondary" title="Réinitialiser les filtres">
+                    <i class="bi bi-arrow-clockwise"></i>
+                </a>
+            @endif
+        </div>
+    </form>
+</div>
+
+<script>
+    document.querySelectorAll('#formFiltresUtilisateurs .filtre-auto').forEach(function (select) {
+        select.addEventListener('change', function () {
+            document.getElementById('formFiltresUtilisateurs').submit();
+        });
+    });
+
+    ['rechercheNomFiltreUtilisateurs', 'rechercheEmailFiltreUtilisateurs'].forEach(function (id) {
+        var champ = document.getElementById(id);
+        if (! champ) {
+            return;
+        }
+        var delai;
+        champ.addEventListener('input', function () {
+            clearTimeout(delai);
+            delai = setTimeout(function () {
+                document.getElementById('formFiltresUtilisateurs').submit();
+            }, 600);
+        });
+    });
+</script>
 
 <div class="card shadow-sm">
     <div class="table-responsive">

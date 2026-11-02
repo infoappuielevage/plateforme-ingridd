@@ -128,13 +128,16 @@ class DossierRhValidationTest extends TestCase
         $this->assertFalse($enseignant->fresh()->estValide());
     }
 
-    public function test_un_dossier_enseignant_complet_peut_etre_valide_et_notifie_le_proprietaire(): void
+    /**
+     * MIROIR du test Personnel ci-dessus, SANS l'assertion de notification :
+     * un enseignant n'a plus aucun compte de connexion à notifier (demande
+     * explicite du client, voir le docblock de App\Models\Enseignant) —
+     * EnseignantController::valider() ne notifie donc plus personne.
+     */
+    public function test_un_dossier_enseignant_complet_peut_etre_valide(): void
     {
-        Notification::fake();
-
         $admin = User::factory()->admin()->create();
-        $compte = User::factory()->enseignant()->create();
-        $enseignant = Enseignant::factory()->create(['user_id' => $compte->id]);
+        $enseignant = Enseignant::factory()->create();
         EnseignantFichier::create([
             'enseignant_id' => $enseignant->id,
             'numero' => 1,
@@ -147,7 +150,5 @@ class DossierRhValidationTest extends TestCase
 
         $enseignant->refresh();
         $this->assertTrue($enseignant->estValide());
-
-        Notification::assertSentTo($compte, DossierRhValideNotification::class);
     }
 }

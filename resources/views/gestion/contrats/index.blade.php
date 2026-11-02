@@ -43,14 +43,6 @@
     </div>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 @unless ($corbeille)
     @include('gestion.contrats._onglets', ['categories' => $categories, 'typeContrat' => $typeContrat])
 @endunless

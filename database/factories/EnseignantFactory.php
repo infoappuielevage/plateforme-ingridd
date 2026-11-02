@@ -17,6 +17,7 @@ class EnseignantFactory extends Factory
             'prenoms' => fake()->firstName(),
             'email' => fake()->unique()->safeEmail(),
             'specialite' => fake()->word(),
+            'statut' => Enseignant::STATUT_EN_POSTE,
         ];
     }
 }

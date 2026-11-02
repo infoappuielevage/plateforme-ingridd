@@ -89,11 +89,57 @@ class ResourceAccess
         'fiches_renseignement' => 'Fiches de renseignement',
         'dossier_ingridd' => 'Dossier INGRIDD',
         'cahiers_pedagogiques' => 'Cahier pédagogique',
+        // "Autres documents" (demande explicite du client, "créer sur le
+        // menu une gestion des autres documents... extensible") — même
+        // séparation référentiel des types / dépôt des cases que
+        // "types_fiches_renseignement"/"fiches_renseignement" ci-dessus.
+        'types_autres_documents' => 'Types de documents divers',
+        'autres_documents' => 'Autres documents',
         // "Sessions de soutenance" (demande explicite du client, "un menu
         // pour la gestion des PV soutenance generale") — menu distinct de
         // "pv_soutenances" (un enregistrement par étudiant), voir le
         // docblock de App\Http\Controllers\SessionSoutenanceController.
         'sessions_soutenance' => 'Sessions de soutenance',
+        // Cinq nouveaux menus "annuels" façon États financiers (demande
+        // explicite du client : "comme pour la gestion des états financiers,
+        // j'ai besoin d'un menu pour la Gestion Classement du MESRI... Gestion
+        // Certificat de Salubrité... Gestion Visa de Publicité... Gestion des
+        // Assurances... Gestion OST (composé de la Visite médicale et la
+        // visite des locaux)") — chacun un droit distinct, même principe que
+        // "etats_financiers" ci-dessus, voir le docblock de
+        // App\Http\Controllers\ClassementMesriController et consorts.
+        'classement_mesri' => 'Classement du MESRI',
+        'certificats_salubrite' => 'Certificat de salubrité',
+        'visas_publicite' => 'Visa de publicité',
+        'assurances' => 'Assurances',
+        'ost' => 'OST (visite médicale et visite des locaux)',
+        // Gestion des courriers (arrivée/départ) et des notes d'information
+        // (demande explicite du client : "pour la gestion des couriers je ne
+        // veux pas que sa soit relier au document... Il y'a la gestion des
+        // courrier d'arrivé... et la gestion des courrier de depart") —
+        // remplace l'ancien mécanisme générique "épinglé Secrétariat" (codes
+        // TypeDocument COURRIER/NOTE_INFORMATION, voir le docblock de
+        // database/migrations/2026_11_03_000001_retirer_courrier_note_information_du_secretariat.php).
+        // Trois droits distincts (arrivée/départ/notes) car ce sont trois
+        // écrans séparés avec leurs propres contrôleurs, même principe que
+        // les cinq menus "annuels" ci-dessus.
+        'courriers_arrivee' => 'Courrier — Arrivée',
+        'courriers_depart' => 'Courrier — Départ',
+        'notes_information' => "Notes d'information",
+        // Sortie d'étude (demande explicite du client, "ajoute un menu pour
+        // les sorties d'étude") — remplace l'ancien mécanisme générique
+        // "épinglé Secrétariat" (code TypeDocument SORTIE_ETUDE, voir le
+        // docblock de 2026_11_05_000002_retirer_sortie_etude_du_secretariat.php),
+        // EXACT MIROIR structurel des cinq menus "annuels" ci-dessus (choix
+        // explicite du client, "registre annuel simple").
+        'sorties_etude' => "Sortie d'étude",
+        // Bilan des cours du soir / Candidats BTS — types trouvés sans
+        // écran dédié lors de l'audit du menu "Tous les documents" (demande
+        // explicite du client), confirmés vraiment nouveaux par le client,
+        // EXACT MIROIR structurel de 'sorties_etude' ci-dessus. Module
+        // renommé "en ligne" -> "du soir" (demande explicite du client).
+        'bilans_cours_soir' => 'Bilan des cours du soir',
+        'candidats_bts' => 'Candidats BTS',
         // Historique : toujours en lecture seule pour tout le monde, même
         // "admin" — seul le droit "Voir" a un effet ici (voir AuditLogResource).
         'audit_logs' => 'Historique (audit)',
@@ -183,7 +229,20 @@ class ResourceAccess
         'fiches_renseignement' => 'bi-file-earmark-text',
         'dossier_ingridd' => 'bi-archive-fill',
         'cahiers_pedagogiques' => 'bi-journal-bookmark-fill',
+        'types_autres_documents' => 'bi-folder2-open',
+        'autres_documents' => 'bi-files',
         'sessions_soutenance' => 'bi-calendar2-range-fill',
+        'classement_mesri' => 'bi-list-ol',
+        'certificats_salubrite' => 'bi-droplet-fill',
+        'visas_publicite' => 'bi-megaphone-fill',
+        'assurances' => 'bi-shield-check',
+        'ost' => 'bi-heart-pulse-fill',
+        'courriers_arrivee' => 'bi-inbox-fill',
+        'courriers_depart' => 'bi-send-fill',
+        'notes_information' => 'bi-info-circle-fill',
+        'sorties_etude' => 'bi-signpost-2-fill',
+        'bilans_cours_soir' => 'bi-moon-stars-fill',
+        'candidats_bts' => 'bi-person-badge-fill',
         'audit_logs' => 'bi-clock-history',
         'verrouillage_documents' => 'bi-lock',
         'alertes_rh' => 'bi-exclamation-diamond-fill',

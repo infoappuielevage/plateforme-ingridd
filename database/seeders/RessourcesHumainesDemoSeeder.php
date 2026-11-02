@@ -32,8 +32,11 @@ use Illuminate\Database\Seeder;
  *    'personnel_agent', toutes permissions à `false`, créé ici) : illustre
  *    le tableau de bord SIMPLIFIÉ (voir App\Http\Controllers\
  *    DashboardController::index(), ResourceAccess::roleADesDroits()).
- * 3. Comptes Enseignant démo : illustre l'espace dédié "/mon-espace" (voir
- *    App\Http\Controllers\Portail\PortailController).
+ * 3. Fiches Enseignant démo, SANS AUCUN compte de connexion (demande
+ *    explicite du client, voir le docblock de App\Models\Enseignant/
+ *    EnseignantController) : illustre aussi la distinction "en poste" /
+ *    "candidat à une vacation" (voir App\Models\Enseignant::STATUTS) — une
+ *    fiche de chaque statut.
  *
  * Les référentiels de pièces (Référentiels > Types de pièces personnel/
  * enseignant) doivent déjà être seedés (TypePiecePersonnelSeeder/
@@ -62,10 +65,17 @@ class RessourcesHumainesDemoSeeder extends Seeder
         'agent.courrier@ingridd.local' => ['Démo Agent courrier', 'Agent courrier'],
     ];
 
-    /** email => nom — comptes Enseignant démo (scénario 3). */
+    /**
+     * email => [nom, spécialité, statut] — fiches Enseignant démo (scénario
+     * 3), SANS AUCUN compte de connexion. `email` sert ici uniquement de clé
+     * de démonstration (identifiant lisible), PAS d'identifiant de connexion
+     * — contrairement aux scénarios 1/2 ci-dessus, voir le docblock de la
+     * classe. Une fiche de chaque statut (voir App\Models\Enseignant::STATUTS)
+     * pour illustrer le filtre de EnseignantController::index().
+     */
     protected const ENSEIGNANTS_DEMO = [
-        'enseignant.demo1@ingridd.local' => ['Démo Enseignant Un', 'Mathématiques'],
-        'enseignant.demo2@ingridd.local' => ['Démo Enseignant Deux', 'Informatique'],
+        'enseignant.demo1@ingridd.local' => ['Démo Enseignant Un', 'Mathématiques', Enseignant::STATUT_EN_POSTE],
+        'enseignant.demo2@ingridd.local' => ['Démo Enseignant Deux', 'Informatique', Enseignant::STATUT_CANDIDAT_VACATION],
     ];
 
     public function run(): void
@@ -156,21 +166,16 @@ class RessourcesHumainesDemoSeeder extends Seeder
     /** Scénario 3 — voir le docblock de la classe. */
     protected function creerEnseignantsDemo(): void
     {
-        foreach (self::ENSEIGNANTS_DEMO as $email => [$nom, $specialite]) {
-            $compte = User::query()->updateOrCreate(
-                ['email' => $email],
-                ['name' => $nom, 'password' => bcrypt(self::MOT_DE_PASSE), 'role' => User::ROLE_ENSEIGNANT]
-            );
-
+        foreach (self::ENSEIGNANTS_DEMO as $email => [$nom, $specialite, $statut]) {
             [$prenoms, $nomFamille] = $this->decouperNom($nom);
 
             Enseignant::query()->updateOrCreate(
-                ['user_id' => $compte->id],
+                ['email' => $email],
                 [
                     'nom' => $nomFamille,
                     'prenoms' => $prenoms,
-                    'email' => $compte->email,
                     'specialite' => $specialite,
+                    'statut' => $statut,
                 ]
             );
         }

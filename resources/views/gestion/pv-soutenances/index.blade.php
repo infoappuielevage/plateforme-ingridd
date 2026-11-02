@@ -34,6 +34,11 @@
             <a href="{{ route('gestion.pv-soutenances.export', request()->query()) }}" class="btn btn-outline-secondary">
                 <i class="bi bi-file-earmark-excel"></i> Exporter
             </a>
+            {{-- Demande explicite du client ("un onglet ou bouton pour qu'on
+                 puisse avoir les statistiques de soutenance"). --}}
+            <a href="{{ route('gestion.pv-soutenances.statistiques') }}" class="btn btn-outline-secondary">
+                <i class="bi bi-graph-up"></i> Statistiques
+            </a>
             @if (\App\Support\ResourceAccess::can('pv_soutenances', 'create'))
                 <a href="{{ route('gestion.pv-soutenances.import.formulaire') }}" class="btn btn-outline-secondary">
                     <i class="bi bi-file-earmark-arrow-up"></i> Importer
@@ -70,14 +75,6 @@
                 @endforeach
             </ul>
         @endif
-    </div>
-@endif
-
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
     </div>
 @endif
 

@@ -24,14 +24,6 @@
     </div>
 @endif
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 <div class="card shadow-sm" style="max-width: 620px;">
     <div class="card-body">
         <p>

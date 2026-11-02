@@ -10,14 +10,6 @@
     </a>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 @php $v = fn (string $champ, $defaut = null) => old($champ, $personnel->{$champ} ?? $defaut); @endphp
 
 <form method="POST"

@@ -163,7 +163,16 @@ class StatistiqueIngriddControllerTest extends TestCase
             ->assertSee('Voir les 2 année(s) précédente(s)');
     }
 
-    /** Sous le seuil, aucune année n'est repliée : pas de bouton "Voir plus" ni de second tbody. */
+    /**
+     * Sous le seuil, aucune année n'est repliée : pas de second tbody.
+     *
+     * Une seule assertion (pas de `data-lignes-repliees`) : la classe
+     * `.lignes-repliees-basculer` ne peut pas servir de second signal, le
+     * script délégué PARTAGÉ qui l'utilise (voir resources/views/layouts/
+     * gestion.blade.php) est présent dans le JS de CHAQUE page utilisant ce
+     * layout, bouton affiché ou non — chercher cette chaîne échouerait donc
+     * toujours, même quand le pied est bien absent.
+     */
     public function test_le_pied_voir_plus_est_absent_sous_le_seuil(): void
     {
         $admin = User::factory()->admin()->create();
@@ -172,7 +181,6 @@ class StatistiqueIngriddControllerTest extends TestCase
         $this->actingAs($admin)
             ->get(route('gestion.statistiques-ingridd.index'))
             ->assertOk()
-            ->assertDontSee('data-lignes-repliees', false)
-            ->assertDontSee('lignes-repliees-basculer', false);
+            ->assertDontSee('data-lignes-repliees', false);
     }
 }

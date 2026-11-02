@@ -131,6 +131,22 @@ return new class extends Migration
     /** Vrai si une contrainte de ce nom existe déjà sur la base courante — voir le commentaire au point d'appel dans up(). */
     protected function contrainteExiste(string $nom): bool
     {
+        // `information_schema.table_constraints` n'existe que sur
+        // MySQL/Postgres — absent sur SQLite (utilisé par la suite de
+        // tests, voir phpunit.xml : DB_CONNECTION=sqlite, :memory:), où
+        // cette requête échouait systématiquement ("no such table:
+        // information_schema.table_constraints"), faisant échouer la
+        // migration — et donc la quasi-totalité de la suite via
+        // RefreshDatabase — avant même d'atteindre un seul test. Or ce
+        // garde-fou n'a de sens que pour le problème qu'il résout (voir le
+        // commentaire au point d'appel : nom de contrainte AUTO-GÉNÉRÉ
+        // dépassant la limite MySQL de 64 caractères) : sur une base
+        // fraîchement migrée (SQLite de test, ou toute autre base que
+        // MySQL), la contrainte ne peut de toute façon jamais déjà exister.
+        if (DB::getDriverName() !== 'mysql') {
+            return false;
+        }
+
         return DB::table('information_schema.table_constraints')
             ->where('table_schema', DB::getDatabaseName())
             ->where('table_name', 'pv_soutenances')

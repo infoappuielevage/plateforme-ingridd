@@ -19,8 +19,8 @@ use Symfony\Component\HttpFoundation\Response;
  * Nécessaire en plus de la matrice App\Support\ResourceAccess (laissée
  * entièrement à "false" pour ce rôle, voir database/seeders/RoleSeeder.php) :
  * ResourceAccess ne protège QUE les écrans qui vérifient explicitement un
- * droit de ressource — tableau de bord, "Mon profil", notifications,
- * messagerie restent ouverts à N'IMPORTE QUEL utilisateur connecté, quel que
+ * droit de ressource — tableau de bord, "Mon profil", notifications
+ * restent ouverts à N'IMPORTE QUEL utilisateur connecté, quel que
  * soit son rôle (voir leurs contrôleurs respectifs, aucun abort_unless
  * ResourceAccess). Sans ce middleware, un enseignant pourrait donc malgré
  * tout consulter ces écrans génériques — ce blocage-ci coupe l'accès à TOUT

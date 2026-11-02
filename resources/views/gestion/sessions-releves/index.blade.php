@@ -43,14 +43,6 @@
     </div>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 {{-- Onglets par cycle — voir resources/views/gestion/sessions-deliberation/index.blade.php
      (identique, miroir volontaire de cet écran). --}}
 @unless ($corbeille)

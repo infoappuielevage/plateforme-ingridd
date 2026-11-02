@@ -469,41 +469,11 @@ class DashboardControllerTest extends TestCase
             ->assertViewHas('tableauDeBordSimplifie', false);
     }
 
-    /**
-     * "Mon dossier personnel" — demande explicite du client : la carte doit
-     * apparaître pour TOUT compte lié à une fiche Personnel, quel que soit
-     * son niveau de droit, et ne dépend JAMAIS de $tableauDeBordSimplifie.
-     */
-    public function test_la_carte_mon_dossier_personnel_saffiche_pour_tout_compte_lie(): void
-    {
-        Storage::fake('sauvegardes');
-
-        Role::query()->create([
-            'slug' => 'secretariat_avec_droits_carte',
-            'name' => 'Secrétariat',
-            'permissions' => ['documents' => ['view' => true, 'create' => false, 'edit' => false, 'delete' => false]],
-        ]);
-        $compte = User::factory()->create(['role' => 'secretariat_avec_droits_carte']);
-        $personnel = Personnel::factory()->create(['user_id' => $compte->id]);
-
-        $this->actingAs($compte)
-            ->get(route('gestion.dashboard'))
-            ->assertOk()
-            ->assertSee('Mon dossier personnel')
-            ->assertViewHas('monDossierPersonnel', fn ($monDossierPersonnel) => $monDossierPersonnel?->id === $personnel->id);
-    }
-
-    /** Un compte SANS fiche Personnel liée ne doit pas voir la carte "Mon dossier personnel". */
-    public function test_la_carte_mon_dossier_personnel_est_absente_sans_fiche_liee(): void
-    {
-        Storage::fake('sauvegardes');
-
-        $admin = User::factory()->admin()->create();
-
-        $this->actingAs($admin)
-            ->get(route('gestion.dashboard'))
-            ->assertOk()
-            ->assertDontSee('Mon dossier personnel')
-            ->assertViewHas('monDossierPersonnel', fn ($monDossierPersonnel) => $monDossierPersonnel === null);
-    }
+    // Les deux tests qui vérifiaient ici la carte "Mon dossier personnel"
+    // ont été retirés : cette carte (et le self-service "Mon dossier" dont
+    // elle faisait partie) a été supprimée (demande explicite du client,
+    // "retirer Mon dossier : les RH gèrent tout" — voir le docblock de
+    // App\Http\Controllers\DashboardController::index() et l'ancien
+    // App\Http\Controllers\MonDossierPersonnelController, supprimé).
+    // $tableauDeBordSimplifie (testé ci-dessus) reste, lui, inchangé.
 }

@@ -2,15 +2,24 @@
 
 namespace App\Console\Commands;
 
+use App\Http\Controllers\AssuranceController;
+use App\Http\Controllers\BilanCoursSoirController;
 use App\Http\Controllers\CahierPedagogiqueController;
+use App\Http\Controllers\CandidatBtsController;
+use App\Http\Controllers\CertificatSalubriteController;
 use App\Http\Controllers\ChampSupplementaireController;
+use App\Http\Controllers\ClassementMesriController;
 use App\Http\Controllers\ConseilController;
 use App\Http\Controllers\ContratController;
+use App\Http\Controllers\CourrierArriveeController;
+use App\Http\Controllers\CourrierDepartController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\DossierIngriddController;
 use App\Http\Controllers\EtatFinancierController;
 use App\Http\Controllers\EtudiantController;
 use App\Http\Controllers\ListeFinanceEtudiantController;
+use App\Http\Controllers\NoteInformationController;
+use App\Http\Controllers\OstController;
 use App\Http\Controllers\ProgrammeController;
 use App\Http\Controllers\PvSoutenanceController;
 use App\Http\Controllers\RecetteDossierController;
@@ -20,11 +29,13 @@ use App\Http\Controllers\ReunionController;
 use App\Http\Controllers\SessionDeliberationController;
 use App\Http\Controllers\SessionReleveController;
 use App\Http\Controllers\SessionSoutenanceController;
+use App\Http\Controllers\SortieEtudeController;
 use App\Http\Controllers\SyllabusController;
 use App\Http\Controllers\TypeContratController;
 use App\Http\Controllers\TypeDepenseController;
 use App\Http\Controllers\TypeDocumentController;
 use App\Http\Controllers\TypePieceEtudiantController;
+use App\Http\Controllers\VisaPubliciteController;
 use App\Models\Parametre;
 use App\Models\User;
 use App\Notifications\PurgeCorbeillesNotification;
@@ -160,6 +171,36 @@ class PurgerCorbeilles extends Command
             // absents de cette liste malgré leur propre corbeille.
             'Dossier INGRIDD' => fn () => app(DossierIngriddController::class)->purgerAnciennes($jours),
             'Cahier pédagogique' => fn () => app(CahierPedagogiqueController::class)->purgerAnciennes($jours),
+            // Cinq nouveaux menus "annuels" façon États financiers — demande
+            // explicite du client, voir le docblock de
+            // App\Http\Controllers\ClassementMesriController et consorts.
+            // MÊME PRINCIPE que "États financiers" plus haut (un seul
+            // fichier par enregistrement, sauf OST qui en a deux).
+            'Classement du MESRI' => fn () => app(ClassementMesriController::class)->purgerAnciennes($jours),
+            'Certificat de salubrité' => fn () => app(CertificatSalubriteController::class)->purgerAnciennes($jours),
+            'Visa de publicité' => fn () => app(VisaPubliciteController::class)->purgerAnciennes($jours),
+            'Assurances' => fn () => app(AssuranceController::class)->purgerAnciennes($jours),
+            'OST' => fn () => app(OstController::class)->purgerAnciennes($jours),
+            // Gestion des courriers (arrivée/départ) et des notes
+            // d'information — demande explicite du client, voir le docblock
+            // d'App\Http\Controllers\CourrierArriveeController et consorts.
+            // Remplace les anciens appels (retirés) aux méthodes génériques
+            // de documents pour les codes TypeDocument COURRIER/
+            // NOTE_INFORMATION, devenues sans objet pour ce nouveau registre
+            // dédié (qui n'a plus de document du tout).
+            'Courrier — Arrivée' => fn () => app(CourrierArriveeController::class)->purgerAnciennes($jours),
+            'Courrier — Départ' => fn () => app(CourrierDepartController::class)->purgerAnciennes($jours),
+            "Notes d'information" => fn () => app(NoteInformationController::class)->purgerAnciennes($jours),
+            // Sortie d'étude — demande explicite du client ("ajoute un menu
+            // pour les sorties d'étude"), EXACT MIROIR de "Classement du
+            // MESRI" ci-dessus (voir le docblock
+            // d'App\Http\Controllers\SortieEtudeController).
+            "Sortie d'étude" => fn () => app(SortieEtudeController::class)->purgerAnciennes($jours),
+            // Bilan des cours du soir (renommé depuis "en ligne") /
+            // Candidats BTS — audit du menu "Tous les documents", EXACT
+            // MIROIR de "Sortie d'étude" ci-dessus.
+            'Bilan des cours du soir' => fn () => app(BilanCoursSoirController::class)->purgerAnciennes($jours),
+            'Candidats BTS' => fn () => app(CandidatBtsController::class)->purgerAnciennes($jours),
         ];
 
         $supprimesTotal = 0;

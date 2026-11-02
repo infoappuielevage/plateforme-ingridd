@@ -16,6 +16,7 @@
             <h1 class="h3 mb-0">{{ $enseignant->nomComplet() }}</h1>
             <p class="text-muted small mb-0">
                 {{ $enseignant->specialite ?? 'Spécialité non précisée' }}
+                <span class="badge text-bg-light border ms-1">{{ $enseignant->statutLibelle() }}</span>
                 @if ($enseignant->gradeLibelle())
                     <span class="badge text-bg-secondary ms-1">{{ $enseignant->gradeLibelle() }}</span>
                 @endif
@@ -34,43 +35,31 @@
     </div>
 </div>
 
-@if (session('succes'))
-    <div class="alert alert-success">{{ session('succes') }}</div>
-@endif
-
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 @php
     $peutModifier = \App\Support\ResourceAccess::can('enseignants', 'edit');
     $peutSupprimer = \App\Support\ResourceAccess::can('enseignants', 'delete');
 @endphp
 
 <div class="row g-3 mb-3">
-    <div class="col-lg-6">
-        <div class="card shadow-sm h-100">
+    <div class="col-12">
+        <div class="card shadow-sm">
             <div class="card-header bg-transparent"><i class="bi bi-person-lines-fill"></i> Informations personnelles</div>
             <div class="card-body">
                 <dl class="row mb-0 small">
-                    <dt class="col-5">Email</dt><dd class="col-7">{{ $enseignant->email }}</dd>
+                    <dt class="col-sm-3">Email</dt><dd class="col-sm-9">{{ $enseignant->email }}</dd>
                     @if ($enseignant->emailsSecondairesListe())
-                        <dt class="col-5">Autres adresses mail</dt>
-                        <dd class="col-7">{{ implode(', ', $enseignant->emailsSecondairesListe()) }}</dd>
+                        <dt class="col-sm-3">Autres adresses mail</dt>
+                        <dd class="col-sm-9">{{ implode(', ', $enseignant->emailsSecondairesListe()) }}</dd>
                     @endif
-                    <dt class="col-5">Téléphone</dt><dd class="col-7">{{ $enseignant->telephone ?? '—' }}</dd>
+                    <dt class="col-sm-3">Téléphone</dt><dd class="col-sm-9">{{ $enseignant->telephone ?? '—' }}</dd>
                     @if ($enseignant->contactsSecondairesListe())
-                        <dt class="col-5">Autres contacts</dt>
-                        <dd class="col-7">{{ implode(', ', $enseignant->contactsSecondairesListe()) }}</dd>
+                        <dt class="col-sm-3">Autres contacts</dt>
+                        <dd class="col-sm-9">{{ implode(', ', $enseignant->contactsSecondairesListe()) }}</dd>
                     @endif
-                    <dt class="col-5">Date de naissance</dt><dd class="col-7">{{ $enseignant->date_naissance?->format('d/m/Y') ?? '—' }}</dd>
-                    <dt class="col-5">Lieu de naissance</dt><dd class="col-7">{{ $enseignant->lieu_naissance ?? '—' }}</dd>
-                    <dt class="col-5">Adresse</dt><dd class="col-7">{{ $enseignant->adresse ?? '—' }}</dd>
-                    <dt class="col-5">Date d'embauche</dt><dd class="col-7">{{ $enseignant->date_embauche?->format('d/m/Y') ?? '—' }}</dd>
+                    <dt class="col-sm-3">Date de naissance</dt><dd class="col-sm-9">{{ $enseignant->date_naissance?->format('d/m/Y') ?? '—' }}</dd>
+                    <dt class="col-sm-3">Lieu de naissance</dt><dd class="col-sm-9">{{ $enseignant->lieu_naissance ?? '—' }}</dd>
+                    <dt class="col-sm-3">Adresse</dt><dd class="col-sm-9">{{ $enseignant->adresse ?? '—' }}</dd>
+                    <dt class="col-sm-3">Date d'embauche</dt><dd class="col-sm-9">{{ $enseignant->date_embauche?->format('d/m/Y') ?? '—' }}</dd>
                 </dl>
                 @if ($enseignant->modules_enseignables)
                     <hr>
@@ -81,40 +70,10 @@
                         @endforeach
                     </div>
                 @endif
-            </div>
-        </div>
-    </div>
-    <div class="col-lg-6">
-        <div class="card shadow-sm h-100">
-            <div class="card-header bg-transparent"><i class="bi bi-key"></i> Compte de connexion</div>
-            <div class="card-body">
-                @if ($enseignant->utilisateur)
-                    <dl class="row mb-3 small">
-                        <dt class="col-5">Accès</dt>
-                        <dd class="col-7">Espace personnel uniquement</dd>
-                        <dt class="col-5">Statut</dt>
-                        <dd class="col-7">
-                            @if ($enseignant->utilisateur->estBloque())
-                                <span class="badge text-bg-danger">Bloqué</span>
-                            @else
-                                <span class="badge text-bg-success">Actif</span>
-                            @endif
-                        </dd>
-                        <dt class="col-5">Dernière connexion</dt>
-                        <dd class="col-7">{{ $enseignant->utilisateur->derniere_connexion_at?->format('d/m/Y H:i') ?? 'Jamais' }}</dd>
-                    </dl>
-                    @if ($peutModifier)
-                        <form method="POST" action="{{ route('gestion.enseignants.renvoyer-invitation', $enseignant->id) }}"
-                              onsubmit="return confirm('Envoyer un nouveau lien de définition de mot de passe ?');">
-                            @csrf
-                            <button type="submit" class="btn btn-sm btn-outline-secondary">
-                                <i class="bi bi-envelope-paper"></i> Renvoyer le lien de définition de mot de passe
-                            </button>
-                        </form>
-                    @endif
-                @else
-                    <p class="text-danger small mb-0">Aucun compte de connexion n'est rattaché à cette fiche.</p>
-                @endif
+                <div class="alert alert-info mt-3 mb-0 small">
+                    <i class="bi bi-info-circle"></i>
+                    Un enseignant n'a aucun compte de connexion — les Ressources humaines déposent/retirent elles-mêmes les pièces de ce dossier.
+                </div>
             </div>
         </div>
     </div>
@@ -182,7 +141,7 @@
     @if ($peutModifier)
         <div class="card-footer bg-transparent">
             <div class="form-text mb-0">
-                Taille maximale par fichier : {{ $tailleMaxMo }} Mo. L'enseignant peut aussi déposer lui-même ces pièces depuis son espace personnel.
+                Taille maximale par fichier : {{ $tailleMaxMo }} Mo.
             </div>
         </div>
     @endif

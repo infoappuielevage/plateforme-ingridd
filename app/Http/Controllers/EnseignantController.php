@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ListeTriable;
 use App\Models\AuditLog;
 use App\Models\Document;
 use App\Models\Enseignant;
@@ -10,20 +11,14 @@ use App\Models\Grade;
 use App\Models\Parametre;
 use App\Models\TypeDocument;
 use App\Models\TypePieceEnseignant;
-use App\Models\User;
-use App\Notifications\CompteCreeNotification;
-use App\Notifications\DossierRhValideNotification;
-use App\Notifications\MotDePasseReinitialiseParAdminNotification;
 use App\Support\AlerteDossierRh;
 use App\Support\ResourceAccess;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Password as BrokerMotDePasse;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 /**
@@ -32,18 +27,27 @@ use Illuminate\Validation\Rule;
  * détail des choix communs). Module séparé (demande explicite du client,
  * deux modules distincts).
  *
- * SEULE différence de fond avec Personnel : le compte créé ici a TOUJOURS
- * le rôle App\Models\User::ROLE_ENSEIGNANT (jamais de choix dans le
- * formulaire, contrairement à Personnel) — demande explicite du client,
- * "les enseignants pourront seulement se connecter à leur compte pour
- * intégrer leur document ou pour actualiser les informations de leur
- * compte ou pour télécharger un document". Ce rôle n'ouvre jamais l'espace
- * de gestion (voir App\Http\Middleware\RedirigerEnseignantVersPortail) : la
- * personne n'accède qu'à son propre espace restreint, voir
- * App\Http\Controllers\Portail\PortailController.
+ * SEULE différence de fond avec Personnel : un enseignant n'a JAMAIS de
+ * compte de connexion, ni créé automatiquement ni lié à un compte existant
+ * (contrairement à Personnel, voir App\Models\Personnel::$compte_cree_automatiquement)
+ * — demande explicite du client : "dans la gestion des enseignants,
+ * j'aimerais que ça reste en interne au lieu qu'on ouvre un compte pour eux,
+ * que ce soit les ressources humaines qui gèrent ces documents". C'est donc
+ * TOUJOURS depuis cet écran de gestion (jamais depuis un espace personnel,
+ * qui n'existe plus pour ce module) que les pièces du dossier sont
+ * déposées/retirées — voir uploaderFichier()/supprimerFichier() ci-dessous.
+ * Voir la migration 2026_10_31_000011_retirer_comptes_enseignants.php, qui a
+ * retiré la colonne `enseignants.user_id` (et supprimé les comptes qui
+ * existaient avant ce changement).
+ *
+ * `statut` (voir App\Models\Enseignant::STATUTS) distingue un enseignant
+ * réellement EN POSTE d'un simple CANDIDAT à une vacation — demande
+ * explicite du client, filtrable depuis index() ci-dessous.
  */
 class EnseignantController extends Controller
 {
+    use ListeTriable;
+
     protected const TYPES_PHOTO_ACCEPTES = ['image/png', 'image/jpeg', 'image/webp'];
 
     public function __construct()
@@ -51,13 +55,47 @@ class EnseignantController extends Controller
         abort_unless(ResourceAccess::can('enseignants', 'view'), 403);
     }
 
+    /** MIROIR de PersonnelController::colonnesTriables() — voir son docblock. "grade" trie sur le libellé du référentiel lié (jointure), pas sur `grade_id` qui n'a pas de sens pour la personne qui consulte la liste. */
+    protected function colonnesTriables(): array
+    {
+        return [
+            'nom' => function (Builder $query, string $direction) {
+                $query->orderBy('nom', $direction)->orderBy('prenoms', $direction);
+            },
+            'specialite' => 'specialite',
+            'grade' => function (Builder $query, string $direction) {
+                $query->leftJoin('grades', 'grades.id', '=', 'enseignants.grade_id')
+                    ->orderBy('grades.ordre', $direction)
+                    ->select('enseignants.*');
+            },
+            'date_embauche' => 'date_embauche',
+            'valide' => 'valide_le',
+        ];
+    }
+
     public function index(Request $request): View
     {
         $corbeille = $request->boolean('corbeille');
 
+        // Filtre "grade" — demande explicite du client ("ajoute d'autre
+        // filtres... pour faciliter les recherches"), en plus du filtre
+        // "statut" déjà existant.
+        $gradeFiltre = $request->integer('grade_id') ?: null;
+
+        // Filtre "validation" — MIROIR du même filtre sur Personnel (voir
+        // PersonnelController::index()).
+        $valideFiltre = $request->string('valide')->toString();
+
+        $triResolu = $this->resoudreTri($request, $this->colonnesTriables(), 'nom');
+
         $requete = Enseignant::query()
-            ->with('utilisateur')
             ->when($corbeille, fn ($q) => $q->onlyTrashed())
+            // Filtre "en poste" / "candidat à une vacation" — demande
+            // explicite du client, voir App\Models\Enseignant::STATUTS.
+            ->when($request->filled('statut'), fn ($q) => $q->where('statut', $request->string('statut')))
+            ->when($gradeFiltre, fn ($q) => $q->where('grade_id', $gradeFiltre))
+            ->when($valideFiltre === '1', fn ($q) => $q->whereNotNull('valide_le'))
+            ->when($valideFiltre === '0', fn ($q) => $q->whereNull('valide_le'))
             ->when($request->filled('recherche'), function ($q) use ($request) {
                 $terme = $request->string('recherche');
                 $q->where(function ($q2) use ($terme) {
@@ -66,8 +104,9 @@ class EnseignantController extends Controller
                         ->orWhere('email', 'like', "%{$terme}%")
                         ->orWhere('specialite', 'like', "%{$terme}%");
                 });
-            })
-            ->orderBy('nom')->orderBy('prenoms');
+            });
+
+        $this->appliquerTri($requete, $this->colonnesTriables(), $triResolu);
 
         $enseignants = $requete->paginate(8)->withQueryString();
 
@@ -75,6 +114,12 @@ class EnseignantController extends Controller
             'enseignants' => $enseignants,
             'corbeille' => $corbeille,
             'corbeillePeutEtreVidee' => $corbeille && Enseignant::onlyTrashed()->exists(),
+            'statutActuel' => $request->string('statut')->toString(),
+            'gradeFiltre' => $gradeFiltre,
+            'valideFiltre' => $valideFiltre,
+            'grades' => Grade::query()->orderBy('ordre')->get(),
+            'triActuel' => $triResolu[0],
+            'directionActuelle' => $triResolu[1],
         ]);
     }
 
@@ -94,17 +139,12 @@ class EnseignantController extends Controller
         $fichierPhoto = $request->file('photo');
         unset($donnees['photo']);
 
+        $donnees['created_by'] = Auth::id();
+
+        // Plus de création de compte ici (voir le docblock de la classe) —
+        // la transaction ne couvre donc plus que la fiche + ses cases de
+        // pièces, pas un compte à créer en même temps.
         $enseignant = DB::transaction(function () use ($donnees, $fichierPhoto) {
-            $utilisateur = User::create([
-                'name' => trim("{$donnees['prenoms']} {$donnees['nom']}"),
-                'email' => $donnees['email'],
-                'password' => Hash::make(Str::random(40)),
-                'role' => User::ROLE_ENSEIGNANT,
-            ]);
-
-            $donnees['user_id'] = $utilisateur->id;
-            $donnees['created_by'] = Auth::id();
-
             $enseignant = Enseignant::create($donnees);
 
             if ($fichierPhoto) {
@@ -116,16 +156,14 @@ class EnseignantController extends Controller
             return $enseignant;
         });
 
-        $this->envoyerInvitation($enseignant);
-
         return redirect()
             ->route('gestion.enseignants.show', $enseignant)
-            ->with('succes', 'Fiche enseignant créée. Un lien de définition de mot de passe a été envoyé à '.$enseignant->email.'.');
+            ->with('succes', 'Fiche enseignant créée.');
     }
 
     public function show(Enseignant $enseignant): View
     {
-        $enseignant->load(['utilisateur', 'fichiers.document', 'fichiers.typePieceEnseignant']);
+        $enseignant->load(['fichiers.document', 'fichiers.typePieceEnseignant']);
 
         $fichiers = $enseignant->fichiers->sortBy(fn (EnseignantFichier $f) => $f->typePieceEnseignant?->ordre ?? PHP_INT_MAX);
 
@@ -143,14 +181,7 @@ class EnseignantController extends Controller
         return view('gestion.enseignants.form', ['enseignant' => $enseignant, 'grades' => $this->gradesDisponibles($enseignant)]);
     }
 
-    /**
-     * Grades actifs + le grade actuel de la fiche même s'il est devenu
-     * inactif entre-temps — MIROIR EXACT de App\Http\Controllers\Portail\
-     * PortailController::gradesDisponibles(), voir son docblock (même
-     * raison : volontairement dupliquée plutôt que partagée entre les deux
-     * contrôleurs, chacun vérifiant des droits d'accès complètement
-     * différents, voir le docblock de creerDocumentDepose() plus bas).
-     */
+    /** Grades actifs + le grade actuel de la fiche même s'il est devenu inactif entre-temps — même principe que PersonnelController pour un champ référentiel comparable. */
     protected function gradesDisponibles(?Enseignant $enseignant): \Illuminate\Database\Eloquent\Collection
     {
         return Grade::query()
@@ -178,14 +209,6 @@ class EnseignantController extends Controller
                 \Illuminate\Support\Facades\Storage::disk('public')->delete($ancienne);
             }
         }
-
-        // Le rôle du compte reste TOUJOURS "enseignant" ici (jamais
-        // modifiable depuis ce formulaire, voir le docblock de la classe) —
-        // seuls le nom/l'email sont synchronisés.
-        $enseignant->utilisateur?->update([
-            'name' => $enseignant->nomComplet(),
-            'email' => $enseignant->email,
-        ]);
 
         return redirect()->route('gestion.enseignants.show', $enseignant)->with('succes', 'Fiche enseignant modifiée.');
     }
@@ -223,12 +246,7 @@ class EnseignantController extends Controller
             }
         }
 
-        $utilisateurId = $enseignantTrouve->user_id;
         $enseignantTrouve->forceDelete();
-
-        if ($utilisateurId) {
-            User::query()->find($utilisateurId)?->delete();
-        }
 
         return redirect()->route('gestion.enseignants.index', ['corbeille' => 1])->with('succes', 'Fiche enseignant supprimée définitivement.');
     }
@@ -246,54 +264,12 @@ class EnseignantController extends Controller
                 }
             }
 
-            $utilisateurId = $enseignant->user_id;
             $enseignant->forceDelete();
-
-            if ($utilisateurId) {
-                User::query()->find($utilisateurId)?->delete();
-            }
         }
 
         return redirect()
             ->route('gestion.enseignants.index', ['corbeille' => 1])
             ->with('succes', $enseignants->count().' fiche(s) enseignant supprimée(s) définitivement.');
-    }
-
-    public function renvoyerInvitation(Enseignant $enseignant): RedirectResponse
-    {
-        abort_unless(ResourceAccess::can('enseignants', 'edit'), 403);
-        abort_unless($enseignant->user_id, 404, 'Cette fiche n\'a pas de compte de connexion.');
-
-        $this->envoyerInvitation($enseignant, reenvoi: true);
-
-        return back()->with('succes', "Lien envoyé à {$enseignant->email}.");
-    }
-
-    /**
-     * MÊME PRINCIPE que PersonnelController::envoyerInvitation() : on envoie
-     * au compte lié (`$enseignant->utilisateur->email`), jamais à
-     * `$enseignant->email` directement, car seul l'email réellement
-     * enregistré sur la ligne `users` peut être reconnu par le broker.
-     */
-    protected function envoyerInvitation(Enseignant $enseignant, bool $reenvoi = false): void
-    {
-        $compte = $enseignant->utilisateur;
-
-        BrokerMotDePasse::sendResetLink(['email' => $compte?->email ?? $enseignant->email]);
-
-        if ($compte) {
-            $compte->notify($reenvoi ? new MotDePasseReinitialiseParAdminNotification : new CompteCreeNotification);
-        }
-
-        AuditLog::create([
-            'user_id' => Auth::id(),
-            'user_name' => Auth::user()?->name,
-            'action' => $reenvoi ? 'invitation_enseignant_renvoyee' : 'invitation_enseignant_envoyee',
-            'model_type' => Enseignant::class,
-            'model_id' => $enseignant->id,
-            'resume' => ($reenvoi ? 'Lien de définition de mot de passe renvoyé à ' : 'Compte créé, lien de définition de mot de passe envoyé à ')
-                .$enseignant->nomComplet()." ({$enseignant->email}) par ".(Auth::user()?->name ?? 'le système'),
-        ]);
     }
 
     protected function creerCasesIdentite(Enseignant $enseignant): void
@@ -315,17 +291,10 @@ class EnseignantController extends Controller
     }
 
     /**
-     * Dépose (ou remplace) le fichier d'une case, depuis l'écran de gestion
-     * (un administrateur) — voir
-     * App\Http\Controllers\Portail\PortailController::uploaderFichier()
-     * pour le dépôt par l'enseignant lui-même depuis son propre espace,
-     * MÊME LOGIQUE de création de App\Models\Document mais VOLONTAIREMENT
-     * DUPLIQUÉE là-bas plutôt que réutilisée ici (creerDocumentDepose()
-     * ci-dessous reste protected) : les deux contrôleurs vérifient des
-     * droits d'accès complètement différents — ResourceAccess ici,
-     * propriété de la fiche là-bas — les faire dépendre l'un de l'autre
-     * risquerait de faire fuiter (ou de bloquer par erreur) l'un des deux
-     * contrôles dans le contexte de l'autre.
+     * Dépose (ou remplace) le fichier d'une case — depuis cet écran de
+     * gestion UNIQUEMENT (voir le docblock de la classe : un enseignant n'a
+     * plus d'espace personnel d'où déposer lui-même ses pièces, c'est
+     * désormais toujours les Ressources humaines qui s'en chargent ici).
      */
     public function uploaderFichier(Request $request, Enseignant $enseignant, EnseignantFichier $fichier): RedirectResponse
     {
@@ -384,8 +353,6 @@ class EnseignantController extends Controller
             'resume' => "Dossier enseignant de {$enseignant->nomComplet()} validé",
         ]);
 
-        $enseignant->utilisateur?->notify(new DossierRhValideNotification($enseignant));
-
         return back()->with('succes', 'Dossier validé.');
     }
 
@@ -411,7 +378,7 @@ class EnseignantController extends Controller
         return back()->with('succes', 'Validation annulée.');
     }
 
-    /** $uploadePar en paramètre (plutôt que Auth::id() en dur) uniquement pour rester cohérent avec le $uploadePar équivalent de PortailController — jamais appelée depuis là-bas (voir le docblock d'uploaderFichier() ci-dessus). */
+    /** $uploadePar en paramètre (plutôt que Auth::id() en dur) — même convention que les autres contrôleurs "dossier" du module Ressources humaines (voir PersonnelController). */
     protected function creerDocumentDepose(Request $request, Enseignant $enseignant, EnseignantFichier $fichier, ?int $uploadePar): Document
     {
         $type = TypeDocument::query()->where('code', 'DOSSIER_ENSEIGNANT')->first();
@@ -481,8 +448,12 @@ class EnseignantController extends Controller
             'email' => [
                 'required', 'email', 'max:150',
                 Rule::unique('enseignants', 'email')->ignore($enseignant?->id),
-                Rule::unique('users', 'email')->ignore($enseignant?->user_id),
             ],
+            // "en poste" / "candidat à une vacation" — demande explicite du
+            // client, voir App\Models\Enseignant::STATUTS. `in()` plutôt
+            // qu'un simple `string` : ce champ est un select, pas du texte
+            // libre.
+            'statut' => ['required', Rule::in(array_keys(\App\Models\Enseignant::STATUTS))],
             'emails_secondaires' => ['nullable', 'array'],
             'emails_secondaires.*' => ['nullable', 'email', 'max:150'],
             'telephone' => ['nullable', 'string', 'max:50'],
@@ -492,16 +463,11 @@ class EnseignantController extends Controller
             'lieu_naissance' => ['nullable', 'string', 'max:150'],
             'adresse' => ['nullable', 'string', 'max:255'],
             'specialite' => ['nullable', 'string', 'max:150'],
-            // `grade_id` : CONTRAIREMENT au choix initial (texte libre
-            // réservé à l'administration), l'enseignant peut désormais le
-            // choisir lui-même dans la liste déroulante — voir le docblock
-            // de 2026_10_30_000002_remplacer_grade_texte_par_grade_id_sur_enseignants.php
-            // et de PortailController::profilMettreAJour(). Reste modifiable
-            // ici en cas de correction par l'administration.
+            // `grade_id` : liste déroulante (référentiel App\Models\Grade,
+            // voir le docblock de
+            // 2026_10_30_000002_remplacer_grade_texte_par_grade_id_sur_enseignants.php)
+            // — renseigné/modifié ici par les Ressources humaines.
             'grade_id' => ['nullable', Rule::exists('grades', 'id')],
-            // `modules_enseignables` : déclaré par l'enseignant lui-même
-            // (voir PortailController::profilMettreAJour()), modifiable
-            // aussi ici en cas de correction par l'administration.
             'modules_enseignables' => ['nullable', 'array'],
             'modules_enseignables.*' => ['nullable', 'string', 'max:150'],
             'date_embauche' => ['nullable', 'date'],

@@ -44,30 +44,29 @@
     </div>
 </div>
 
-@if (session('succes'))
-    <div class="alert alert-success">{{ session('succes') }}</div>
-@endif
-
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 <div class="card shadow-sm p-3 mb-3">
-    <form method="GET" action="{{ route('gestion.personnel.index') }}" class="row g-2 align-items-end form-filtres-auto">
+    {{-- Filtres — demande explicite du client ("ajoute d'autre filtres...
+         pour faciliter les recherches") : par état de validation du
+         dossier, en plus de la recherche déjà existante. --}}
+    <form method="GET" id="formFiltresPersonnel" action="{{ route('gestion.personnel.index') }}" class="row g-2 align-items-end form-filtres-auto">
         @if ($corbeille)
             <input type="hidden" name="corbeille" value="1">
         @endif
-        <div class="col-md-6">
-            <label class="form-label small">Recherche (nom, prénoms, email, fonction)</label>
-            <input type="text" name="recherche" class="form-control" value="{{ request('recherche') }}">
+        <div class="col-md-3">
+            <label class="form-label small">Validation</label>
+            <select name="valide" class="form-select filtre-auto-personnel">
+                <option value="">Toutes</option>
+                <option value="1" @selected($valideFiltre === '1')>Validé</option>
+                <option value="0" @selected($valideFiltre === '0')>Non validé</option>
+            </select>
         </div>
-        <div class="col-12 d-flex gap-2">
+        <div class="col-md-5">
+            <label class="form-label small">Recherche (nom, prénoms, email, fonction)</label>
+            <input type="text" name="recherche" id="rechercheFiltrePersonnel" class="form-control" value="{{ request('recherche') }}">
+        </div>
+        <div class="col-md-4 d-flex gap-2">
             <button type="submit" class="btn btn-primary" title="Filtrer"><i class="bi bi-search"></i> Filtrer</button>
-            @if (request()->filled('recherche'))
+            @if (request()->filled('recherche') || $valideFiltre !== '')
                 <a href="{{ route('gestion.personnel.index', $corbeille ? ['corbeille' => 1] : []) }}"
                    class="btn btn-outline-secondary" title="Réinitialiser les filtres">
                     <i class="bi bi-arrow-clockwise"></i>
@@ -82,10 +81,11 @@
         <table class="table table-hover align-middle mb-0">
             <thead>
                 <tr>
-                    <th>Nom et prénoms</th>
-                    <th>Fonction</th>
+                    <x-th-triable cle="nom" libelle="Nom et prénoms" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.personnel.index" :parametres="$corbeille ? ['corbeille' => 1] : []" />
+                    <x-th-triable cle="fonction" libelle="Fonction" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.personnel.index" :parametres="$corbeille ? ['corbeille' => 1] : []" />
                     <th>Email</th>
                     <th>Compte / rôle</th>
+                    <x-th-triable cle="valide" libelle="Validation" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.personnel.index" :parametres="$corbeille ? ['corbeille' => 1] : []" />
                     <th class="text-end">Actions</th>
                 </tr>
             </thead>
@@ -100,6 +100,13 @@
                                 {{ \App\Models\User::libellesRoles()[$item->utilisateur->role] ?? $item->utilisateur->role }}
                             @else
                                 <span class="text-danger">Aucun compte</span>
+                            @endif
+                        </td>
+                        <td>
+                            @if ($item->valide_le)
+                                <span class="badge text-bg-success">Validé</span>
+                            @else
+                                <span class="badge text-bg-secondary">Non validé</span>
                             @endif
                         </td>
                         <td class="text-end">
@@ -148,7 +155,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="5">
+                        <td colspan="6">
                             <div class="empty-state text-center py-5">
                                 <i class="bi bi-person-badge fs-1 text-muted"></i>
                                 <p class="text-muted mb-0">
@@ -168,4 +175,28 @@
         </div>
     @endif
 </div>
+@endsection
+
+@section('scripts')
+    {{-- Filtres auto-filtrants — EXACT MIROIR de
+         resources/views/gestion/classement-mesri/index.blade.php. --}}
+    <script>
+        (function () {
+            const formulaire = document.getElementById('formFiltresPersonnel');
+            if (! formulaire) return;
+
+            formulaire.querySelectorAll('.filtre-auto-personnel').forEach(function (champ) {
+                champ.addEventListener('change', function () { formulaire.submit(); });
+            });
+
+            const champRecherche = document.getElementById('rechercheFiltrePersonnel');
+            if (champRecherche) {
+                let delai;
+                champRecherche.addEventListener('input', function () {
+                    clearTimeout(delai);
+                    delai = setTimeout(function () { formulaire.submit(); }, 600);
+                });
+            }
+        })();
+    </script>
 @endsection

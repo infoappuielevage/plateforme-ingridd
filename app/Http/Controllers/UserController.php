@@ -39,7 +39,19 @@ class UserController extends Controller
         $colonnesTriables = $this->colonnesTriables();
         $triResolu = $this->resoudreTri($request, $colonnesTriables, 'name', 'asc');
 
-        $requete = User::query();
+        // Filtres nom/rôle/email — demande explicite du client ("avoir une
+        // filtre en fonction du nom, role, email"), même pattern que
+        // App\Http\Controllers\EtudiantController (->when(filled(...))).
+        $requete = User::query()
+            ->when($request->filled('name'), function ($q) use ($request) {
+                $q->where('name', 'like', '%'.$request->string('name').'%');
+            })
+            ->when($request->filled('role'), function ($q) use ($request) {
+                $q->where('role', $request->string('role'));
+            })
+            ->when($request->filled('email'), function ($q) use ($request) {
+                $q->where('email', 'like', '%'.$request->string('email').'%');
+            });
         $this->appliquerTri($requete, $colonnesTriables, $triResolu);
 
         // paginate(8) plutôt que get() : demande explicite du client (tous
@@ -48,6 +60,7 @@ class UserController extends Controller
         // ::boot(), qui configure le rendu Bootstrap 5 des liens de pagination).
         return view('gestion.utilisateurs.index', [
             'utilisateurs' => $requete->paginate(8)->withQueryString(),
+            'roles' => Role::query()->orderBy('name')->pluck('name', 'slug'),
             'triActuel' => $triResolu[0],
             'directionActuelle' => $triResolu[1],
         ]);

@@ -61,6 +61,25 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * periode de soutenance dans le PV de soutenance") — voir le docblock de la
  * migration 2026_10_31_000007_add_session_soutenance_id_to_pv_soutenances_table.php
  * pour le choix explicite du client de le laisser facultatif.
+ *
+ * `contact_etudiant`/`nationalite`/`structure_stage` — demande explicite du
+ * client ("ajoute le contact de l'étudiant, la structure de stage, la
+ * nationalité"), voir le docblock de la migration
+ * 2026_11_02_000001_add_contact_structure_nationalite_to_pv_soutenances_table.php.
+ * Simples champs texte facultatifs, aucun référentiel dédié demandé.
+ *
+ * `{diplome|attestation_succes}_contact_retirant`/`_champ_libre_libelle`/
+ * `_champ_libre_valeur`/`_retrait_document_id` — enrichissement du retrait
+ * (demande explicite du client : "il faudrait renseigner le contact de celui
+ * qui est venu prendre, en plus de la date, et permettre d'ajouter un champ
+ * (libellé à renseigner) et une option pour importer le fichier (exemple :
+ * procuration)"), EN MIROIR pour le diplôme et l'attestation de succès, voir
+ * le docblock de la migration
+ * 2026_11_02_000002_add_contact_champ_libre_fichier_retrait_to_pv_soutenances_table.php.
+ * Le champ libre est volontairement un COUPLE libellé+valeur tous deux
+ * saisis par l'utilisateur (pas une liste de libellés figée dans le code) :
+ * demande explicite "un champ (libellé à renseigner)", donc le libellé
+ * lui-même fait partie de la saisie.
  */
 class PvSoutenance extends Model
 {
@@ -138,6 +157,8 @@ class PvSoutenance extends Model
         'prenoms',
         'date_naissance',
         'lieu_naissance',
+        'contact_etudiant',
+        'nationalite',
         'numero_pv',
         'session_soutenance_id',
         'filiere_id',
@@ -149,14 +170,23 @@ class PvSoutenance extends Model
         'directeur_memoire',
         'rapporteur',
         'maitre_stage',
+        'structure_stage',
         'created_by',
         'diplome_retirant',
         'diplome_nom_retirant',
+        'diplome_contact_retirant',
+        'diplome_champ_libre_libelle',
+        'diplome_champ_libre_valeur',
+        'diplome_retrait_document_id',
         'diplome_date_retrait',
         'diplome_retrait_enregistre_par_id',
         'diplome_retrait_enregistre_le',
         'attestation_succes_retirant',
         'attestation_succes_nom_retirant',
+        'attestation_succes_contact_retirant',
+        'attestation_succes_champ_libre_libelle',
+        'attestation_succes_champ_libre_valeur',
+        'attestation_succes_retrait_document_id',
         'attestation_succes_date_retrait',
         'attestation_succes_retrait_enregistre_par_id',
         'attestation_succes_retrait_enregistre_le',
@@ -196,6 +226,12 @@ class PvSoutenance extends Model
     public function diplomeRetraitEnregistrePar(): BelongsTo
     {
         return $this->belongsTo(User::class, 'diplome_retrait_enregistre_par_id');
+    }
+
+    /** Pièce justificative du retrait du diplôme (ex. une procuration) — facultative, voir le docblock de la classe. */
+    public function diplomeRetraitDocument(): BelongsTo
+    {
+        return $this->belongsTo(Document::class, 'diplome_retrait_document_id');
     }
 
     public function fichiers(): HasMany
@@ -260,6 +296,12 @@ class PvSoutenance extends Model
     public function attestationSuccesRetraitEnregistrePar(): BelongsTo
     {
         return $this->belongsTo(User::class, 'attestation_succes_retrait_enregistre_par_id');
+    }
+
+    /** Pièce justificative du retrait de l'attestation de succès — EXACT MIROIR de diplomeRetraitDocument(). */
+    public function attestationSuccesRetraitDocument(): BelongsTo
+    {
+        return $this->belongsTo(Document::class, 'attestation_succes_retrait_document_id');
     }
 
     /** L'attestation de succès a-t-elle été physiquement retirée ? EXACT MIROIR de estDiplomeRetire(). */

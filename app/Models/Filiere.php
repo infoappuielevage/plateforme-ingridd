@@ -40,6 +40,7 @@ class Filiere extends Model
     {
         static::created(function (self $filiere) {
             TypeFicheRenseignement::synchroniserPourFiliere($filiere);
+            TypeAutreDocument::synchroniserPourFiliere($filiere);
         });
     }
 

@@ -41,28 +41,48 @@
     </div>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
+@unless ($corbeille)
+    {{-- Filtres — demande explicite du client ("ajoute d'autre filtres...
+         pour faciliter les recherches") : état du syllabus et une recherche
+         libre sur le code/libellé du module. --}}
+    <div class="card shadow-sm mb-3">
+        <div class="card-body py-2">
+            <form method="GET" id="formFiltresSyllabusShow" class="row g-2 align-items-end">
+                <div class="col-md-3">
+                    <label class="form-label small mb-1">Syllabus</label>
+                    <select name="syllabus" class="form-select form-select-sm filtre-auto-syllabus-show">
+                        <option value="">Tous</option>
+                        <option value="depose" @selected($syllabusFiltre === 'depose')>Déposé</option>
+                        <option value="vide" @selected($syllabusFiltre === 'vide')>Vide</option>
+                    </select>
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label small mb-1">Recherche (code, module)</label>
+                    <input type="text" name="recherche" id="rechercheFiltreSyllabusShow" class="form-control form-control-sm" value="{{ $recherche }}">
+                </div>
+                <div class="col-md-4 d-flex gap-2">
+                    <button type="submit" class="btn btn-sm btn-primary flex-grow-1" title="Filtrer"><i class="bi bi-search"></i> Filtrer</button>
+                    @if ($syllabusFiltre !== '' || $recherche !== '')
+                        <a href="{{ route('gestion.syllabus.show', $programme->id) }}" class="btn btn-sm btn-outline-secondary" title="Réinitialiser les filtres">
+                            <i class="bi bi-arrow-clockwise"></i>
+                        </a>
+                    @endif
+                </div>
+            </form>
+        </div>
     </div>
-@endif
-
-@if (session('succes'))
-    <div class="alert alert-success">{{ session('succes') }}</div>
-@endif
+@endunless
 
 <div class="card shadow-sm">
     <div class="table-responsive">
         <table class="table align-middle mb-0">
             <thead>
                 <tr>
-                    <th style="width: 90px;">Code</th>
-                    <th>Module</th>
+                    <x-th-triable cle="code" libelle="Code" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.syllabus.show" :parametres="['programme' => $programme->id]" />
+                    <x-th-triable cle="libelle" libelle="Module" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.syllabus.show" :parametres="['programme' => $programme->id]" />
                     <th>Syllabus</th>
-                    <th style="width: 90px;">Ordre</th>
-                    <th style="width: 90px;">Actif</th>
+                    <x-th-triable cle="ordre" libelle="Ordre" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.syllabus.show" :parametres="['programme' => $programme->id]" />
+                    <x-th-triable cle="actif" libelle="Actif" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.syllabus.show" :parametres="['programme' => $programme->id]" />
                     <th class="text-end">Actions</th>
                 </tr>
             </thead>
@@ -219,3 +239,29 @@
     @endif
 </div>
 @endsection
+
+@unless ($corbeille)
+    @section('scripts')
+        {{-- Filtres auto-filtrants — EXACT MIROIR de
+             resources/views/gestion/classement-mesri/index.blade.php. --}}
+        <script>
+            (function () {
+                const formulaire = document.getElementById('formFiltresSyllabusShow');
+                if (! formulaire) return;
+
+                formulaire.querySelectorAll('.filtre-auto-syllabus-show').forEach(function (champ) {
+                    champ.addEventListener('change', function () { formulaire.submit(); });
+                });
+
+                const champRecherche = document.getElementById('rechercheFiltreSyllabusShow');
+                if (champRecherche) {
+                    let delai;
+                    champRecherche.addEventListener('input', function () {
+                        clearTimeout(delai);
+                        delai = setTimeout(function () { formulaire.submit(); }, 600);
+                    });
+                }
+            })();
+        </script>
+    @endsection
+@endunless

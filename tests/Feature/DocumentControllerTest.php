@@ -1155,29 +1155,33 @@ class DocumentControllerTest extends TestCase
     // DocumentResource\Pages\ListDocuments::getTabs(), retiré).
 
     /**
-     * SYLLABUS_FILIERES, pas RELEVE_NOTES/PV_SOUTENANCE/PV_DELIBERATION/
-     * DOSSIER_ETUDIANT (qui font pourtant aussi partie de la famille
-     * "académique", voir App\Support\FamillesDocument) : ces quatre codes
-     * ont désormais leur propre écran dédié et n'apparaissent plus JAMAIS
-     * dans la liste générale, onglet "académique" compris (voir
-     * App\Support\TypesEcranDedie et test_la_liste_generale_najamais_les_documents_dun_type_a_ecran_dedie
+     * LISTE_ETUDIANTS, pas RELEVE_NOTES/PV_SOUTENANCE/PV_DELIBERATION/
+     * DOSSIER_ETUDIANT/SYLLABUS_FILIERES/CAHIER_PEDAGOGIQUE (qui font
+     * pourtant aussi partie de la famille "académique", voir
+     * App\Support\FamillesDocument) : ces codes ont désormais leur propre
+     * écran dédié et n'apparaissent plus JAMAIS dans la liste générale,
+     * onglet "académique" compris (voir App\Support\TypesEcranDedie et
+     * test_la_liste_generale_najamais_les_documents_dun_type_a_ecran_dedie
      * ci-dessus) — ce test porte sur le filtre par onglet lui-même, pas sur
-     * cette exclusion, d'où un code "académique" qui n'a pas d'écran dédié.
+     * cette exclusion, d'où un code "académique" qui n'a pas d'écran dédié
+     * (SYLLABUS_FILIERES en a désormais un lui aussi, voir
+     * 2026_10_29_000003_activer_syllabus_filieres.php — il ne convient plus
+     * ici).
      */
     public function test_longlet_academique_ne_montre_que_les_types_academiques(): void
     {
         $admin = User::factory()->admin()->create();
 
-        $typeSyllabus = TypeDocument::factory()->create(['code' => 'SYLLABUS_FILIERES']);
+        $typeListeEtudiants = TypeDocument::factory()->create(['code' => 'LISTE_ETUDIANTS']);
         $typeContrat = TypeDocument::factory()->create(['code' => 'CONTRAT']);
 
-        Document::factory()->create(['type_document_id' => $typeSyllabus->id, 'nom_original' => 'syllabus.pdf']);
+        Document::factory()->create(['type_document_id' => $typeListeEtudiants->id, 'nom_original' => 'liste-etudiants.pdf']);
         Document::factory()->create(['type_document_id' => $typeContrat->id, 'nom_original' => 'contrat.pdf']);
 
         $this->actingAs($admin)
             ->get(route('gestion.documents.index', ['onglet' => 'academique']))
             ->assertOk()
-            ->assertSee('syllabus.pdf')
+            ->assertSee('liste-etudiants.pdf')
             ->assertDontSee('contrat.pdf');
     }
 
@@ -1199,8 +1203,10 @@ class DocumentControllerTest extends TestCase
     }
 
     /**
-     * SYLLABUS_FILIERES/COURRIER plutôt que RELEVE_NOTES/CONTRAT — même
-     * raison que le test précédent : un type à écran dédié (voir
+     * LISTE_ETUDIANTS/COURRIER plutôt que RELEVE_NOTES/CONTRAT (ou
+     * SYLLABUS_FILIERES, qui a aussi rejoint TypesEcranDedie::CODES depuis,
+     * voir 2026_10_29_000003_activer_syllabus_filieres.php) — même raison
+     * que le test précédent : un type à écran dédié (voir
      * App\Support\TypesEcranDedie, CONTRAT en fait désormais partie)
      * n'apparaît plus JAMAIS ici, quel que soit l'onglet.
      */
@@ -1209,16 +1215,16 @@ class DocumentControllerTest extends TestCase
         $admin = User::factory()->admin()->create();
 
         $typeCourrier = TypeDocument::factory()->create(['code' => 'COURRIER']);
-        $typeSyllabus = TypeDocument::factory()->create(['code' => 'SYLLABUS_FILIERES']);
+        $typeListeEtudiants = TypeDocument::factory()->create(['code' => 'LISTE_ETUDIANTS']);
 
         Document::factory()->create(['type_document_id' => $typeCourrier->id, 'nom_original' => 'courrier.pdf']);
-        Document::factory()->create(['type_document_id' => $typeSyllabus->id, 'nom_original' => 'syllabus.pdf']);
+        Document::factory()->create(['type_document_id' => $typeListeEtudiants->id, 'nom_original' => 'liste-etudiants.pdf']);
 
         $this->actingAs($admin)
             ->get(route('gestion.documents.index', ['onglet' => 'tous']))
             ->assertOk()
             ->assertSee('courrier.pdf')
-            ->assertSee('syllabus.pdf');
+            ->assertSee('liste-etudiants.pdf');
     }
 
     /** Un onglet inconnu dans l'URL (lien externe, favori obsolète...) retombe silencieusement sur "tous" plutôt qu'une erreur 404/500. */

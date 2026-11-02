@@ -151,6 +151,12 @@ class RapportIngriddControllerTest extends TestCase
             ->assertSee('Voir les 2 année(s) précédente(s)');
     }
 
+    /**
+     * Une seule assertion (pas de `data-lignes-repliees`) — voir le docblock
+     * du test équivalent dans StatistiqueIngriddControllerTest : la classe
+     * `.lignes-repliees-basculer` est toujours présente dans le script
+     * délégué partagé du layout, bouton affiché ou non.
+     */
     public function test_le_pied_voir_plus_est_absent_sous_le_seuil(): void
     {
         $admin = User::factory()->admin()->create();
@@ -159,7 +165,6 @@ class RapportIngriddControllerTest extends TestCase
         $this->actingAs($admin)
             ->get(route('gestion.rapports-ingridd.index'))
             ->assertOk()
-            ->assertDontSee('data-lignes-repliees', false)
-            ->assertDontSee('lignes-repliees-basculer', false);
+            ->assertDontSee('data-lignes-repliees', false);
     }
 }

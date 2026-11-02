@@ -64,13 +64,34 @@ class TypeDocumentSeederTest extends TestCase
         // une base neuve, comme PV_REUNION/DOSSIER_ETUDIANT ci-dessous.
         // CONSEIL_SCIENTIFIQUE/CONSEIL_ETABLISSEMENT ont rejoint la liste de
         // la même façon (voir 2026_10_30_000005_activer_conseils.php et le
-        // docblock d'App\Http\Controllers\ConseilController).
-        foreach (['PV_SOUTENANCE', 'PV_DELIBERATION', 'RELEVE_NOTES', 'PV_REUNION', 'DOSSIER_ETUDIANT', 'CONTRAT', 'CONSEIL_SCIENTIFIQUE', 'CONSEIL_ETABLISSEMENT', 'AUTRE'] as $code) {
+        // docblock d'App\Http\Controllers\ConseilController). COURRIER/
+        // NOTE_INFORMATION/SORTIE_ETUDE ont rejoint la liste à leur tour
+        // (demande explicite du client, "gestion des courriers... des
+        // sorties d'étude... des notes d'information" — voir
+        // 2026_10_31_000013_activer_courrier_note_information.php pour les
+        // deux premiers, SORTIE_ETUDE étant un code entièrement nouveau).
+        foreach (['PV_SOUTENANCE', 'PV_DELIBERATION', 'RELEVE_NOTES', 'PV_REUNION', 'DOSSIER_ETUDIANT', 'CONTRAT', 'CONSEIL_SCIENTIFIQUE', 'CONSEIL_ETABLISSEMENT', 'COURRIER', 'NOTE_INFORMATION', 'SORTIE_ETUDE', 'AUTRE'] as $code) {
             $this->assertDatabaseHas('type_documents', ['code' => $code, 'actif' => true]);
         }
 
-        foreach (['ATTESTATION', 'COURRIER', 'BORDEREAU', 'CONGE', 'LISTE_DIPLOME', 'ORGANIGRAMME'] as $code) {
+        foreach (['ATTESTATION', 'BORDEREAU', 'CONGE', 'LISTE_DIPLOME', 'ORGANIGRAMME'] as $code) {
             $this->assertDatabaseHas('type_documents', ['code' => $code, 'actif' => false]);
+        }
+    }
+
+    /**
+     * "Gestion des courriers" / "gestion des sorties d'étude" / "gestion des
+     * notes d'information" — demande explicite du client : une simple liste
+     * administrative gérée par le Secrétariat (voir App\Http\Controllers\
+     * SecretariatController), même mécanisme qu'ATTESTATION, sans aucun
+     * contrôleur/vue/route supplémentaire.
+     */
+    public function test_courrier_note_information_et_sortie_etude_sont_epingles_secretariat(): void
+    {
+        (new TypeDocumentSeeder)->run();
+
+        foreach (['COURRIER', 'NOTE_INFORMATION', 'SORTIE_ETUDE'] as $code) {
+            $this->assertDatabaseHas('type_documents', ['code' => $code, 'epingle_secretariat' => true]);
         }
     }
 
@@ -129,12 +150,15 @@ class TypeDocumentSeederTest extends TestCase
      * avant de revoir les autres") reçoivent, pour ceux qui en ont besoin,
      * les champs complémentaires correspondants — voir
      * TypeDocumentSeeder::CONFIGURATION et la migration
-     * 2026_09_29_000021_.... Seul ATTESTATION reçoit encore
-     * `epingle_secretariat` : les trois autres ont depuis un écran dédié à
-     * part entière (PvSoutenanceController/SessionDeliberationController/
+     * 2026_09_29_000021_.... Parmi ces quatre, seul ATTESTATION reçoit
+     * encore `epingle_secretariat` : les trois autres ont depuis un écran
+     * dédié à part entière (PvSoutenanceController/SessionDeliberationController/
      * SessionReleveController), voir
      * test_les_types_avec_ecran_dedie_ne_sont_plus_epingles_au_secretariat
      * dans SecretariatControllerTest pour la vérification bout en bout.
+     * (COURRIER/NOTE_INFORMATION/SORTIE_ETUDE reçoivent eux aussi
+     * `epingle_secretariat`, voir test_courrier_note_information_et_sortie_etude_sont_epingles_secretariat
+     * plus haut — ils n'étaient pas parmi les quatre priorités d'origine.)
      */
     public function test_les_quatre_types_prioritaires_recoivent_leurs_champs_complementaires(): void
     {

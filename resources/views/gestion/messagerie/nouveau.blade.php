@@ -23,14 +23,6 @@
 
 <div class="card shadow-sm" style="max-width: 680px;">
 <div class="card-body">
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 <form method="POST" action="{{ route('gestion.messagerie.envoyer-nouveau') }}" id="messagerie-form-nouveau">
     @csrf
 

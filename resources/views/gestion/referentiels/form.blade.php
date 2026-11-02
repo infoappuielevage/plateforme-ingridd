@@ -10,14 +10,6 @@
      ni via @error sur les champs) : une erreur retournait silencieusement à
      ce même formulaire sans rien expliquer, ex. unicité du libellé pour les
      années académiques (voir ReferentielController::valider()). --}}
-@if ($errors->any())
-    <div class="alert alert-danger" style="max-width: 620px;">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
 <div class="card shadow-sm" style="max-width: 620px;">
 <div class="card-body">
 <form method="POST"

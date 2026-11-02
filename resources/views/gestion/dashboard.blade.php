@@ -7,55 +7,6 @@
     <h1 class="h3 mb-0">Tableau de bord {{ config('app.name') }}</h1>
 </div>
 
-{{--
-    "Mon dossier personnel" — demande explicite du client : un lien dans le
-    menu ET une carte sur le tableau de bord, EN PLUS du reste de l'accès
-    normal (secrétariat, chargée de cours...) — jamais conditionnée par
-    $tableauDeBordSimplifie, contrairement aux cartes "Types actifs"/
-    "Espace de stockage" plus bas : CETTE carte-ci est justement ce qui
-    remplace l'intérêt des autres pour un compte "agent dossier uniquement"
-    (voir App\Http\Controllers\DashboardController::index()).
---}}
-@if ($monDossierPersonnel)
-    @php
-        $piecesDeposees = $monDossierPersonnel->fichiers->whereNotNull('document_id')->count();
-        $piecesTotal = $monDossierPersonnel->fichiers->count();
-    @endphp
-    <div class="row g-3 mb-4">
-        <div class="col-12">
-            <div class="card shadow-sm">
-                <div class="card-header header-primary d-flex align-items-center gap-2">
-                    <i class="bi bi-person-vcard"></i> Mon dossier personnel
-                </div>
-                <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-3">
-                    <div class="d-flex align-items-center gap-3">
-                        @if ($monDossierPersonnel->photo)
-                            <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($monDossierPersonnel->photo) }}" alt="" class="rounded-circle" style="width:48px;height:48px;object-fit:cover;">
-                        @else
-                            <div class="rounded-circle bg-secondary-subtle d-flex align-items-center justify-content-center flex-shrink-0" style="width:48px;height:48px;">
-                                <i class="bi bi-person-fill text-muted"></i>
-                            </div>
-                        @endif
-                        <div>
-                            <div class="fw-semibold">
-                                {{ $monDossierPersonnel->nomComplet() }}
-                                @if ($monDossierPersonnel->estValide())
-                                    <span class="badge text-bg-success ms-1"><i class="bi bi-patch-check-fill"></i> Validé</span>
-                                @elseif (! $monDossierPersonnel->estComplet())
-                                    <span class="badge text-bg-warning ms-1"><i class="bi bi-exclamation-diamond-fill"></i> Incomplet</span>
-                                @endif
-                            </div>
-                            <div class="text-muted small">{{ $piecesDeposees }} / {{ $piecesTotal }} pièce(s) déposée(s)</div>
-                        </div>
-                    </div>
-                    <a href="{{ route('gestion.mon-dossier-personnel.show') }}" class="btn btn-sm btn-primary">
-                        <i class="bi bi-folder2-open"></i> Voir mon dossier
-                    </a>
-                </div>
-            </div>
-        </div>
-    </div>
-@endif
 
 {{--
     "Mon compte" + calendrier — demande explicite du client : que la personne

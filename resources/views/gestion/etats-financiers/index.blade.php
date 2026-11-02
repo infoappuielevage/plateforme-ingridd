@@ -40,18 +40,6 @@
     </div>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
-@if (session('succes'))
-    <div class="alert alert-success">{{ session('succes') }}</div>
-@endif
-
 @php
     // Deux droits désormais distincts (demande explicite du client) : voir
     // le commentaire équivalent dans champs-supplementaires/index.blade.php.

@@ -35,10 +35,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * Toutes les vérifications ici portent sur la PROPRIÉTÉ de la fiche
  * (`$enseignant->user_id === Auth::id()`), jamais sur
  * App\Support\ResourceAccess (qui n'a aucune notion de "son propre
- * dossier") — MÊME PRINCIPE que le seul précédent de ce genre dans le
- * projet, App\Http\Controllers\MessagerieController (vérifications
- * ponctuelles `$conversation->utilisateur_id === $utilisateur->id`, jamais
- * via ResourceAccess). La fiche App\Models\Enseignant du visiteur est déjà
+ * dossier"). La fiche App\Models\Enseignant du visiteur est déjà
  * résolue et déposée sur la requête par
  * App\Http\Middleware\RestreindrePortailAuxEnseignants (clé
  * "enseignantConnecte") : AUCUNE méthode ci-dessous ne doit accepter un id

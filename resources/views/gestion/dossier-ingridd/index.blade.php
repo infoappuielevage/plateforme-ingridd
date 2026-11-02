@@ -47,18 +47,6 @@
     </div>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
-@if (session('succes'))
-    <div class="alert alert-success">{{ session('succes') }}</div>
-@endif
-
 {{-- Grille de cartes (une par pièce) — demande explicite du client ("pour le
      dossier de INGRIDD, j'aimerais que les éléments soient disposés comme ce
      qui est fait" sur l'écran "Mes documents", voir resources/views/portail/documents.blade.php) :

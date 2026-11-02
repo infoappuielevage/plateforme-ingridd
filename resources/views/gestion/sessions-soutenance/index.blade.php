@@ -44,18 +44,6 @@
     </div>
 </div>
 
-@if ($errors->any())
-    <div class="alert alert-danger">
-        @foreach ($errors->all() as $erreur)
-            <div>{{ $erreur }}</div>
-        @endforeach
-    </div>
-@endif
-
-@if (session('succes'))
-    <div class="alert alert-success">{{ session('succes') }}</div>
-@endif
-
 {{-- Filtres "Type"/"Période" — demande explicite du client ("revoir les
      filtre et recherche afin qu'on puissent filter en fonction des
      periode, session, etc."). --}}
