@@ -5,15 +5,21 @@ namespace App\Support;
 /**
  * Catalogue des familles de formats de fichiers acceptées pour un document —
  * voir Administration > Paramètres (section "Types de fichiers acceptés") et
- * App\Filament\Resources\DocumentResource::form().
+ * App\Http\Controllers\ParametresController.
+ *
+ * DOCBLOCK CORRIGÉ ICI : renvoyait vers App\Filament\Resources\
+ * DocumentResource::form() — Filament a depuis été entièrement retiré du
+ * projet. Utilisé aujourd'hui par mimesPour() ci-dessous pour construire la
+ * règle de validation `mimetypes:` des formulaires d'upload classiques (voir
+ * par ex. App\Http\Controllers\DocumentController), pas par un composant
+ * Filament.
  *
  * Volontairement une liste blanche FERMÉE de familles pré-approuvées plutôt
  * qu'une saisie libre de types MIME : l'admin peut activer/désactiver des
  * familles depuis l'interface sans toucher au code, mais ajouter une famille
  * entièrement nouvelle (ex. audio/vidéo) reste un changement de code — sur
  * un outil d'archivage, accepter n'importe quel type sur simple déclaration
- * texte affaiblirait la protection qu'une liste blanche est censée apporter
- * (voir le commentaire de DocumentResource::form() sur ce choix).
+ * texte affaiblirait la protection qu'une liste blanche est censée apporter.
  */
 class TypesFichiers
 {
@@ -69,7 +75,7 @@ class TypesFichiers
         return array_keys(self::CATEGORIES);
     }
 
-    /** @return array<string, string> pour un CheckboxList Filament (clé => libellé) */
+    /** @return array<string, string> pour la case à cocher du formulaire Paramètres (clé => libellé) */
     public static function optionsPourFormulaire(): array
     {
         return collect(self::CATEGORIES)->map(fn (array $categorie) => $categorie['label'])->all();
@@ -77,7 +83,7 @@ class TypesFichiers
 
     /**
      * @param  array<int, string>|null  $categories  clés de self::CATEGORIES ; null ou vide = toutes (comportement par défaut)
-     * @return array<int, string> types MIME acceptés par Filament\Forms\Components\FileUpload::acceptedFileTypes()
+     * @return array<int, string> types MIME à passer à la règle de validation Laravel `mimetypes:...`
      */
     public static function mimesPour(?array $categories): array
     {

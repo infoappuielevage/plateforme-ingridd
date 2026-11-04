@@ -3,10 +3,18 @@
 namespace App\Support;
 
 use App\Models\AnneeAcademique;
+use App\Models\Assurance;
+use App\Models\Attestation;
+use App\Models\BilanCoursSoir;
 use App\Models\CahierPedagogique;
+use App\Models\CandidatBts;
+use App\Models\CertificatSalubrite;
 use App\Models\ChampSupplementaire;
+use App\Models\ClassementMesri;
 use App\Models\Conseil;
 use App\Models\Contrat;
+use App\Models\CourrierArrivee;
+use App\Models\CourrierDepart;
 use App\Models\Depense;
 use App\Models\Document;
 use App\Models\DossierIngriddPiece;
@@ -15,6 +23,8 @@ use App\Models\Etudiant;
 use App\Models\Filiere;
 use App\Models\ListeFinanceEtudiant;
 use App\Models\Niveau;
+use App\Models\NoteInformation;
+use App\Models\Ost;
 use App\Models\Programme;
 use App\Models\PvSoutenance;
 use App\Models\RecetteDossier;
@@ -23,11 +33,13 @@ use App\Models\Reunion;
 use App\Models\SessionDeliberation;
 use App\Models\SessionReleve;
 use App\Models\SessionSoutenance;
+use App\Models\SortieEtude;
 use App\Models\TypeContrat;
 use App\Models\TypeDepense;
 use App\Models\TypeDocument;
 use App\Models\TypeFicheRenseignement;
 use App\Models\TypePieceEtudiant;
+use App\Models\VisaPublicite;
 
 /**
  * Vue d'ensemble de TOUTES les corbeilles de l'application — demande
@@ -151,6 +163,25 @@ class CorbeillesGlobales
             ['ressource' => 'types_fiches_renseignement', 'compteur' => TypeFicheRenseignement::onlyTrashed()->count(), 'url' => route('gestion.types-fiche-renseignement.index', ['corbeille' => 1])],
             ['ressource' => 'dossier_ingridd', 'compteur' => DossierIngriddPiece::onlyTrashed()->count(), 'url' => route('gestion.dossier-ingridd.index', ['corbeille' => 1])],
             ['ressource' => 'cahiers_pedagogiques', 'compteur' => CahierPedagogique::onlyTrashed()->count(), 'url' => route('gestion.cahiers-pedagogiques.index', ['corbeille' => 1])],
+            // BUG CORRIGÉ ICI : ces modules ont pourtant une vraie corbeille
+            // fonctionnelle (voir App\Console\Commands\PurgerCorbeilles, qui
+            // purge déjà chacun d'eux automatiquement) mais n'apparaissaient
+            // jamais dans cette vue d'ensemble, ce qui contredisait le
+            // docblock de la classe ("CHAQUE écran ayant sa propre
+            // corbeille") et faisait sous-compter le total du tableau de
+            // bord (voir total() ci-dessous).
+            ['ressource' => 'classement_mesri', 'compteur' => ClassementMesri::onlyTrashed()->count(), 'url' => route('gestion.classement-mesri.index', ['corbeille' => 1])],
+            ['ressource' => 'certificats_salubrite', 'compteur' => CertificatSalubrite::onlyTrashed()->count(), 'url' => route('gestion.certificats-salubrite.index', ['corbeille' => 1])],
+            ['ressource' => 'visas_publicite', 'compteur' => VisaPublicite::onlyTrashed()->count(), 'url' => route('gestion.visas-publicite.index', ['corbeille' => 1])],
+            ['ressource' => 'assurances', 'compteur' => Assurance::onlyTrashed()->count(), 'url' => route('gestion.assurances.index', ['corbeille' => 1])],
+            ['ressource' => 'ost', 'compteur' => Ost::onlyTrashed()->count(), 'url' => route('gestion.ost.index', ['corbeille' => 1])],
+            ['ressource' => 'courriers_arrivee', 'compteur' => CourrierArrivee::onlyTrashed()->count(), 'url' => route('gestion.courriers-arrivee.index', ['corbeille' => 1])],
+            ['ressource' => 'courriers_depart', 'compteur' => CourrierDepart::onlyTrashed()->count(), 'url' => route('gestion.courriers-depart.index', ['corbeille' => 1])],
+            ['ressource' => 'notes_information', 'compteur' => NoteInformation::onlyTrashed()->count(), 'url' => route('gestion.notes-information.index', ['corbeille' => 1])],
+            ['ressource' => 'sorties_etude', 'compteur' => SortieEtude::onlyTrashed()->count(), 'url' => route('gestion.sortie-etude.index', ['corbeille' => 1])],
+            ['ressource' => 'attestations', 'compteur' => Attestation::onlyTrashed()->count(), 'url' => route('gestion.attestations.index', ['corbeille' => 1])],
+            ['ressource' => 'bilans_cours_soir', 'compteur' => BilanCoursSoir::onlyTrashed()->count(), 'url' => route('gestion.bilan-cours-soir.index', ['corbeille' => 1])],
+            ['ressource' => 'candidats_bts', 'compteur' => CandidatBts::onlyTrashed()->count(), 'url' => route('gestion.candidats-bts.index', ['corbeille' => 1])],
         ];
 
         return array_map(fn (array $ligne) => self::completer($ligne), $lignes);

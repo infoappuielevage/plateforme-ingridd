@@ -7,6 +7,7 @@ use App\Models\Document;
 use App\Models\FicheRenseignement;
 use App\Models\Parametre;
 use App\Models\TypeDocument;
+use App\Models\TypeFicheRenseignement;
 use App\Support\ResourceAccess;
 use App\Support\TypesFichiers;
 use Illuminate\Contracts\View\View;
@@ -41,6 +42,20 @@ class FicheRenseignementController extends Controller
 
     public function index(): View
     {
+        // Filet de sécurité — même principe que App\Http\Controllers\
+        // StatistiqueIngriddController::index()/RapportIngriddController::
+        // index() (voir leur commentaire) et App\Http\Controllers\
+        // DepenseController::index() : couvre toute filière ou tout type de
+        // fiche apparu en base par un chemin qui contourne les événements
+        // Eloquent habituels (App\Models\Filiere::booted(),
+        // App\Http\Controllers\TypeFicheRenseignementController::store()/
+        // update()/restore()) — ex. restauration d'une sauvegarde ancienne,
+        // import, ou donnée créée avant l'introduction de ce volet.
+        // synchroniserCasesRetroactives() est idempotente : sans risque à
+        // rejouer à chaque affichage de l'écran.
+        TypeFicheRenseignement::query()->where('actif', true)->get()
+            ->each(fn (TypeFicheRenseignement $type) => $type->synchroniserCasesRetroactives());
+
         $fiches = FicheRenseignement::query()
             ->with(['typeFicheRenseignement', 'filiere', 'document'])
             ->get()

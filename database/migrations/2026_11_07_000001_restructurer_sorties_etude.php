@@ -25,6 +25,13 @@ use Illuminate\Support\Facades\Schema;
  * - `lieu_sortie` (nouveau) : le lieu de la sortie.
  * - `observation` : inchangé, déjà présent.
  *
+ * `dropUnique(['annee'])` AVANT `dropColumn('annee')` : la colonne a été
+ * créée avec `->unique()` (voir 2026_11_05_000001_create_sorties_etude_table.php).
+ * Sous SQLite (utilisé par les tests), retirer une colonne encore référencée
+ * par un index échoue avec "error in index sorties_etude_annee_unique after
+ * drop column" — même défaut que celui corrigé dans
+ * 2026_10_31_000011_retirer_comptes_enseignants.php, voir son docblock.
+ *
  * Toutes les nouvelles colonnes sont `nullable` au niveau base (la
  * validation applicative les impose pour toute création/modification, voir
  * App\Http\Controllers\SortieEtudeController::valider()) : l'enregistrement
@@ -49,6 +56,7 @@ return new class extends Migration
 
         if (Schema::hasColumn('sorties_etude', 'annee')) {
             Schema::table('sorties_etude', function (Blueprint $table) {
+                $table->dropUnique(['annee']);
                 $table->dropColumn('annee');
             });
         }

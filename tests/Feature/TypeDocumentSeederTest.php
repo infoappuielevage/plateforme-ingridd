@@ -47,10 +47,9 @@ class TypeDocumentSeederTest extends TestCase
 
     /**
      * Menu allégé (demande explicite du client, "trop d'éléments dont on a
-     * plus besoin pour le moment") : sur une installation neuve, seuls les
-     * cinq écrans dédiés déjà construits (dont PV_REUNION et DOSSIER_ETUDIANT,
-     * arrivés depuis) et "Autre" (filet de sécurité) sont actifs — tout le
-     * reste est créé désactivé, réactivable individuellement depuis
+     * plus besoin pour le moment") : sur une installation neuve, les écrans
+     * dédiés déjà construits et "Autre" (filet de sécurité) sont actifs —
+     * tout le reste est créé désactivé, réactivable individuellement depuis
      * Administration > Référentiels > Types de documents sans toucher au
      * code (voir CODES_ACTIFS_PAR_DEFAUT).
      */
@@ -64,34 +63,45 @@ class TypeDocumentSeederTest extends TestCase
         // une base neuve, comme PV_REUNION/DOSSIER_ETUDIANT ci-dessous.
         // CONSEIL_SCIENTIFIQUE/CONSEIL_ETABLISSEMENT ont rejoint la liste de
         // la même façon (voir 2026_10_30_000005_activer_conseils.php et le
-        // docblock d'App\Http\Controllers\ConseilController). COURRIER/
-        // NOTE_INFORMATION/SORTIE_ETUDE ont rejoint la liste à leur tour
-        // (demande explicite du client, "gestion des courriers... des
-        // sorties d'étude... des notes d'information" — voir
-        // 2026_10_31_000013_activer_courrier_note_information.php pour les
-        // deux premiers, SORTIE_ETUDE étant un code entièrement nouveau).
-        foreach (['PV_SOUTENANCE', 'PV_DELIBERATION', 'RELEVE_NOTES', 'PV_REUNION', 'DOSSIER_ETUDIANT', 'CONTRAT', 'CONSEIL_SCIENTIFIQUE', 'CONSEIL_ETABLISSEMENT', 'COURRIER', 'NOTE_INFORMATION', 'SORTIE_ETUDE', 'AUTRE'] as $code) {
+        // docblock d'App\Http\Controllers\ConseilController). NOTE_INFORMATION/
+        // SORTIE_ETUDE ont rejoint la liste à leur tour (demande explicite du
+        // client), tout comme ATTESTATION/CONGE depuis qu'ils ont chacun reçu
+        // leur propre écran dédié (voir 2026_11_10_000004_activer_attestation.php
+        // et 2026_11_10_000010_activer_conge.php). COURRIER, lui, n'EN FAIT
+        // PLUS PARTIE : réactivé à l'origine par
+        // 2026_10_31_000013_activer_courrier_note_information.php, il a depuis
+        // été redésactivé par
+        // 2026_11_09_000001_cloturer_audit_tous_les_documents.php une fois
+        // Courrier Arrivée/Départ en place (voir la liste ci-dessous).
+        foreach (['PV_SOUTENANCE', 'PV_DELIBERATION', 'RELEVE_NOTES', 'PV_REUNION', 'DOSSIER_ETUDIANT', 'CONTRAT', 'CONSEIL_SCIENTIFIQUE', 'CONSEIL_ETABLISSEMENT', 'NOTE_INFORMATION', 'SORTIE_ETUDE', 'ATTESTATION', 'CONGE', 'AUTRE'] as $code) {
             $this->assertDatabaseHas('type_documents', ['code' => $code, 'actif' => true]);
         }
 
-        foreach (['ATTESTATION', 'BORDEREAU', 'CONGE', 'LISTE_DIPLOME', 'ORGANIGRAMME'] as $code) {
+        foreach (['COURRIER', 'BORDEREAU', 'LISTE_DIPLOME', 'ORGANIGRAMME'] as $code) {
             $this->assertDatabaseHas('type_documents', ['code' => $code, 'actif' => false]);
         }
     }
 
     /**
      * "Gestion des courriers" / "gestion des sorties d'étude" / "gestion des
-     * notes d'information" — demande explicite du client : une simple liste
-     * administrative gérée par le Secrétariat (voir App\Http\Controllers\
-     * SecretariatController), même mécanisme qu'ATTESTATION, sans aucun
-     * contrôleur/vue/route supplémentaire.
+     * notes d'information" — demande explicite du client. À l'origine, une
+     * simple liste administrative gérée par le Secrétariat (voir App\Http\
+     * Controllers\SecretariatController), même mécanisme qu'ATTESTATION à
+     * l'époque. Les trois ont depuis chacun reçu un véritable écran dédié
+     * (CourrierArrivee/CourrierDepart/NoteInformation/SortieEtude) et ont été
+     * retirés du Secrétariat (voir
+     * 2026_11_03_000001_retirer_courrier_note_information_du_secretariat.php
+     * et 2026_11_05_000002_retirer_sortie_etude_du_secretariat.php) — même
+     * principe que
+     * test_les_types_avec_ecran_dedie_ne_sont_plus_epingles_au_secretariat
+     * dans SecretariatControllerTest.
      */
-    public function test_courrier_note_information_et_sortie_etude_sont_epingles_secretariat(): void
+    public function test_courrier_note_information_et_sortie_etude_ne_sont_plus_epingles_secretariat(): void
     {
         (new TypeDocumentSeeder)->run();
 
         foreach (['COURRIER', 'NOTE_INFORMATION', 'SORTIE_ETUDE'] as $code) {
-            $this->assertDatabaseHas('type_documents', ['code' => $code, 'epingle_secretariat' => true]);
+            $this->assertDatabaseHas('type_documents', ['code' => $code, 'epingle_secretariat' => false]);
         }
     }
 
@@ -100,21 +110,25 @@ class TypeDocumentSeederTest extends TestCase
      * type que le client a réactivé lui-même depuis Administration >
      * Référentiels > Types de documents ne doit jamais être redésactivé en
      * silence par un futur `php artisan db:seed` (ex. lors d'un déploiement).
+     * BORDEREAU sert ici d'exemple (toujours désactivé par défaut, jamais
+     * repris dans CODES_ACTIFS_PAR_DEFAUT) — ATTESTATION, utilisée ici
+     * auparavant, est désormais active par défaut elle-même depuis
+     * 2026_11_10_000004_activer_attestation.php.
      */
     public function test_rejouer_le_seeder_ne_touche_plus_a_lactif_dun_type_deja_existant(): void
     {
         (new TypeDocumentSeeder)->run();
 
-        $attestation = TypeDocument::query()->where('code', 'ATTESTATION')->firstOrFail();
-        $this->assertFalse($attestation->actif);
-        $attestation->update(['actif' => true]);
+        $bordereau = TypeDocument::query()->where('code', 'BORDEREAU')->firstOrFail();
+        $this->assertFalse($bordereau->actif);
+        $bordereau->update(['actif' => true]);
 
         $releve = TypeDocument::query()->where('code', 'RELEVE_NOTES')->firstOrFail();
         $releve->update(['actif' => false]);
 
         (new TypeDocumentSeeder)->run();
 
-        $this->assertTrue($attestation->fresh()->actif);
+        $this->assertTrue($bordereau->fresh()->actif);
         $this->assertFalse($releve->fresh()->actif);
     }
 
@@ -150,15 +164,18 @@ class TypeDocumentSeederTest extends TestCase
      * avant de revoir les autres") reçoivent, pour ceux qui en ont besoin,
      * les champs complémentaires correspondants — voir
      * TypeDocumentSeeder::CONFIGURATION et la migration
-     * 2026_09_29_000021_.... Parmi ces quatre, seul ATTESTATION reçoit
-     * encore `epingle_secretariat` : les trois autres ont depuis un écran
-     * dédié à part entière (PvSoutenanceController/SessionDeliberationController/
-     * SessionReleveController), voir
+     * 2026_09_29_000021_.... Les quatre ont depuis chacun reçu un écran
+     * dédié à part entière (AttestationController/PvSoutenanceController/
+     * SessionDeliberationController/SessionReleveController) et ne reçoivent
+     * donc plus aucun `epingle_secretariat` (voir
+     * 2026_11_10_000003_retirer_attestation_du_secretariat.php pour
+     * ATTESTATION, dernier des quatre à l'avoir perdu), voir
      * test_les_types_avec_ecran_dedie_ne_sont_plus_epingles_au_secretariat
      * dans SecretariatControllerTest pour la vérification bout en bout.
-     * (COURRIER/NOTE_INFORMATION/SORTIE_ETUDE reçoivent eux aussi
-     * `epingle_secretariat`, voir test_courrier_note_information_et_sortie_etude_sont_epingles_secretariat
-     * plus haut — ils n'étaient pas parmi les quatre priorités d'origine.)
+     * (COURRIER/NOTE_INFORMATION/SORTIE_ETUDE n'en reçoivent pas non plus,
+     * voir test_courrier_note_information_et_sortie_etude_ne_sont_plus_epingles_secretariat
+     * plus haut — ils n'étaient de toute façon pas parmi les quatre
+     * priorités d'origine.)
      */
     public function test_les_quatre_types_prioritaires_recoivent_leurs_champs_complementaires(): void
     {
@@ -167,7 +184,7 @@ class TypeDocumentSeederTest extends TestCase
         $this->assertDatabaseHas('type_documents', [
             'code' => 'ATTESTATION',
             'champs_diplome_actifs' => true,
-            'epingle_secretariat' => true,
+            'epingle_secretariat' => false,
         ]);
         $this->assertDatabaseHas('type_documents', [
             'code' => 'PV_SOUTENANCE',

@@ -27,6 +27,12 @@
                 <i class="bi bi-pencil"></i> Modifier
             </a>
         @endif
+        {{-- PDF récapitulant toutes les informations de l'étudiant pour ce
+             PV — demande explicite du client, voir le docblock d'App\Http\
+             Controllers\PvSoutenanceController::telechargerPdf(). --}}
+        <a href="{{ route('gestion.pv-soutenances.pdf', $pvSoutenance->id) }}" class="btn btn-outline-secondary">
+            <i class="bi bi-file-earmark-pdf"></i> Télécharger PDF
+        </a>
         <a href="{{ route('gestion.pv-soutenances.index') }}" class="btn btn-outline-secondary">
             <i class="bi bi-arrow-left"></i> Retour
         </a>

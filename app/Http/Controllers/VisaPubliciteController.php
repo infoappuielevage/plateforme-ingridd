@@ -336,7 +336,18 @@ class VisaPubliciteController extends Controller
             // max dynamique = année civile en cours — EXACT MIROIR du garde-fou
             // ajouté à EtatFinancierController::valider() (demande explicite
             // du client, incohérence signalée sur les champs date/année).
-            'annee' => ['required', 'integer', 'min:2000', 'max:'.now()->year, Rule::unique('visas_publicite', 'annee')->ignore($visa?->id)],
+            // BUG CORRIGÉ ICI : l'unicité ignorait les lignes à la corbeille,
+            // alors que la table n'a plus de contrainte unique brute en base
+            // (voir le docblock de la migration create_visas_publicite_table) —
+            // sans ce ->whereNull('deleted_at'), impossible de recréer un
+            // enregistrement pour une année dont l'ancien est seulement à la
+            // corbeille.
+            'annee' => [
+                'required', 'integer', 'min:2000', 'max:'.now()->year,
+                Rule::unique('visas_publicite', 'annee')
+                    ->where(fn ($q) => $q->whereNull('deleted_at'))
+                    ->ignore($visa?->id),
+            ],
             'observation' => ['nullable', 'string', 'max:2000'],
         ]);
     }

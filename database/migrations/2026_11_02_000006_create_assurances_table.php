@@ -17,7 +17,12 @@ return new class extends Migration
     {
         Schema::create('assurances', function (Blueprint $table) {
             $table->id();
-            $table->unsignedSmallInteger('annee')->unique();
+            // BUG CORRIGÉ ICI : voir le docblock de la migration
+            // 2026_11_02_000003_create_classements_mesri_table.php (son exact
+            // miroir) — `unique()` bloquait la recréation d'un enregistrement
+            // dont l'ancien est seulement à la corbeille ; contrainte
+            // désormais portée uniquement par la validation applicative.
+            $table->unsignedSmallInteger('annee');
             $table->foreignId('document_id')->nullable()->constrained('documents')->nullOnDelete();
             $table->text('observation')->nullable();
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();

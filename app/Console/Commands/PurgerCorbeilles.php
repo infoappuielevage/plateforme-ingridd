@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Http\Controllers\AssuranceController;
+use App\Http\Controllers\AttestationController;
 use App\Http\Controllers\BilanCoursSoirController;
 use App\Http\Controllers\CahierPedagogiqueController;
 use App\Http\Controllers\CandidatBtsController;
@@ -32,9 +33,14 @@ use App\Http\Controllers\SessionSoutenanceController;
 use App\Http\Controllers\SortieEtudeController;
 use App\Http\Controllers\SyllabusController;
 use App\Http\Controllers\TypeContratController;
+use App\Http\Controllers\TypeCongeController;
 use App\Http\Controllers\TypeDepenseController;
+use App\Http\Controllers\TypeAutreDocumentController;
 use App\Http\Controllers\TypeDocumentController;
+use App\Http\Controllers\TypeFicheRenseignementController;
+use App\Http\Controllers\TypePieceEnseignantController;
 use App\Http\Controllers\TypePieceEtudiantController;
+use App\Http\Controllers\TypePiecePersonnelController;
 use App\Http\Controllers\VisaPubliciteController;
 use App\Models\Parametre;
 use App\Models\User;
@@ -139,7 +145,22 @@ class PurgerCorbeilles extends Command
             'Sessions de relevés' => fn () => app(SessionReleveController::class)->purgerAnciennes($jours),
             'Contrats' => fn () => app(ContratController::class)->purgerAnciennes($jours),
             'Types de pièce étudiant' => fn () => app(TypePieceEtudiantController::class)->purgerAnciennes($jours),
+            // BUG CORRIGÉ ICI : ces trois référentiels ("Types de pièce
+            // personnel/enseignant", "Types de fiches de renseignement")
+            // avaient chacun leur propre corbeille et un bouton "Vider la
+            // corbeille" opérationnel, mais n'étaient jamais câblés ici —
+            // contrairement à "Types de pièce étudiant" ci-dessus, qui leur
+            // est pourtant un MIROIR volontaire (voir leurs docblocks
+            // respectifs) — leurs éléments mis à la corbeille n'étaient donc
+            // jamais purgés automatiquement. Même correction pour "Types de
+            // document divers" (TypeAutreDocumentController), absent lui
+            // aussi sans raison documentée.
+            'Types de pièce personnel' => fn () => app(TypePiecePersonnelController::class)->purgerAnciennes($jours),
+            'Types de pièce enseignant' => fn () => app(TypePieceEnseignantController::class)->purgerAnciennes($jours),
+            'Types de fiches de renseignement' => fn () => app(TypeFicheRenseignementController::class)->purgerAnciennes($jours),
+            'Types de document divers' => fn () => app(TypeAutreDocumentController::class)->purgerAnciennes($jours),
             'Catégories de dépense' => fn () => app(TypeDepenseController::class)->purgerAnciennes($jours),
+            'Catégories de congé' => fn () => app(TypeCongeController::class)->purgerAnciennes($jours),
             'Catégories de contrat' => fn () => app(TypeContratController::class)->purgerAnciennes($jours),
             'Types de document' => fn () => app(TypeDocumentController::class)->purgerAnciennes($jours),
             'Champs supplémentaires' => fn () => app(ChampSupplementaireController::class)->purgerAnciennes($jours),
@@ -164,11 +185,9 @@ class PurgerCorbeilles extends Command
             // client, voir le docblock de leurs contrôleurs respectifs.
             // "Fiches de renseignement" (les cases) n'a pas de purgerAnciennes() :
             // table sans SoftDeletes (voir App\Http\Controllers\
-            // FicheRenseignementController). "Types de fiches de
-            // renseignement", son référentiel, N'EST PAS câblé ici non plus —
-            // même choix (non expliqué, mais déjà établi) que "Types de
-            // pièce (enseignant)"/"Types de pièce (personnel)" ci-dessus,
-            // absents de cette liste malgré leur propre corbeille.
+            // FicheRenseignementController) — ne pas confondre avec "Types de
+            // fiches de renseignement" (son référentiel), câblé plus haut
+            // avec "Types de pièce (enseignant)"/"Types de pièce (personnel)".
             'Dossier INGRIDD' => fn () => app(DossierIngriddController::class)->purgerAnciennes($jours),
             'Cahier pédagogique' => fn () => app(CahierPedagogiqueController::class)->purgerAnciennes($jours),
             // Cinq nouveaux menus "annuels" façon États financiers — demande
@@ -196,6 +215,10 @@ class PurgerCorbeilles extends Command
             // MESRI" ci-dessus (voir le docblock
             // d'App\Http\Controllers\SortieEtudeController).
             "Sortie d'étude" => fn () => app(SortieEtudeController::class)->purgerAnciennes($jours),
+            // Attestations (demande explicite du client, voir le docblock
+            // d'App\Http\Controllers\AttestationController) — EXACT MIROIR
+            // de "Sortie d'étude" ci-dessus.
+            'Attestations' => fn () => app(AttestationController::class)->purgerAnciennes($jours),
             // Bilan des cours du soir (renommé depuis "en ligne") /
             // Candidats BTS — audit du menu "Tous les documents", EXACT
             // MIROIR de "Sortie d'étude" ci-dessus.

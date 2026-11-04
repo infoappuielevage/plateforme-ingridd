@@ -13,6 +13,15 @@
     App\Http\Controllers\PvSoutenanceController::statistiques() pour le
     détail des calculs (de simples agrégations SQL sur les colonnes déjà
     existantes, aucune donnée supplémentaire à saisir).
+
+    ACTUALISATION (demande explicite du client, "actualise les statitistique
+    des soutenance et permet qu'on ait une idée du nombre de diplomer par
+    niveau et tout ce qui pourrais servir a l'avenir n'hesite pas a intégré
+    le statistique") : ajout du nombre de diplômés par niveau (celui "Par
+    niveau" existant comptait admis + ajournés confondus), du taux de
+    réussite global, des diplômés par filière, d'une évolution par année, et
+    des attestations de succès retirées par niveau (déjà suivi pour le
+    diplôme, jamais pour l'attestation jusqu'ici).
 --}}
 @section('content')
 <div class="page-header-hero d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
@@ -26,7 +35,7 @@
 </div>
 
 <div class="row g-3 mb-3">
-    <div class="col-md-3">
+    <div class="col-md-2">
         <div class="card shadow-sm text-center h-100">
             <div class="card-body">
                 <div class="text-muted small">Nombre de soutenances</div>
@@ -34,10 +43,26 @@
             </div>
         </div>
     </div>
-    <div class="col-md-9">
+    <div class="col-md-2">
+        <div class="card shadow-sm text-center h-100">
+            <div class="card-body">
+                <div class="text-muted small">Diplômés</div>
+                <div class="display-6 text-success">{{ $nombreDiplomes }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-2">
+        <div class="card shadow-sm text-center h-100">
+            <div class="card-body">
+                <div class="text-muted small">Taux de réussite</div>
+                <div class="display-6">{{ $tauxReussite !== null ? $tauxReussite.' %' : '—' }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
         <div class="card shadow-sm h-100">
             <div class="card-header header-primary d-flex align-items-center gap-2">
-                <i class="bi bi-bar-chart-steps"></i> Par niveau
+                <i class="bi bi-bar-chart-steps"></i> Par niveau (admis + ajournés)
             </div>
             <div class="card-body">
                 @if ($parNiveau->isEmpty())
@@ -53,6 +78,84 @@
                 @endif
             </div>
         </div>
+    </div>
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-md-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-header header-success d-flex align-items-center gap-2">
+                <i class="bi bi-mortarboard"></i> Diplômés par niveau
+            </div>
+            <div class="card-body">
+                <p class="text-muted small mb-2">Décision "Admis" uniquement — contrairement à "Par niveau" ci-dessus, qui compte aussi les ajournés.</p>
+                @if ($diplomesParNiveau->isEmpty())
+                    <span class="text-muted small">Aucune donnée.</span>
+                @else
+                    <div class="d-flex flex-wrap gap-2">
+                        @foreach ($diplomesParNiveau as $niveau => $nombre)
+                            <span class="badge text-bg-success fs-6">
+                                {{ \App\Models\PvSoutenance::NIVEAUX[$niveau] ?? $niveau }} : {{ $nombre }}
+                            </span>
+                        @endforeach
+                    </div>
+                @endif
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-header header-accent d-flex align-items-center gap-2">
+                <i class="bi bi-diagram-3"></i> Diplômés par filière
+            </div>
+            <div class="card-body">
+                <p class="text-muted small mb-0">Admis uniquement, filière renseignée.</p>
+            </div>
+            <div class="table-responsive" style="max-height: 300px; overflow-y: auto;">
+                <table class="table align-middle mb-0">
+                    <tbody>
+                        @forelse ($diplomesParFiliere as $filiere => $nombre)
+                            <tr>
+                                <td>{{ $filiere }}</td>
+                                <td class="text-end fw-semibold">{{ $nombre }}</td>
+                            </tr>
+                        @empty
+                            <tr><td class="text-muted small">Aucune donnée.</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card shadow-sm mb-3">
+    <div class="card-header header-primary d-flex align-items-center gap-2">
+        <i class="bi bi-graph-up"></i> Évolution par année (date de soutenance)
+    </div>
+    <div class="table-responsive">
+        <table class="table align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>Année</th>
+                    <th class="text-end">Soutenances</th>
+                    <th class="text-end">Diplômés</th>
+                    <th class="text-end">Taux de réussite</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse ($parAnnee as $annee => $donnees)
+                    <tr>
+                        <td>{{ $annee }}</td>
+                        <td class="text-end">{{ $donnees['total'] }}</td>
+                        <td class="text-end">{{ $donnees['diplomes'] }}</td>
+                        <td class="text-end">{{ $donnees['total'] > 0 ? round($donnees['diplomes'] / $donnees['total'] * 100, 1).' %' : '—' }}</td>
+                    </tr>
+                @empty
+                    <tr><td colspan="4" class="text-muted small">Aucune donnée.</td></tr>
+                @endforelse
+            </tbody>
+        </table>
     </div>
 </div>
 
@@ -155,22 +258,46 @@
     </div>
 </div>
 
-<div class="card shadow-sm mb-3">
-    <div class="card-header header-info d-flex align-items-center gap-2">
-        <i class="bi bi-person-check"></i> Diplômes retirés par niveau
-    </div>
-    <div class="card-body">
-        @if ($diplomesRetiresParNiveau->isEmpty())
-            <span class="text-muted small">Aucun diplôme retiré pour l'instant.</span>
-        @else
-            <div class="d-flex flex-wrap gap-2">
-                @foreach ($diplomesRetiresParNiveau as $niveau => $nombre)
-                    <span class="badge text-bg-success fs-6">
-                        {{ \App\Models\PvSoutenance::NIVEAUX[$niveau] ?? $niveau }} : {{ $nombre }}
-                    </span>
-                @endforeach
+<div class="row g-3 mb-3">
+    <div class="col-md-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-header header-info d-flex align-items-center gap-2">
+                <i class="bi bi-person-check"></i> Diplômes retirés par niveau
             </div>
-        @endif
+            <div class="card-body">
+                @if ($diplomesRetiresParNiveau->isEmpty())
+                    <span class="text-muted small">Aucun diplôme retiré pour l'instant.</span>
+                @else
+                    <div class="d-flex flex-wrap gap-2">
+                        @foreach ($diplomesRetiresParNiveau as $niveau => $nombre)
+                            <span class="badge text-bg-success fs-6">
+                                {{ \App\Models\PvSoutenance::NIVEAUX[$niveau] ?? $niveau }} : {{ $nombre }}
+                            </span>
+                        @endforeach
+                    </div>
+                @endif
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-header header-info d-flex align-items-center gap-2">
+                <i class="bi bi-patch-check"></i> Attestations de succès retirées par niveau
+            </div>
+            <div class="card-body">
+                @if ($attestationsRetireesParNiveau->isEmpty())
+                    <span class="text-muted small">Aucune attestation retirée pour l'instant.</span>
+                @else
+                    <div class="d-flex flex-wrap gap-2">
+                        @foreach ($attestationsRetireesParNiveau as $niveau => $nombre)
+                            <span class="badge text-bg-success fs-6">
+                                {{ \App\Models\PvSoutenance::NIVEAUX[$niveau] ?? $niveau }} : {{ $nombre }}
+                            </span>
+                        @endforeach
+                    </div>
+                @endif
+            </div>
+        </div>
     </div>
 </div>
 @endsection

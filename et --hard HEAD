@@ -1,0 +1,12 @@
+[33m6bbf755[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m, [m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m)[m VERSION 02.11.2026
+[33mb9b19c4[m VERSION 20.10.2026
+[33m731fea1[m VERSION 19.10.2026
+[33m29f133e[m INGRIDD GESTION DES ARCHIVES V1.14.10.2026
+[33m9f33c92[m Prise en compte de la suppression des document evec les fichiers
+[33mc95238a[m Ajout du bouton Vider la corbeille sur tous les écrans de gestion
+[33m1180ba6[m Vue d'ensemble des corbeilles + correction du compteur du tableau de bord
+[33m4ac775a[m Gestion des contrats + refonte visuelle des onglets (contrats, depenses, recettes)
+[33m6135608[m Ajout du module PV de reunion
+[33m10d9f39[m Retrait de Filament au profit des ecrans de gestion sur mesure
+[33m446d061[m Initialisation de la plateforme INGRIDD
+[33m577aec6[m Initialisation de la plateforme INGRIDD

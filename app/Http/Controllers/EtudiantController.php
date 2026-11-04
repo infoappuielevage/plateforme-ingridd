@@ -17,14 +17,20 @@ use App\Models\TypePieceEtudiant;
 use App\Support\FichiersExcel;
 use App\Support\ResourceAccess;
 use App\Support\TypesFichiers;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use ZipArchive;
 
 /**
  * Gestion du dossier étudiant — structure dédiée (demande explicite du
@@ -263,7 +269,13 @@ class EtudiantController extends Controller
     /** @return \Illuminate\Database\Eloquent\Builder<Etudiant> */
     protected function requeteListe(Request $request, bool $corbeille): \Illuminate\Database\Eloquent\Builder
     {
-        return Etudiant::query()
+        // BUG CORRIGÉ ICI : le `return` était posé sur cette ligne (juste
+        // avant la chaîne de ->when(...) ci-dessous), ce qui rendait
+        // appliquerTri() plus bas totalement inatteignable — le tri de la
+        // liste des étudiants ne fonctionnait donc jamais, malgré les clics
+        // sur les en-têtes de colonnes. Même pattern que les contrôleurs
+        // voisins (PvSoutenanceController, SessionDeliberationController...).
+        $query = Etudiant::query()
             ->with(['inscriptions.anneeAcademique', 'inscriptions.niveau', 'inscriptions.filiere', 'fichiers'])
             ->when($corbeille, fn ($q) => $q->onlyTrashed())
             ->when($request->filled('annee_academique_id'), function ($q) use ($request) {
@@ -424,6 +436,169 @@ class EtudiantController extends Controller
             'filieres' => Filiere::query()->where('actif', true)->orderBy('ordre')->get(),
             'tailleMaxMo' => $parametres->taille_max_document_mo,
         ]);
+    }
+
+    /**
+     * Télécharge le dossier complet de l'étudiant (fiche d'identité PDF
+     * récapitulant TOUTES ses informations + historique d'inscriptions, et
+     * chaque pièce déjà déposée) sous forme d'UNE SEULE archive ZIP —
+     * demande explicite du client ("il faudrait aussi qu'on ait la
+     * possibilité de telecharger le dossier d'un etudiant avec tout ses
+     * information dans un fichier zip").
+     *
+     * Construction de l'archive : MÊME PRINCIPE que
+     * App\Console\Commands\CreerSauvegarde (ZipArchive, fichier temporaire
+     * dans storage/app plutôt que le dossier temp système partagé — voir son
+     * docblock), adapté ici à un téléchargement HTTP ponctuel (pas de tâche
+     * planifiée) : l'archive est renvoyée directement au navigateur puis
+     * supprimée (deleteFileAfterSend()), jamais conservée sur le disque.
+     *
+     * La fiche d'identité est un vrai PDF généré à la volée (barryvdh/laravel-dompdf,
+     * déjà une dépendance du projet) à partir de resources/views/gestion/
+     * etudiants/pdf-dossier.blade.php — jamais un simple export des champs,
+     * pour que l'archive reste lisible/imprimable même sans rouvrir la
+     * plateforme. Voir telechargerPdf() ci-dessous pour ce même PDF
+     * téléchargé seul, sans l'archive ni les pièces jointes (demande
+     * explicite du client, "permettre egalement de telechargé un fichier
+     * pdf du dossier de l'etudiant") — construireFichePdfDossier() ci-dessous
+     * partage la construction du PDF entre les deux méthodes.
+     */
+    public function telechargerZip(Etudiant $etudiant): BinaryFileResponse
+    {
+        abort_unless(class_exists(ZipArchive::class), 500, "L'extension PHP \"zip\" n'est pas installée sur ce serveur : impossible de générer l'archive.");
+
+        ['pdf' => $fichePdf, 'inscriptions' => $inscriptions, 'piecesIdentite' => $piecesIdentite] = $this->construireFichePdfDossier($etudiant);
+
+        $dossierTemporaire = $this->dossierTemporaireZip();
+        $cheminArchive = tempnam($dossierTemporaire, 'ingridd-dossier-etudiant-');
+
+        $archive = new ZipArchive;
+        abort_unless($archive->open($cheminArchive, ZipArchive::OVERWRITE) === true, 500, "Impossible de créer l'archive.");
+
+        $archive->addFromString('Fiche d\'identité.pdf', $fichePdf->output());
+
+        foreach ($piecesIdentite as $fichier) {
+            $this->ajouterPieceAlArchive($archive, $fichier, "Pièces d'identité");
+        }
+
+        foreach ($inscriptions as $inscription) {
+            $dossierAnnee = 'Pièces — '.($inscription->anneeAcademique?->libelle ?? 'Année inconnue');
+            $pieces = $etudiant->fichiers
+                ->where('etudiant_inscription_id', $inscription->id)
+                ->sortBy(fn (EtudiantFichier $f) => $f->typePieceEtudiant?->ordre ?? PHP_INT_MAX);
+
+            foreach ($pieces as $fichier) {
+                $this->ajouterPieceAlArchive($archive, $fichier, $dossierAnnee);
+            }
+        }
+
+        $archive->close();
+        // `unset()` AVANT `response()->download()` — même raison que dans
+        // App\Console\Commands\CreerSauvegarde::creerLarchive() (voir son
+        // docblock) : sous Windows, le verrou système sur le fichier n'est
+        // relâché qu'à la destruction de l'objet PHP, pas à close().
+        unset($archive);
+
+        $nomTelecharge = Str::slug($etudiant->nomComplet() ?: $etudiant->matricule).'-dossier.zip';
+
+        return response()->download($cheminArchive, $nomTelecharge)->deleteFileAfterSend(true);
+    }
+
+    /**
+     * Télécharge le dossier complet de l'étudiant sous forme d'UN SEUL PDF
+     * (fiche d'identité + historique d'inscriptions + liste des pièces),
+     * SANS l'archive ZIP ni les fichiers déposés eux-mêmes — demande
+     * explicite du client ("permettre egalement de telechargé un fichier pdf
+     * du dossier de l'etudiant"), en complément de telechargerZip()
+     * ci-dessus pour qui n'a besoin que de la fiche récapitulative à
+     * imprimer/partager rapidement, sans télécharger toutes les pièces.
+     * Même PDF, même vue — voir construireFichePdfDossier() ci-dessous,
+     * partagée par les deux méthodes.
+     */
+    public function telechargerPdf(Etudiant $etudiant): Response
+    {
+        $pdf = $this->construireFichePdfDossier($etudiant)['pdf'];
+
+        $nomTelecharge = Str::slug($etudiant->nomComplet() ?: $etudiant->matricule).'-dossier.pdf';
+
+        return $pdf->download($nomTelecharge);
+    }
+
+    /**
+     * Construit le PDF de la fiche de dossier (resources/views/gestion/
+     * etudiants/pdf-dossier.blade.php) — partagé par telechargerZip() et
+     * telechargerPdf() ci-dessus, pour ne calculer les inscriptions/pièces
+     * qu'une seule fois, à un seul endroit.
+     *
+     * @return array{pdf: \Barryvdh\DomPDF\PDF, inscriptions: \Illuminate\Support\Collection<int, EtudiantInscription>, piecesIdentite: \Illuminate\Support\Collection<int, EtudiantFichier>}
+     */
+    protected function construireFichePdfDossier(Etudiant $etudiant): array
+    {
+        $etudiant->load([
+            'inscriptions.anneeAcademique', 'inscriptions.niveau', 'inscriptions.filiere',
+            'fichiers.document', 'fichiers.typePieceEtudiant',
+        ]);
+
+        $inscriptions = $etudiant->inscriptions->sortByDesc(fn (EtudiantInscription $i) => $i->anneeAcademique?->libelle);
+
+        $piecesIdentite = $etudiant->fichiers
+            ->whereNull('etudiant_inscription_id')
+            ->sortBy(fn (EtudiantFichier $f) => $f->typePieceEtudiant?->ordre ?? PHP_INT_MAX);
+
+        $pdf = Pdf::loadView('gestion.etudiants.pdf-dossier', [
+            'etudiant' => $etudiant,
+            'inscriptions' => $inscriptions,
+            'piecesIdentite' => $piecesIdentite,
+            // Logo de l'établissement (Administration > Paramètres), en
+            // base64 — EXACT MIROIR du traitement de la photo dans
+            // App\Http\Controllers\PvSoutenanceController::telechargerPdf()
+            // (voir son docblock) : dompdf n'a ainsi jamais besoin d'aller
+            // chercher un fichier externe pour habiller l'entête du PDF.
+            'logoBase64' => $this->logoBase64(),
+        ])->setPaper('a4', 'portrait');
+
+        return ['pdf' => $pdf, 'inscriptions' => $inscriptions, 'piecesIdentite' => $piecesIdentite];
+    }
+
+    /** Dossier de travail dédié dans storage/app (jamais le dossier temp système, partagé par toute la machine) — EXACT MIROIR de CreerSauvegarde::dossierTemporaire(). */
+    protected function dossierTemporaireZip(): string
+    {
+        $dossier = storage_path('app/etudiants-zip-tmp');
+
+        if (! is_dir($dossier)) {
+            mkdir($dossier, 0755, true);
+        }
+
+        return $dossier;
+    }
+
+    /** Ajoute une pièce déjà déposée à l'archive ZIP, sous le dossier donné — ignore silencieusement une case vide ou un fichier physique manquant (ne doit jamais faire échouer tout le téléchargement pour une seule pièce). */
+    protected function ajouterPieceAlArchive(ZipArchive $archive, EtudiantFichier $fichier, string $dossier): void
+    {
+        $document = $fichier->document;
+
+        if (! $document || ! $document->chemin || ! Storage::disk('documents')->exists($document->chemin)) {
+            return;
+        }
+
+        $extension = $document->extension ? '.'.$document->extension : '';
+        $nomPiece = preg_replace('/[\\/\\\\]/', '-', $fichier->libelle());
+
+        $archive->addFile(Storage::disk('documents')->path($document->chemin), "{$dossier}/{$fichier->numero} - {$nomPiece}{$extension}");
+    }
+
+    /** Logo de l'établissement (Administration > Paramètres) en base64, ou null si aucun logo n'a été déposé — EXACT MIROIR du traitement de la photo dans App\Http\Controllers\PvSoutenanceController::telechargerPdf(). */
+    protected function logoBase64(): ?string
+    {
+        $logo = Parametre::actuel()->logo;
+
+        if (! $logo || ! Storage::disk('public')->exists($logo)) {
+            return null;
+        }
+
+        $extension = pathinfo($logo, PATHINFO_EXTENSION) ?: 'png';
+
+        return 'data:image/'.$extension.';base64,'.base64_encode(Storage::disk('public')->get($logo));
     }
 
     public function edit(Etudiant $etudiant): View

@@ -21,7 +21,10 @@ return Application::configure(basePath: dirname(__DIR__))
             \App\Http\Middleware\CorrigerEncodageRequete::class,
             // Doit tourner sur CHAQUE requête (pas seulement les routes
             // gestion.* protégées par 'auth') : voir le docblock de
-            // RejeterUtilisateurBloque pour pourquoi.
+            // RejeterUtilisateurBloque pour pourquoi — manquait ici, ce qui
+            // laissait un compte bloqué EN COURS DE SESSION continuer de
+            // fonctionner jusqu'à sa prochaine tentative de connexion
+            // volontaire.
             \App\Http\Middleware\RejeterUtilisateurBloque::class,
         ]);
     })

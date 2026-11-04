@@ -142,6 +142,10 @@
         ['cle' => 'types_autres_documents', 'icone' => 'bi-folder2-open', 'label' => 'Types de documents divers', 'url' => route('gestion.types-autres-documents.index'), 'actif' => request()->routeIs('gestion.types-autres-documents.*')],
         ['cle' => 'types_depenses', 'icone' => 'bi-credit-card-2-front-fill', 'label' => 'Catégories de dépenses', 'url' => route('gestion.types-depenses.index'), 'actif' => request()->routeIs('gestion.types-depenses.*')],
         ['cle' => 'types_contrats', 'icone' => 'bi-vector-pen', 'label' => 'Catégories de contrats', 'url' => route('gestion.types-contrats.index'), 'actif' => request()->routeIs('gestion.types-contrats.*')],
+        // Référentiel des catégories de congés (voir le docblock du groupe
+        // "Ressources humaines" plus bas pour "Gestion des congés" elle-même)
+        // — même emplacement/principe que "Catégories de dépenses" ci-dessus.
+        ['cle' => 'types_conges', 'icone' => 'bi-calendar2-x', 'label' => 'Catégories de congés', 'url' => route('gestion.types-conges.index'), 'actif' => request()->routeIs('gestion.types-conges.*')],
     ])->filter(fn (array $ref) => \App\Support\ResourceAccess::can($ref['cle'], 'view'));
 
     // Lien direct de la sidebar vers "Gestion des dépenses" (voir plus bas) :
@@ -152,6 +156,13 @@
     // seedée) : le lien est alors simplement masqué (voir plus bas).
     $premiereCategorieDepense = \App\Support\ResourceAccess::can('depenses', 'view')
         ? \App\Models\TypeDepense::query()->where('actif', true)->orderBy('ordre')->first()
+        : null;
+
+    // Lien direct de la sidebar vers "Gestion des congés" (voir plus bas) —
+    // EXACT MIROIR de $premiereCategorieDepense ci-dessus, même raison (évite
+    // un aller-retour HTTP inutile vers la route d'accueil "/conges").
+    $premiereCategorieConge = \App\Support\ResourceAccess::can('conges', 'view')
+        ? \App\Models\TypeConge::query()->where('actif', true)->orderBy('ordre')->first()
         : null;
 
     // Lien direct de la sidebar vers "Gestion des contrats" — contrairement
@@ -387,19 +398,23 @@
                 </a>
             @endif
 
-            {{-- "Bilan des cours en ligne" / "Candidats BTS" — trouvés sans
-                 écran dédié lors de l'audit du menu "Tous les documents"
-                 (demande explicite du client, "verifiont le MENU tous les
-                 document pour les types qui n'on pas d'ecran sur le menue
-                 creons en comme comme pour les autres"), confirmés vraiment
-                 nouveaux par le client — un groupe à part, regroupés
+            {{-- "Bilan des cours en ligne" / "Candidats BTS" / "Attestations"
+                 — trouvés sans écran dédié lors de l'audit du menu "Tous les
+                 documents" (demande explicite du client, "verifiont le MENU
+                 tous les document pour les types qui n'on pas d'ecran sur le
+                 menue creons en comme comme pour les autres"), confirmés
+                 vraiment nouveaux par le client — un groupe à part, regroupés
                  ensemble car décidés dans le même lot plutôt que rattachés
                  chacun à un groupe existant qui ne leur correspond pas
                  sémantiquement. EXACT MIROIR structurel du groupe
                  "Sortie d'étude" ci-dessus. "Bilan des cours en ligne"
                  renommé "Bilan des cours du soir" (demande explicite du
-                 client) lors de sa restructuration. --}}
-            @if (\App\Support\ResourceAccess::can('bilans_cours_soir', 'view') || \App\Support\ResourceAccess::can('candidats_bts', 'view'))
+                 client) lors de sa restructuration. "Attestations" a rejoint
+                 ce groupe plus tard (demande explicite du client, "peut tu
+                 creer un ecran dedier uniquement pour les attestations a
+                 part"), à l'exception du sous-type "Succès" — voir le
+                 docblock d'App\Http\Controllers\AttestationController. --}}
+            @if (\App\Support\ResourceAccess::can('bilans_cours_soir', 'view') || \App\Support\ResourceAccess::can('candidats_bts', 'view') || \App\Support\ResourceAccess::can('attestations', 'view'))
                 <div class="sidebar-group-label">Autres registres</div>
 
                 @if (\App\Support\ResourceAccess::can('bilans_cours_soir', 'view'))
@@ -411,6 +426,12 @@
                 @if (\App\Support\ResourceAccess::can('candidats_bts', 'view'))
                     <a href="{{ route('gestion.candidats-bts.index') }}" class="sidebar-link {{ request()->routeIs('gestion.candidats-bts.*') || $ressourceDocumentPrevisualise === 'candidats_bts' ? 'active' : '' }}" title="Candidats BTS">
                         <i class="bi bi-person-badge-fill"></i><span class="sidebar-label">Candidats BTS</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('attestations', 'view'))
+                    <a href="{{ route('gestion.attestations.index') }}" class="sidebar-link {{ request()->routeIs('gestion.attestations.*') || $ressourceDocumentPrevisualise === 'attestations' ? 'active' : '' }}" title="Attestations">
+                        <i class="bi bi-patch-check-fill"></i><span class="sidebar-label">Attestations</span>
                     </a>
                 @endif
             @endif
@@ -455,7 +476,7 @@
                  Deux sous-menus pour deux modules séparés (choix explicite
                  du client), même principe de regroupement visuel que
                  "Finances" ci-dessus. --}}
-            @if (\App\Support\ResourceAccess::can('personnel', 'view') || \App\Support\ResourceAccess::can('enseignants', 'view'))
+            @if (\App\Support\ResourceAccess::can('personnel', 'view') || \App\Support\ResourceAccess::can('enseignants', 'view') || $premiereCategorieConge)
                 <div class="sidebar-group-label">Ressources humaines</div>
 
                 @if (\App\Support\ResourceAccess::can('personnel', 'view'))
@@ -467,6 +488,23 @@
                 @if (\App\Support\ResourceAccess::can('enseignants', 'view'))
                     <a href="{{ route('gestion.enseignants.index') }}" class="sidebar-link {{ request()->routeIs('gestion.enseignants.*') || $ressourceDocumentPrevisualise === 'enseignants' ? 'active' : '' }}" title="Enseignants">
                         <i class="bi bi-easel2-fill"></i><span class="sidebar-label">Enseignants</span>
+                    </a>
+                @endif
+
+                {{-- "Gestion des congés" (demande explicite du client, "FAIT
+                     un autre ecrran pour les AUTORISATION DE congés et
+                     reprise comme pour la gestion des depenses") — rattachée
+                     ici à "Ressources humaines" plutôt qu'à "Finances" (où
+                     vit Dépenses, dont elle reprend pourtant l'architecture) :
+                     un congé relève du personnel, pas des finances. Lien
+                     direct vers $premiereCategorieConge, EXACT MIROIR du lien
+                     "Gestion des dépenses" ci-dessus ; masqué si aucune
+                     catégorie active n'existe encore (base pas encore seedée
+                     — contrairement aux dépenses, les congés ne sont pas
+                     seedés par défaut). --}}
+                @if ($premiereCategorieConge)
+                    <a href="{{ route('gestion.conges.index', ['typeConge' => $premiereCategorieConge->code]) }}" class="sidebar-link {{ request()->routeIs('gestion.conges.*') || $ressourceDocumentPrevisualise === 'conges' ? 'active' : '' }}" title="Gestion des congés">
+                        <i class="bi bi-calendar2-x"></i><span class="sidebar-label">Gestion des congés</span>
                     </a>
                 @endif
             @endif
@@ -490,7 +528,12 @@
                  renseignement... la gestion des dossier INGRIDD... Gestion
                  Cahier Pédagogique") ont rejoint le groupe à leur tour en
                  huitième/neuvième/dixième position — voir le docblock de
-                 App\Support\TypesEcranDedie. --}}
+                 App\Support\TypesEcranDedie. Liste des étudiants (demande
+                 explicite du client, "COMME POUR LES FICHES DE
+                 RENSEIGNEMENTS... FAIT DE MEME POUR LA GESTION DE LA LISTE
+                 DES ETUDIANTS DANS UN ECRAN A PART") a rejoint le groupe à
+                 son tour juste après "Fiches de renseignement", dont elle
+                 est le MIROIR structurel. --}}
             @if (\App\Support\ResourceAccess::can('statistiques_ingridd', 'view')
                 || \App\Support\ResourceAccess::can('rapports_ingridd', 'view')
                 || \App\Support\ResourceAccess::can('canevas_memoires', 'view')
@@ -499,6 +542,7 @@
                 || \App\Support\ResourceAccess::can('conseil_scientifique', 'view')
                 || \App\Support\ResourceAccess::can('conseil_etablissement', 'view')
                 || \App\Support\ResourceAccess::can('fiches_renseignement', 'view')
+                || \App\Support\ResourceAccess::can('listes_etudiants', 'view')
                 || \App\Support\ResourceAccess::can('dossier_ingridd', 'view')
                 || \App\Support\ResourceAccess::can('cahiers_pedagogiques', 'view')
                 || \App\Support\ResourceAccess::can('autres_documents', 'view'))
@@ -549,6 +593,12 @@
                 @if (\App\Support\ResourceAccess::can('fiches_renseignement', 'view'))
                     <a href="{{ route('gestion.fiches-renseignement.index') }}" class="sidebar-link {{ request()->routeIs('gestion.fiches-renseignement.*') || $ressourceDocumentPrevisualise === 'fiches_renseignement' ? 'active' : '' }}" title="Fiches de renseignement">
                         <i class="bi bi-file-earmark-text"></i><span class="sidebar-label">Fiches de renseignement</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('listes_etudiants', 'view'))
+                    <a href="{{ route('gestion.listes-etudiants.index') }}" class="sidebar-link {{ request()->routeIs('gestion.listes-etudiants.*') || $ressourceDocumentPrevisualise === 'listes_etudiants' ? 'active' : '' }}" title="Liste des étudiants">
+                        <i class="bi bi-people-fill"></i><span class="sidebar-label">Liste des étudiants</span>
                     </a>
                 @endif
 

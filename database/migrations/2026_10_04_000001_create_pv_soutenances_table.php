@@ -70,8 +70,21 @@ return new class extends Migration
             $table->timestamps();
             $table->softDeletes();
 
-            $table->unique(['niveau', 'numero_ordre_registre'], 'pv_soutenances_registre_unique');
-            $table->unique('numero_pv', 'pv_soutenances_numero_pv_unique');
+            // BUG CORRIGÉ ICI : ces deux `unique()` bloquaient aussi la
+            // recréation d'un PV dont l'ancien est seulement À LA CORBEILLE
+            // (SoftDeletes ne retire pas la ligne de la table) — alors que
+            // l'écran présente la mise à la corbeille comme réversible et
+            // courante (même bug que sur les modules "annuels" qui citent
+            // explicitement ce registre comme leur MIROIR, voir
+            // 2026_11_03_000003_create_courriers_depart_table.php et
+            // 2026_11_03_000004_create_notes_information_table.php). Les
+            // deux contraintes d'unicité sont désormais portées UNIQUEMENT
+            // par la validation applicative (Rule::unique(...)->where(fn
+            // ($q) => $q->whereNull('deleted_at')), voir
+            // App\Http\Controllers\PvSoutenanceController::valider()) :
+            // MySQL (connexion de production, voir .env) ne supporte pas les
+            // index uniques partiels, impossible de reproduire la même
+            // garantie au niveau SQL sans elles.
         });
     }
 

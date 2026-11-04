@@ -56,6 +56,17 @@ class AnneeAcademique extends Model
             TypeDepense::synchroniserPourAnnee($anneeAcademique);
             StatistiqueIngridd::synchroniserPourAnnee($anneeAcademique);
             RapportIngridd::synchroniserPourAnnee($anneeAcademique);
+            // "Liste des étudiants" (demande explicite du client, "COMME
+            // POUR LES FICHES DE RENSEIGNEMENTS... FAIT DE MEME POUR LA
+            // GESTION DE LA LISTE DES ETUDIANTS") — pendant de
+            // App\Models\Filiere::booted()/Niveau::booted() pour les deux
+            // autres axes, voir le docblock d'App\Models\ListeEtudiant.
+            ListeEtudiant::synchroniserPourAnneeAcademique($anneeAcademique);
+            // "Gestion des congés" (demande explicite du client, "FAIT un
+            // autre ecrran pour les AUTORISATION DE congés et reprise comme
+            // pour la gestion des depenses") — MÊME hook que TypeDepense
+            // ci-dessus, voir le docblock d'App\Models\TypeConge.
+            TypeConge::synchroniserPourAnnee($anneeAcademique);
         });
     }
 

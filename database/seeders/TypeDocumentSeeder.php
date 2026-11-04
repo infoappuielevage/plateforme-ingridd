@@ -72,8 +72,13 @@ use Illuminate\Database\Seeder;
  * fichiers du Secrétariat (un enregistrement par étudiant/session, pas
  * juste un fichier). `epingle_secretariat` est donc retiré des trois pour
  * ne plus avoir deux chemins différents vers la même chose (demande
- * explicite du client, "plus de doublons"). Seul `ATTESTATION`, qui n'a pas
- * encore d'écran dédié équivalent, garde son entrée Secrétariat.
+ * explicite du client, "plus de doublons"). `ATTESTATION` a, depuis, reçu à
+ * son tour un véritable écran dédié — App\Models\Attestation, voir
+ * App\Http\Controllers\AttestationController et la migration
+ * 2026_11_10_000003_retirer_attestation_du_secretariat.php — et perdu son
+ * entrée Secrétariat pour la même raison que les trois premiers (à
+ * l'exception du sous-type "Succès", désormais pris en charge par le PV de
+ * soutenance plutôt que par ce nouvel écran).
  *
  * Les documents déjà déposés via le Secrétariat pour ces trois types AVANT
  * ce changement restent inchangés en base (toujours de vrais
@@ -167,18 +172,81 @@ use Illuminate\Database\Seeder;
  * avant le renommage.
  *
  * `ATTESTATION` (seul cas laissé de côté lors du premier passage de
- * l'audit ci-dessus) est confirmée à son tour par le client comme déjà
+ * l'audit ci-dessus) avait été confirmée à son tour par le client comme déjà
  * prise en compte par le registre PV de soutenance (`retrait_attestation_succes`
- * sur App\Models\PvSoutenance) — rien à construire, ce code reste
- * simplement inactif. Avec cette clôture, tout type actif sans écran dédié
- * se résume désormais à `AUTRE` (filet de sécurité générique) et aux sept
- * types confirmés par le client comme fourre-tout générique assumé :
- * `CONGE`, `DIPLOME`, `FACTURE`, `LISTE_ETUDIANTS`, `ORDRE_MISSION`,
- * `RAPPORT` — voir la migration 2026_11_09_000001_cloturer_audit_tous_les_documents.php
- * pour l'application effective de ces décisions sur une base déjà en
- * service (`COURRIER` y est le seul code réellement réactivé à ce
- * moment-là, voir CODES_ACTIFS_PAR_DEFAUT ci-dessous, corrigé dans le même
- * commit pour qu'une installation neuve ne le réactive plus par erreur).
+ * sur App\Models\PvSoutenance) — rien à construire, ce code laissé
+ * simplement inactif par la migration 2026_11_09_000001_cloturer_audit_tous_les_documents.php
+ * ci-dessous. Compréhension depuis AFFINÉE par le client ("peut tu creer un
+ * ecran dedier uniquement pour les attestations a part, a l'exception de
+ * l'attestation de succes qui sera inclut dans les PV de soutenance") : seul
+ * le sous-type "Succès" est réellement couvert par le PV de soutenance, les
+ * sept autres sous-types ont bien besoin de leur propre écran — voir
+ * App\Models\Attestation et le docblock de
+ * 2026_11_10_000001_create_attestations_table.php, et sa réactivation par
+ * 2026_11_10_000004_activer_attestation.php (même principe que
+ * BILAN_COURS_SOIR/CANDIDAT_BTS, voir plus bas).
+ *
+ * Avec la clôture de 2026_11_09_000001 (avant ce changement sur ATTESTATION),
+ * tout type actif sans écran dédié se résumait à `AUTRE` (filet de sécurité
+ * générique) et aux sept types confirmés par le client comme fourre-tout
+ * générique assumé : `CONGE`, `DIPLOME`, `FACTURE`, `LISTE_ETUDIANTS`,
+ * `ORDRE_MISSION`, `RAPPORT` — voir cette migration pour le détail
+ * (`COURRIER` y est le seul code réellement réactivé à ce moment-là, voir
+ * CODES_ACTIFS_PAR_DEFAUT ci-dessous, corrigé dans le même commit pour
+ * qu'une installation neuve ne le réactive plus par erreur).
+ *
+ * ADDENDUM (juste après la clôture ci-dessus) : plutôt que de garder "Tous
+ * les documents" pour les huit types restants (`AUTRE` + les sept
+ * fourre-tout ci-dessus), le client a finalement demandé de retirer ce MENU
+ * de l'interface EN ENTIER (lien de sidebar, sous-menu "Types de
+ * documents", barre de recherche globale — voir resources/views/layouts/
+ * gestion.blade.php). App\Http\Controllers\DocumentController et ses
+ * routes (routes/web.php, préfixe `documents.`) restent eux actifs — voir
+ * leur docblock respectif pour le détail : resources/views/gestion/
+ * documents/index.blade.php et form.blade.php (l'écran générique
+ * lui-même, toujours atteignable par URL directe) les utilisent ELLES-MÊMES
+ * pour leurs propres boutons/formulaires, et verrouiller/deverrouiller
+ * restent utilisées par tous les écrans dédiés pour le verrouillage de
+ * document. Concrètement, ces huit types restent dans le référentiel avec
+ * `actif = true` (voir CODES_ACTIFS_PAR_DEFAUT) et leur écran générique
+ * existe toujours sur le plan technique, mais n'étant plus lié depuis
+ * aucun menu, ils ne sont en pratique plus atteignables depuis la
+ * navigation normale tant qu'un écran ne les reprend pas — décision assumée
+ * par le client.
+ *
+ * ADDENDUM 2 : l'ancien raccourci "Secrétariat" (App\Http\Controllers\
+ * SecretariatController, types "épinglés" via `epingle_secretariat`
+ * ci-dessous) mentionné dans une version antérieure de ce commentaire a
+ * depuis été retiré EN ENTIER — demande explicite du client : "Secrétariat"
+ * sera un rôle doté de ses propres permissions (voir
+ * App\Support\ResourceAccess), et non plus cet écran raccourci générique.
+ * Les colonnes `epingle_secretariat` ci-dessous (et la constante
+ * CONFIGURATION qui les alimente) restent en base par simplicité, mais ne
+ * pilotent plus aucun écran ni menu — elles n'ont plus d'effet visible.
+ *
+ * ADDENDUM 3 : `LISTE_ETUDIANTS`, l'un des sept types "fourre-tout générique
+ * assumé" cités plus haut, a depuis reçu à son tour un véritable écran dédié
+ * (App\Models\ListeEtudiant, demande explicite du client, "COMME POUR LES
+ * FICHES DE RENSEIGNEMENTS... FAIT DE MEME POUR LA GESTION DE LA LISTE DES
+ * ETUDIANTS DANS UN ECRAN A PART") — EXACT MIROIR du chemin déjà suivi par
+ * ATTESTATION ci-dessus, voir le docblock de
+ * 2026_11_10_000005_create_listes_etudiants_table.php et sa réactivation par
+ * 2026_11_10_000007_activer_liste_etudiants.php. Il ne reste donc plus que
+ * six types dans ce fourre-tout générique assumé : `CONGE`, `DIPLOME`,
+ * `FACTURE`, `ORDRE_MISSION`, `RAPPORT`, plus `AUTRE` (filet de sécurité
+ * générique).
+ *
+ * ADDENDUM 4 : `CONGE`, l'un des six types restants du même fourre-tout
+ * générique assumé, a lui aussi depuis reçu un véritable écran dédié
+ * (App\Models\Conge/TypeConge, demande explicite du client, "FAIT un autre
+ * ecrran pour les AUTORISATION DE congés et reprise comme pour la gestion
+ * des depenses") — EXACT MIROIR structurel de DEPENSE (référentiel de
+ * catégories × année académique) plutôt que du chemin ATTESTATION/
+ * LISTE_ETUDIANTS ci-dessus, voir le docblock de la migration
+ * 2026_11_10_000009_create_conges_table.php et sa réactivation par
+ * 2026_11_10_000010_activer_conge.php. Il ne reste donc plus que cinq types
+ * dans ce fourre-tout générique assumé : `DIPLOME`, `FACTURE`,
+ * `ORDRE_MISSION`, `RAPPORT`, plus `AUTRE` (filet de sécurité générique).
  */
 class TypeDocumentSeeder extends Seeder
 {
@@ -189,7 +257,15 @@ class TypeDocumentSeeder extends Seeder
      * que le reste de ce seeder.
      */
     protected const CONFIGURATION = [
-        'ATTESTATION' => ['champs_diplome_actifs' => true, 'epingle_secretariat' => true],
+        // `epingle_secretariat` retiré ici (voir plus bas pour l'historique
+        // complet, et "ATTESTATION a depuis reçu..." plus bas pour la suite) :
+        // ATTESTATION a désormais son propre écran dédié (App\Models\Attestation),
+        // inutile de lui redonner une entrée dans le menu "Secrétariat" qui
+        // ferait double emploi avec son lien direct dans la sidebar — même
+        // raisonnement que PV_SOUTENANCE/RELEVE_NOTES ci-dessous.
+        // `champs_diplome_actifs` reste en revanche inchangé, utilisé
+        // indépendamment par App\Support\TypesDiplome.
+        'ATTESTATION' => ['champs_diplome_actifs' => true],
         'DIPLOME' => ['champs_diplome_actifs' => true],
         // Pas (ou plus) d'epingle_secretariat pour ces trois-là : ils ont
         // désormais leur propre écran dédié (voir le docblock de la
@@ -198,9 +274,10 @@ class TypeDocumentSeeder extends Seeder
         'PV_SOUTENANCE' => ['champs_soutenance_actifs' => true],
         'RELEVE_NOTES' => ['champ_semestre_actif' => true],
         // "Gestion des courriers" / "gestion des sorties d'étude" / "gestion
-        // des notes d'information" — demande explicite du client. Même
-        // mécanisme qu'ATTESTATION ci-dessus : une simple liste
-        // administrative, gérée par le Secrétariat, SANS écran dédié propre
+        // des notes d'information" — demande explicite du client. À
+        // l'origine, même mécanisme qu'ATTESTATION ci-dessus (voir "ATTESTATION
+        // a depuis reçu..." plus bas) : une simple liste administrative,
+        // gérée par le Secrétariat, SANS écran dédié propre
         // (contrairement à PV_SOUTENANCE/RELEVE_NOTES ci-dessus) — voir
         // App\Http\Controllers\SecretariatController, qui fonctionne pour
         // tout type épinglé sans code supplémentaire. COURRIER et
@@ -237,6 +314,31 @@ class TypeDocumentSeeder extends Seeder
         // est donc retirée ci-dessous elle aussi (false par défaut), pour la
         // même raison que COURRIER/NOTE_INFORMATION : éviter qu'un futur
         // rejeu de ce seeder n'annule silencieusement cette migration.
+        //
+        // ATTESTATION a depuis reçu, à son tour, un véritable écran dédié
+        // (App\Models\Attestation, demande explicite du client, "peut tu
+        // creer un ecran dedier uniquement pour les attestations a part") —
+        // EXACT MIROIR du chemin ci-dessus, retiré du Secrétariat par
+        // 2026_11_10_000003_retirer_attestation_du_secretariat.php. Sa clé
+        // `epingle_secretariat` était déjà absente de sa propre entrée
+        // CONFIGURATION ci-dessus (voir "epingle_secretariat retiré ici..."),
+        // donc rien à retirer ici pour elle — précision gardée pour la
+        // cohérence avec COURRIER/NOTE_INFORMATION/SORTIE_ETUDE ci-dessus.
+        //
+        // BUG CORRIGÉ ICI (même famille que COURRIER/NOTE_INFORMATION
+        // ci-dessus, juste repéré plus tard) : ATTESTATION a fini, lui
+        // aussi, par être confirmé "déjà couvert ailleurs" par le client
+        // (voir le docblock de la classe et
+        // 2026_11_09_000001_cloturer_audit_tous_les_documents.php, qui l'a
+        // désactivé) — mais sa clé `epingle_secretariat` était restée à
+        // `true` ici, contrairement aux trois autres. Un administrateur
+        // consultant Administration > Référentiels > Types de documents
+        // voyait donc la colonne "Secrétariat" à `false` pour ATTESTATION
+        // (la migration ne touche qu'`actif`, pas `epingle_secretariat`),
+        // alors que rejouer ce seeder (`php artisan db:seed --class=
+        // TypeDocumentSeeder`, ou une réinstallation `migrate:fresh --seed`)
+        // l'aurait silencieusement remise à `true` — incohérence entre le
+        // code et l'état réel voulu, corrigée en retirant la clé ci-dessus.
     ];
 
     /**
@@ -324,6 +426,38 @@ class TypeDocumentSeeder extends Seeder
         // BILAN_COURS_LIGNE renommé BILAN_COURS_SOIR depuis (voir le
         // docblock de classe ci-dessus).
         'BILAN_COURS_SOIR', 'CANDIDAT_BTS',
+        // Attestations (demande explicite du client, "peut tu creer un
+        // ecran dedier uniquement pour les attestations a part") — voir
+        // App\Support\TypesEcranDedie. ATTESTATION EXISTAIT DÉJÀ dans $types
+        // ci-dessous (désactivé par
+        // 2026_11_09_000001_cloturer_audit_tous_les_documents.php, sur la
+        // base d'une compréhension depuis affinée par le client — seul le
+        // sous-type "Succès" est pris en charge par le PV de soutenance, les
+        // sept autres ont bien besoin de leur propre écran) : sa
+        // réactivation sur une base déjà en service passe par la migration
+        // 2026_11_10_000004_activer_attestation.php (même principe que
+        // BILAN_COURS_SOIR/CANDIDAT_BTS ci-dessus).
+        'ATTESTATION',
+        // Liste des étudiants (demande explicite du client, "COMME POUR LES
+        // FICHES DE RENSEIGNEMENTS... FAIT DE MEME POUR LA GESTION DE LA
+        // LISTE DES ETUDIANTS DANS UN ECRAN A PART") — voir
+        // App\Support\TypesEcranDedie. LISTE_ETUDIANTS EXISTAIT DÉJÀ dans
+        // $typesRetires plus bas (jamais activé par défaut depuis sa
+        // création) : sa réactivation sur une base déjà en service passe
+        // par la migration 2026_11_10_000007_activer_liste_etudiants.php
+        // (même principe qu'ATTESTATION/BILAN_COURS_SOIR/CANDIDAT_BTS
+        // ci-dessus).
+        'LISTE_ETUDIANTS',
+        // Gestion des congés (demande explicite du client, "FAIT un autre
+        // ecrran pour les AUTORISATION DE congés et reprise comme pour la
+        // gestion des depenses") — voir App\Support\TypesEcranDedie. CONGE
+        // EXISTAIT DÉJÀ dans $types ci-dessous (l'un des types "fourre-tout
+        // générique assumé", voir ADDENDUM 4 du docblock de classe), jamais
+        // activé par défaut depuis sa création : sa réactivation sur une
+        // base déjà en service passe par la migration
+        // 2026_11_10_000010_activer_conge.php (même principe que
+        // LISTE_ETUDIANTS ci-dessus).
+        'CONGE',
     ];
 
     public function run(): void

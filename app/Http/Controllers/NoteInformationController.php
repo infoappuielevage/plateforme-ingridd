@@ -342,10 +342,13 @@ class NoteInformationController extends Controller
         return $request->validate([
             'annee' => ['required', 'integer', 'min:2000', 'max:'.now()->year],
             // Unique PAR ANNÉE — EXACT MIROIR de CourrierDepartController::valider().
+            // BUG CORRIGÉ ICI : même correction que CourrierDepartController
+            // (l'unicité ignorait les lignes à la corbeille, alors que la
+            // table n'a plus de contrainte unique brute en base).
             'numero_ordre' => [
                 'required', 'string', 'max:50',
                 Rule::unique('notes_information', 'numero_ordre')
-                    ->where(fn ($q) => $q->where('annee', $request->input('annee')))
+                    ->where(fn ($q) => $q->where('annee', $request->input('annee'))->whereNull('deleted_at'))
                     ->ignore($note?->id),
             ],
             'date_note' => ['required', 'date', 'before_or_equal:today'],

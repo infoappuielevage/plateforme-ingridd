@@ -12,7 +12,6 @@ use App\Models\Parametre;
 use App\Models\SousTypeDocument;
 use App\Models\TypeDocument;
 use App\Models\User;
-use App\Support\FamillesDocument;
 use App\Support\FichiersExcel;
 use App\Support\ResourceAccess;
 use App\Support\Semestres;
@@ -44,6 +43,16 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * resources/views/gestion/documents/_champs-formulaire.blade.php) qui les
  * cache/désactive selon le type choisi, mais un serveur ne doit jamais faire
  * confiance à ce que le JavaScript a montré ou caché.
+ *
+ * ONGLETS PAR FAMILLE RETIRÉS (demande explicite du client, "je voulait
+ * suprimer ce qui peut être suprimer et laisser maintenant le type
+ * Autres... ne plus avoir besoin des onglet Diplome et attestation;
+ * gouvernance administratrif; RH/personnelle" — confirmé une fois les
+ * autres types vidés/retirés depuis Administration > Référentiels > Types
+ * de documents) : index()/export()/requeteListe() ne filtrent plus par
+ * onglet/famille, voir App\Support\FamillesDocument (laissée sur le
+ * disque, plus référencée nulle part — contrainte technique, voir le
+ * docblock d'App\Support\TypesEcranDedie pour le même cas déjà rencontré).
  */
 class DocumentController extends Controller
 {
@@ -60,12 +69,8 @@ class DocumentController extends Controller
     public function index(Request $request): View
     {
         $corbeille = $request->boolean('corbeille');
-        // Onglet "famille" au-dessus de la liste (voir App\Support\FamillesDocument)
-        // — remplace ListDocuments::getTabs() (Filament, retiré). Un onglet
-        // inconnu dans l'URL retombe silencieusement sur "tous".
-        $onglet = FamillesDocument::ongletValide($request->string('onglet', 'tous')->toString());
 
-        $documents = $this->requeteListe($request, $onglet, $corbeille)->paginate(8)->withQueryString();
+        $documents = $this->requeteListe($request, $corbeille)->paginate(8)->withQueryString();
 
         // [clé, direction] résolus SANS requête (voir ListeTriable) pour que
         // la vue marque la colonne active dans l'en-tête — même principe que
@@ -75,17 +80,24 @@ class DocumentController extends Controller
         return view('gestion.documents.index', [
             'documents' => $documents,
             'corbeille' => $corbeille,
-            // Ignore les filtres actifs (onglet, recherche...) — "Vider la
+            // Vue d'ensemble en haut de page (demande explicite du client,
+            // "revoir la page tous les documents pour afficher a present le
+            // plus important") : total et documents "Non retirés" — voir
+            // apercu() ci-dessous. Jamais sur la corbeille (sans intérêt une
+            // fois les documents supprimés).
+            'apercu' => $corbeille ? null : $this->apercu(),
+            // Ignore les filtres actifs (recherche...) — "Vider la
             // corbeille" agit toujours sur TOUS les documents corbeillés,
             // jamais seulement ceux affichés à l'écran (voir viderCorbeille()).
             'corbeillePeutEtreVidee' => $corbeille && Document::onlyTrashed()->exists(),
-            'onglet' => $onglet,
-            'onglets' => FamillesDocument::onglets(),
-            // Filtres Filière/Niveau + colonne "Filière / Niveau / Année" du
-            // tableau adaptés par onglet (voir App\Support\FamillesDocument::
-            // afficheFiliereNiveau()) — demande explicite du client.
-            'afficheFiliereNiveau' => FamillesDocument::afficheFiliereNiveau($onglet),
-            'types' => TypeDocument::query()->orderBy('ordre')->get(),
+            // Même exclusion que requeteListe() ci-dessous (TypesEcranDedie) :
+            // sans ça, le filtre "Type" proposait des types dont les
+            // documents ne peuvent plus jamais apparaître dans cette liste
+            // (ils ont leur propre écran, voir TypesEcranDedie::CODES) — un
+            // choix de filtre qui renvoyait systématiquement zéro résultat.
+            // Signalé par le client ("il y'a également tous les types sur
+            // les recherches").
+            'types' => TypeDocument::query()->whereNotIn('id', TypesEcranDedie::ids())->orderBy('ordre')->get(),
             'filieres' => Filiere::query()->orderBy('ordre')->get(),
             'niveaux' => Niveau::query()->orderBy('ordre')->get(),
             'anneesAcademiques' => AnneeAcademique::query()->orderByDesc('libelle')->get(),
@@ -103,9 +115,8 @@ class DocumentController extends Controller
     public function export(Request $request): StreamedResponse
     {
         $corbeille = $request->boolean('corbeille');
-        $onglet = FamillesDocument::ongletValide($request->string('onglet', 'tous')->toString());
 
-        $documents = $this->requeteListe($request, $onglet, $corbeille)->get();
+        $documents = $this->requeteListe($request, $corbeille)->get();
 
         $lignes = $documents->map(fn (Document $document) => [
             $document->description,
@@ -128,7 +139,7 @@ class DocumentController extends Controller
     }
 
     /** @return \Illuminate\Database\Eloquent\Builder<Document> */
-    protected function requeteListe(Request $request, string $onglet, bool $corbeille): \Illuminate\Database\Eloquent\Builder
+    protected function requeteListe(Request $request, bool $corbeille): \Illuminate\Database\Eloquent\Builder
     {
         $query = Document::query()
             ->with(['typeDocument', 'sousTypeDocument', 'filiere', 'niveau', 'anneeAcademique', 'uploadePar'])
@@ -143,9 +154,6 @@ class DocumentController extends Controller
             // client (voir aussi les routes documents.telecharger/voir).
             ->whereNotIn('type_document_id', TypesEcranDedie::ids())
             ->when($corbeille, fn ($q) => $q->onlyTrashed())
-            ->when(FamillesDocument::codesPour($onglet), function ($q, array $codes) {
-                $q->whereHas('typeDocument', fn ($q2) => $q2->whereIn('code', $codes));
-            })
             ->when($request->filled('type_document_id'), fn ($q) => $q->where('type_document_id', $request->integer('type_document_id')))
             ->when($request->filled('sous_type_document_id'), fn ($q) => $q->where('sous_type_document_id', $request->integer('sous_type_document_id')))
             ->when($request->filled('filiere_id'), fn ($q) => $q->where('filiere_id', $request->integer('filiere_id')))
@@ -166,6 +174,42 @@ class DocumentController extends Controller
         $this->appliquerTri($query, $this->colonnesTriables(), $this->resoudreTri($request, $this->colonnesTriables(), 'created_at', 'desc'));
 
         return $query;
+    }
+
+    /**
+     * Vue d'ensemble affichée en haut de "Tous les documents" (demande
+     * explicite du client, "revoir la page tous les documents pour afficher
+     * a present le plus important") : total de documents et nombre "Non
+     * retiré" (diplômes/attestations historiques encore dans le fourre-tout
+     * générique, voir le docblock d'App\Models\Document sur `statut_retrait`).
+     *
+     * SIMPLIFIÉE (demande explicite du client, "je voulait suprimer ce qui
+     * peut être suprimer et laisser maintenant le type Autres... ne plus
+     * avoir besoin des onglet Diplome et attestation; gouvernance
+     * administratrif; RH/personnelle") : la répartition par famille qu'avait
+     * cette vue d'ensemble à sa création a été retirée en même temps que les
+     * onglets eux-mêmes (voir requeteListe() et resources/views/gestion/
+     * documents/index.blade.php) — sans intérêt une fois les types autres
+     * qu'"Autre" désactivés/supprimés par le client depuis Administration >
+     * Référentiels > Types de documents.
+     *
+     * VOLONTAIREMENT indépendante des filtres actifs (recherche, type...) de
+     * requeteListe() ci-dessus : une vue d'ensemble qui changerait de sens à
+     * chaque filtre ne serait plus un repère stable. Même périmètre de base
+     * que requeteListe() cela dit (hors corbeille, hors types à écran dédié)
+     * — jamais calculée sur la corbeille, voir index() ci-dessus ($apercu
+     * reste null dans ce cas, inutile une fois les documents supprimés).
+     *
+     * @return array{total: int, nonRetires: int}
+     */
+    protected function apercu(): array
+    {
+        $base = fn () => Document::query()->whereNotIn('type_document_id', TypesEcranDedie::ids());
+
+        return [
+            'total' => $base()->count(),
+            'nonRetires' => $base()->where('statut_retrait', Document::STATUT_RETRAIT_NON_RETIRE)->count(),
+        ];
     }
 
     /**
@@ -261,7 +305,7 @@ class DocumentController extends Controller
             }
         }
 
-        $donnees = $this->valider($request, creation: false);
+        $donnees = $this->valider($request, creation: false, document: $document);
 
         $ancienChemin = null;
 
@@ -644,13 +688,29 @@ class DocumentController extends Controller
         // visible dans la liste au lieu de disparaître silencieusement du
         // formulaire.
         //
-        // Même chose, à la création SEULEMENT, pour les trois types qui ont
+        // Même chose, à la création SEULEMENT, pour les types qui ont
         // désormais leur propre écran dédié (voir App\Support\
         // TypesEcranDedie) : on ne les propose plus ici, pour éviter de
-        // créer un document orphelin en passant à côté de PvSoutenance/
-        // SessionDeliberation/SessionReleve. En modification, un document
-        // déjà classé ainsi (déposé avant ce changement, ou via le Secrétariat
-        // à l'époque) garde son type visible, comme pour un type désactivé.
+        // créer un document orphelin en passant à côté de l'écran dédié
+        // correspondant. En modification, un document déjà classé ainsi
+        // (déposé avant ce changement, ou via le Secrétariat à l'époque)
+        // garde SEULEMENT SON PROPRE type visible, comme pour un type
+        // désactivé — PAS tous les types à écran dédié.
+        //
+        // BUG CORRIGÉ ICI : la liste ci-dessous ne portait aucune exclusion
+        // du tout en modification (seul le bloc `if (! $document->exists)`
+        // en appliquait une, donc rien à la modification) — un
+        // administrateur modifiant, par exemple, une "Attestation" voyait
+        // TOUS les types proposés dans le <select>, écrans dédiés compris
+        // ("Candidat BTS", "Bilan des cours du soir", "Conseil
+        // d'établissement"...), et pouvait reclasser le document dessus.
+        // Comme valider() ci-dessous ne bloque pas non plus un changement de
+        // type en modification (voir son commentaire), l'enregistrement
+        // réussissait : le document devenait alors invisible depuis "Tous
+        // les documents" (exclu par requeteListe()) ET absent de l'écran
+        // dédié choisi (qui lit sa PROPRE table, jamais `documents`) — un
+        // document orphelin, n'apparaissant plus dans AUCUN écran.
+        // Repéré sur un signalement client en éditant une Attestation.
         $typesQuery = TypeDocument::query()->orderBy('ordre');
         $sousTypesQuery = SousTypeDocument::query()->orderBy('ordre');
         $filieresQuery = Filiere::query()->orderBy('ordre');
@@ -663,6 +723,10 @@ class DocumentController extends Controller
             $filieresQuery->where('actif', true);
             $niveauxQuery->where('actif', true);
             $anneesQuery->where('actif', true);
+        } else {
+            $typesQuery->where(
+                fn ($q) => $q->whereNotIn('id', TypesEcranDedie::ids())->orWhere('id', $document->type_document_id)
+            );
         }
 
         return [
@@ -700,7 +764,7 @@ class DocumentController extends Controller
             ->all();
     }
 
-    protected function valider(Request $request, bool $creation): array
+    protected function valider(Request $request, bool $creation, ?Document $document = null): array
     {
         $parametres = Parametre::actuel();
         $tailleMaxKo = $parametres->taille_max_document_mo * 1024;
@@ -718,16 +782,24 @@ class DocumentController extends Controller
             || in_array($typeId, TypesPvSoutenance::ids(), true);
 
         return $request->validate([
-            // Rule::notIn(...) uniquement à la création : un formulaire
-            // trafiqué (le <select> ne propose déjà plus ces types-là, voir
-            // donneesFormulaire()) ne doit pas pouvoir créer de document
-            // orphelin pour un type à écran dédié. En modification, on ne
-            // bloque rien : un document déjà classé ainsi doit rester
-            // modifiable normalement (voir App\Support\TypesEcranDedie).
+            // Rule::notIn(...) à la création, et en modification SAUF si la
+            // valeur soumise est celle que le document avait déjà (BUG
+            // CORRIGÉ ICI — voir le docblock de donneesFormulaire() pour le
+            // détail du signalement client) : un formulaire trafiqué (le
+            // <select> ne propose déjà plus ces types-là comme un NOUVEAU
+            // choix, voir donneesFormulaire()) ne doit pas pouvoir créer NI
+            // reclasser un document vers un type à écran dédié — seul un
+            // document DÉJÀ classé ainsi (déposé avant ce changement, ou via
+            // le Secrétariat à l'époque) reste exceptionnellement modifiable
+            // SANS que ce champ précis ne déclenche cette règle, tant que sa
+            // valeur ne change pas (voir App\Support\TypesEcranDedie).
             'type_document_id' => [
                 'required',
                 Rule::exists('type_documents', 'id'),
-                Rule::when($creation, Rule::notIn(TypesEcranDedie::ids())),
+                Rule::when(
+                    $typeId !== $document?->type_document_id,
+                    Rule::notIn(TypesEcranDedie::ids())
+                ),
             ],
             // ->where(...) : un sous-type doit appartenir au type soumis, pas
             // seulement exister quelque part — le formulaire (JS) ne propose
@@ -762,7 +834,12 @@ class DocumentController extends Controller
                 Rule::when(! empty($mimesAutorises), ['mimetypes:'.implode(',', $mimesAutorises)]),
             ],
         ], [
-            'type_document_id.not_in' => 'Ce type de document a désormais son propre écran dédié (PV de soutenance, PV de délibération ou Relevés de notes) — utilisez-le plutôt que ce formulaire général.',
+            // Message générique (BUG CORRIGÉ ICI — n'énumérait jusque-là que
+            // les trois tout premiers types à écran dédié de la plateforme,
+            // obsolète depuis longtemps vu le nombre de modules qui en ont
+            // reçu un depuis, voir App\Support\TypesEcranDedie::CODES) :
+            // plus la peine de maintenir une liste ici en double.
+            'type_document_id.not_in' => 'Ce type de document a désormais son propre écran dédié — utilisez-le plutôt que ce formulaire général.',
         ]);
     }
 }

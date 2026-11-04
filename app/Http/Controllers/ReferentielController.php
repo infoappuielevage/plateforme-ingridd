@@ -70,7 +70,16 @@ class ReferentielController extends Controller
             // message clair, exactement comme le bug déjà corrigé sur les
             // années académiques.
             'colonne_fk' => 'filiere_id',
-            'tables_referencees' => ['sessions_deliberation', 'sessions_releves', 'pv_soutenances', 'etudiant_inscriptions'],
+            // BUG CORRIGÉ ICI : 'programmes' (niveau_id/filiere_id en
+            // restrictOnDelete(), voir 2026_10_29_000007_create_programmes_table.php)
+            // et 'cahiers_pedagogiques' (annee_academique_id/niveau_id/
+            // filiere_id en restrictOnDelete(), voir
+            // 2026_10_31_000002_create_cahiers_pedagogiques_table.php)
+            // manquaient ici : ajoutées après coup fin octobre, elles
+            // n'avaient jamais été répercutées dans ce registre — exactement
+            // le même plantage SQL brut que ce registre avait pourtant été
+            // créé pour éviter (voir le docblock de la classe).
+            'tables_referencees' => ['sessions_deliberation', 'sessions_releves', 'pv_soutenances', 'etudiant_inscriptions', 'programmes', 'cahiers_pedagogiques'],
         ],
         'niveaux' => [
             'modele' => Niveau::class,
@@ -81,7 +90,7 @@ class ReferentielController extends Controller
             'tri' => ['ordre', 'asc'],
             'aide_actif' => 'Un niveau inactif n\'apparaît plus dans les listes déroulantes, sans supprimer les documents déjà classés dedans.',
             'colonne_fk' => 'niveau_id',
-            'tables_referencees' => ['etudiant_inscriptions'],
+            'tables_referencees' => ['etudiant_inscriptions', 'programmes', 'cahiers_pedagogiques'],
         ],
         'annees-academiques' => [
             'modele' => AnneeAcademique::class,
@@ -106,6 +115,7 @@ class ReferentielController extends Controller
             'tables_referencees' => [
                 'sessions_deliberation', 'sessions_releves', 'etudiant_inscriptions', 'reunions',
                 'recette_scolarites', 'recette_dossiers', 'depenses', 'listes_finances_etudiants',
+                'cahiers_pedagogiques',
             ],
         ],
         // Grades académiques (demande explicite du client, "mettre en place

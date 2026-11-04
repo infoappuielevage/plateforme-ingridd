@@ -140,6 +140,31 @@ class ResourceAccess
         // renommé "en ligne" -> "du soir" (demande explicite du client).
         'bilans_cours_soir' => 'Bilan des cours du soir',
         'candidats_bts' => 'Candidats BTS',
+        // Attestations (demande explicite du client, "peut tu creer un
+        // ecran dedier uniquement pour les attestations a part") — remplace
+        // l'ancien mécanisme générique "épinglé Secrétariat" (code
+        // TypeDocument ATTESTATION, voir le docblock de
+        // 2026_11_10_000003_retirer_attestation_du_secretariat.php), EXACT
+        // MIROIR structurel de 'sorties_etude' ci-dessus. À l'exception du
+        // sous-type "Succès", pris en charge par le PV de soutenance (voir
+        // App\Http\Controllers\AttestationController).
+        'attestations' => 'Attestations',
+        // Liste des étudiants (demande explicite du client, "COMME POUR LES
+        // FICHES DE RENSEIGNEMENTS... FAIT DE MEME POUR LA GESTION DE LA
+        // LISTE DES ETUDIANTS DANS UN ECRAN A PART") — remplace l'ancien
+        // formulaire général "Documents" pour ce type (voir le docblock de
+        // 2026_11_10_000007_activer_liste_etudiants.php), MIROIR structurel
+        // de 'fiches_renseignement' ci-dessus (voir App\Http\Controllers\
+        // ListeEtudiantController), sans référentiel "Types" séparé propre.
+        'listes_etudiants' => 'Liste des étudiants',
+        // Gestion des congés (demande explicite du client, "FAIT un autre
+        // ecrran pour les AUTORISATION DE congés et reprise comme pour la
+        // gestion des depenses") — MIROIR structurel de 'depenses' ci-dessus
+        // (voir App\Http\Controllers\CongeController), catégories gérées à
+        // part (voir 'types_conges' ci-dessous, même principe que
+        // 'types_depenses').
+        'conges' => 'Gestion des congés',
+        'types_conges' => 'Catégories de congés',
         // Historique : toujours en lecture seule pour tout le monde, même
         // "admin" — seul le droit "Voir" a un effet ici (voir AuditLogResource).
         'audit_logs' => 'Historique (audit)',
@@ -243,6 +268,10 @@ class ResourceAccess
         'sorties_etude' => 'bi-signpost-2-fill',
         'bilans_cours_soir' => 'bi-moon-stars-fill',
         'candidats_bts' => 'bi-person-badge-fill',
+        'attestations' => 'bi-patch-check-fill',
+        'listes_etudiants' => 'bi-people-fill',
+        'conges' => 'bi-calendar2-x',
+        'types_conges' => 'bi-calendar2-x',
         'audit_logs' => 'bi-clock-history',
         'verrouillage_documents' => 'bi-lock',
         'alertes_rh' => 'bi-exclamation-diamond-fill',

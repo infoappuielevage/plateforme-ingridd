@@ -136,12 +136,45 @@ class TypeFicheRenseignementController extends Controller
         return back()->with('succes', $types->count().' type(s) de fiche supprimé(s) définitivement.');
     }
 
+    /**
+     * Pendant de viderCorbeille() ci-dessus pour App\Console\Commands\
+     * PurgerCorbeilles (purge automatique) : limitée aux types mis à la
+     * corbeille depuis plus de $jours jours. Appelée depuis la console
+     * (aucun utilisateur authentifié) — sans abort_unless ni redirection.
+     *
+     * BUG CORRIGÉ ICI : cette méthode était absente, et ce référentiel était
+     * donc absent (sans raison documentée) de App\Console\Commands\
+     * PurgerCorbeilles — ses éléments mis à la corbeille n'étaient donc
+     * jamais purgés automatiquement, contrairement à tous les autres
+     * référentiels "Type de ..." du projet (voir TypePieceEtudiantController::
+     * purgerAnciennes(), MÊME PRINCIPE).
+     *
+     * @return array{supprimes: int, ignores: int}
+     */
+    public function purgerAnciennes(int $jours): array
+    {
+        $types = TypeFicheRenseignement::onlyTrashed()->where('deleted_at', '<', now()->subDays($jours))->get();
+
+        foreach ($types as $type) {
+            $type->forceDelete();
+        }
+
+        return ['supprimes' => $types->count(), 'ignores' => 0];
+    }
+
     protected function valider(Request $request, ?TypeFicheRenseignement $type): array
     {
         $donnees = $request->validate([
+            // BUG CORRIGÉ ICI : l'unicité ignorait les lignes à la corbeille,
+            // alors que la table n'a plus de contrainte unique brute en base
+            // (voir le docblock de la migration create_types_fiche_renseignement_table) —
+            // sans ce ->whereNull('deleted_at'), impossible de recréer un
+            // type dont l'ancien est seulement à la corbeille.
             'code' => [
                 $type ? 'nullable' : 'required', 'string', 'max:50',
-                Rule::unique('types_fiche_renseignement', 'code')->ignore($type?->id),
+                Rule::unique('types_fiche_renseignement', 'code')
+                    ->where(fn ($q) => $q->whereNull('deleted_at'))
+                    ->ignore($type?->id),
             ],
             'libelle' => ['required', 'string', 'max:150'],
             'ordre' => ['required', 'integer', 'min:0'],

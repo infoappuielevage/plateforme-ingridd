@@ -32,6 +32,18 @@ use Illuminate\Support\Facades\Schema;
  * (jamais atteints : plus aucune route ne pointe vers eux, voir routes/web.php)
  * mais ne peuvent pas être supprimés depuis cette session — à supprimer
  * manuellement par le client s'il le souhaite.
+ *
+ * `dropUnique('bilans_cours_ligne_annee_unique')` AVANT `dropColumn('annee')`,
+ * même défaut que celui corrigé dans
+ * 2026_10_31_000011_retirer_comptes_enseignants.php (voir son docblock) et
+ * dans 2026_11_07_000001_restructurer_sorties_etude.php ci-dessus — mais ICI
+ * on passe le nom explicite de l'index plutôt que `dropUnique(['annee'])` :
+ * `Schema::rename()` plus haut ne renomme PAS l'index unique créé par
+ * 2026_11_06_000001_create_bilans_cours_ligne_table.php (SQLite conserve son
+ * nom d'origine `bilans_cours_ligne_annee_unique`, seule la table qu'il
+ * référence change), alors que `dropUnique(['annee'])` chercherait un index
+ * nommé d'après la table ACTUELLE (`bilans_cours_soir_annee_unique`, qui
+ * n'existe pas) et échouerait avec "no such index".
  */
 return new class extends Migration
 {
@@ -55,6 +67,7 @@ return new class extends Migration
 
         if (Schema::hasColumn('bilans_cours_soir', 'annee')) {
             Schema::table('bilans_cours_soir', function (Blueprint $table) {
+                $table->dropUnique('bilans_cours_ligne_annee_unique');
                 $table->dropColumn('annee');
             });
         }

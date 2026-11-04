@@ -23,11 +23,17 @@ use Tests\TestCase;
  * (plus de Filament, sur demande du client). Porte à l'identique, en vraies
  * requêtes HTTP plutôt qu'en Livewire::test(), les garanties qu'avaient :
  * tests/Feature/DocumentResourceTest.php (création/modification, champs
- * conditionnels par type, retrait, filtres, corbeille individuelle), tests/
- * Feature/CorbeilleTest.php (accès direct à la corbeille, "Vider la
- * corbeille") et tests/Feature/DocumentListTabsTest.php (onglets par
- * famille — voir App\Support\FamillesDocument, qui n'existait pas côté
- * Filament : ces onglets étaient codés en dur dans ListDocuments::getTabs()).
+ * conditionnels par type, retrait, filtres, corbeille individuelle) et
+ * tests/Feature/CorbeilleTest.php (accès direct à la corbeille, "Vider la
+ * corbeille").
+ *
+ * ONGLETS PAR FAMILLE RETIRÉS (demande explicite du client, voir le
+ * docblock d'App\Http\Controllers\DocumentController) : ce fichier avait
+ * aussi repris tests/Feature/DocumentListTabsTest.php (onglets par famille
+ * — voir App\Support\FamillesDocument, qui n'existait pas côté Filament :
+ * ces onglets étaient codés en dur dans ListDocuments::getTabs()) ; ces
+ * tests n'ont plus d'objet, voir le commentaire "Onglets par famille
+ * (RETIRÉS)" plus bas dans ce fichier.
  *
  * Non repris ici (connu, accepté) : la sélection multiple + suppression
  * groupée qu'avait DocumentResource::table() — même simplification déjà
@@ -1150,170 +1156,43 @@ class DocumentControllerTest extends TestCase
             ->assertDontSee('case-selection-document', escape: false);
     }
 
-    // --- Onglets par famille (voir App\Support\FamillesDocument) ---
-    // Remplace tests/Feature/DocumentListTabsTest.php (App\Filament\Resources\
-    // DocumentResource\Pages\ListDocuments::getTabs(), retiré).
+    // --- Onglets par famille (RETIRÉS) ---
+    // Les onglets par famille (voir App\Support\FamillesDocument) ont été
+    // retirés de la page (demande explicite du client, "je voulait suprimer
+    // ce qui peut être suprimer et laisser maintenant le type Autres... ne
+    // plus avoir besoin des onglet Diplome et attestation; gouvernance
+    // administratrif; RH/personnelle") : les tests qui portaient dessus
+    // (filtre par onglet, Filière/Niveau masqués sur certains onglets,
+    // colonne "Filière / Niveau / Année" simplifiée en "Année" ailleurs)
+    // n'ont plus d'objet et sont remplacés par les deux tests ci-dessous,
+    // qui couvrent le nouveau comportement (toujours affiché, un ancien
+    // lien avec ?onglet=... encore dans les favoris d'un utilisateur ne
+    // casse rien).
 
-    /**
-     * LISTE_ETUDIANTS, pas RELEVE_NOTES/PV_SOUTENANCE/PV_DELIBERATION/
-     * DOSSIER_ETUDIANT/SYLLABUS_FILIERES/CAHIER_PEDAGOGIQUE (qui font
-     * pourtant aussi partie de la famille "académique", voir
-     * App\Support\FamillesDocument) : ces codes ont désormais leur propre
-     * écran dédié et n'apparaissent plus JAMAIS dans la liste générale,
-     * onglet "académique" compris (voir App\Support\TypesEcranDedie et
-     * test_la_liste_generale_najamais_les_documents_dun_type_a_ecran_dedie
-     * ci-dessus) — ce test porte sur le filtre par onglet lui-même, pas sur
-     * cette exclusion, d'où un code "académique" qui n'a pas d'écran dédié
-     * (SYLLABUS_FILIERES en a désormais un lui aussi, voir
-     * 2026_10_29_000003_activer_syllabus_filieres.php — il ne convient plus
-     * ici).
-     */
-    public function test_longlet_academique_ne_montre_que_les_types_academiques(): void
-    {
-        $admin = User::factory()->admin()->create();
-
-        $typeListeEtudiants = TypeDocument::factory()->create(['code' => 'LISTE_ETUDIANTS']);
-        $typeContrat = TypeDocument::factory()->create(['code' => 'CONTRAT']);
-
-        Document::factory()->create(['type_document_id' => $typeListeEtudiants->id, 'nom_original' => 'liste-etudiants.pdf']);
-        Document::factory()->create(['type_document_id' => $typeContrat->id, 'nom_original' => 'contrat.pdf']);
-
-        $this->actingAs($admin)
-            ->get(route('gestion.documents.index', ['onglet' => 'academique']))
-            ->assertOk()
-            ->assertSee('liste-etudiants.pdf')
-            ->assertDontSee('contrat.pdf');
-    }
-
-    public function test_longlet_diplomes_attestations_ne_montre_que_ces_types(): void
-    {
-        $admin = User::factory()->admin()->create();
-
-        $typeDiplome = TypeDocument::factory()->create(['code' => 'DIPLOME']);
-        $typePvSoutenance = TypeDocument::factory()->create(['code' => 'PV_SOUTENANCE']);
-
-        Document::factory()->create(['type_document_id' => $typeDiplome->id, 'nom_original' => 'diplome.pdf']);
-        Document::factory()->create(['type_document_id' => $typePvSoutenance->id, 'nom_original' => 'pv.pdf']);
-
-        $this->actingAs($admin)
-            ->get(route('gestion.documents.index', ['onglet' => 'diplomes_attestations']))
-            ->assertOk()
-            ->assertSee('diplome.pdf')
-            ->assertDontSee('pv.pdf');
-    }
-
-    /**
-     * LISTE_ETUDIANTS/COURRIER plutôt que RELEVE_NOTES/CONTRAT (ou
-     * SYLLABUS_FILIERES, qui a aussi rejoint TypesEcranDedie::CODES depuis,
-     * voir 2026_10_29_000003_activer_syllabus_filieres.php) — même raison
-     * que le test précédent : un type à écran dédié (voir
-     * App\Support\TypesEcranDedie, CONTRAT en fait désormais partie)
-     * n'apparaît plus JAMAIS ici, quel que soit l'onglet.
-     */
-    public function test_longlet_tous_montre_tous_les_types(): void
-    {
-        $admin = User::factory()->admin()->create();
-
-        $typeCourrier = TypeDocument::factory()->create(['code' => 'COURRIER']);
-        $typeListeEtudiants = TypeDocument::factory()->create(['code' => 'LISTE_ETUDIANTS']);
-
-        Document::factory()->create(['type_document_id' => $typeCourrier->id, 'nom_original' => 'courrier.pdf']);
-        Document::factory()->create(['type_document_id' => $typeListeEtudiants->id, 'nom_original' => 'liste-etudiants.pdf']);
-
-        $this->actingAs($admin)
-            ->get(route('gestion.documents.index', ['onglet' => 'tous']))
-            ->assertOk()
-            ->assertSee('courrier.pdf')
-            ->assertSee('liste-etudiants.pdf');
-    }
-
-    /** Un onglet inconnu dans l'URL (lien externe, favori obsolète...) retombe silencieusement sur "tous" plutôt qu'une erreur 404/500. */
-    public function test_un_onglet_inconnu_retombe_sur_tous(): void
+    /** Un paramètre ?onglet=... encore présent dans un lien externe/favori obsolète est simplement ignoré, sans erreur. */
+    public function test_un_parametre_onglet_dans_lurl_est_ignore_sans_erreur(): void
     {
         $admin = User::factory()->admin()->create();
         Document::factory()->create(['nom_original' => 'visible.pdf']);
 
         $this->actingAs($admin)
-            ->get(route('gestion.documents.index', ['onglet' => 'onglet_qui_nexiste_pas']))
+            ->get(route('gestion.documents.index', ['onglet' => 'administratif']))
             ->assertOk()
             ->assertSee('visible.pdf');
     }
 
-    /**
-     * Filtres/colonne adaptés par onglet (voir App\Support\FamillesDocument::
-     * afficheFiliereNiveau()) — demande explicite du client ("revoir les
-     * filtres pour bien adapter") : Filière/Niveau n'ont aucun sens pour les
-     * documents administratifs (voir DocumentSeeder, "sans filière/niveau/
-     * année"), les filtres correspondants disparaissent. Année académique,
-     * elle, reste pertinente partout (ex. PV_REUNION en Gouvernance) et
-     * reste donc toujours affichée.
-     */
-    public function test_les_filtres_filiere_et_niveau_sont_masques_sur_longlet_administratif(): void
+    /** Filière/Niveau/Année ne sont plus masqués nulle part, quel que soit le type des documents visibles (voir DocumentSeeder pour des documents administratifs, historiquement sans filière/niveau). */
+    public function test_les_filtres_filiere_et_niveau_restent_toujours_affiches(): void
     {
         $admin = User::factory()->admin()->create();
 
-        $reponse = $this->actingAs($admin)->get(route('gestion.documents.index', ['onglet' => 'administratif']));
+        $reponse = $this->actingAs($admin)->get(route('gestion.documents.index'));
 
         $reponse->assertOk();
-        $reponse->assertDontSee('name="filiere_id"', false);
-        $reponse->assertDontSee('name="niveau_id"', false);
+        $reponse->assertSee('name="filiere_id"', false);
+        $reponse->assertSee('name="niveau_id"', false);
         $reponse->assertSee('name="annee_academique_id"', false);
-    }
-
-    /** Même raisonnement, mêmes onglets concernés (voir App\Support\FamillesDocument::afficheFiliereNiveau()). */
-    public function test_les_filtres_filiere_et_niveau_sont_masques_sur_gouvernance_et_rh_personnel(): void
-    {
-        $admin = User::factory()->admin()->create();
-
-        foreach (['gouvernance', 'rh_personnel'] as $onglet) {
-            $reponse = $this->actingAs($admin)->get(route('gestion.documents.index', ['onglet' => $onglet]));
-
-            $reponse->assertOk();
-            $reponse->assertDontSee('name="filiere_id"', false);
-            $reponse->assertDontSee('name="niveau_id"', false);
-        }
-    }
-
-    /** Sur les onglets où les documents ont réellement une filière/un niveau, les filtres restent affichés comme avant. */
-    public function test_les_filtres_filiere_et_niveau_restent_affiches_sur_tous_academique_et_diplomes_attestations(): void
-    {
-        $admin = User::factory()->admin()->create();
-
-        foreach (['tous', 'academique', 'diplomes_attestations'] as $onglet) {
-            $reponse = $this->actingAs($admin)->get(route('gestion.documents.index', ['onglet' => $onglet]));
-
-            $reponse->assertOk();
-            $reponse->assertSee('name="filiere_id"', false);
-            $reponse->assertSee('name="niveau_id"', false);
-        }
-    }
-
-    /**
-     * La colonne composite "Filière / Niveau / Année" du tableau (toujours
-     * vide côté administratif, voir DocumentSeeder) s'écrasait sur 3 lignes
-     * dans son en-tête — elle se simplifie en une colonne "Année" seule sur
-     * les onglets où Filière/Niveau n'ont pas de sens.
-     */
-    public function test_la_colonne_du_tableau_se_simplifie_en_annee_sur_longlet_administratif(): void
-    {
-        $admin = User::factory()->admin()->create();
-
-        $reponse = $this->actingAs($admin)->get(route('gestion.documents.index', ['onglet' => 'administratif']));
-
-        $reponse->assertOk();
-        $reponse->assertSee('<th>Année</th>', false);
-        $reponse->assertDontSee('Filière / Niveau / Année');
-    }
-
-    /** Sur "Académique", la colonne composite reste affichée telle quelle. */
-    public function test_la_colonne_du_tableau_reste_complete_sur_longlet_academique(): void
-    {
-        $admin = User::factory()->admin()->create();
-
-        $this->actingAs($admin)
-            ->get(route('gestion.documents.index', ['onglet' => 'academique']))
-            ->assertOk()
-            ->assertSee('Filière / Niveau / Année');
+        $reponse->assertSee('Filière / Niveau / Année');
     }
 
     /**

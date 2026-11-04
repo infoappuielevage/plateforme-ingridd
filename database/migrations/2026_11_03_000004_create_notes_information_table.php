@@ -33,7 +33,11 @@ return new class extends Migration
             $table->timestamps();
             $table->softDeletes();
 
-            $table->unique(['annee', 'numero_ordre'], 'notes_information_annee_numero_unique');
+            // BUG CORRIGÉ ICI : voir le docblock de la migration
+            // 2026_11_03_000003_create_courriers_depart_table.php (son exact
+            // miroir) — `unique()` bloquait la recréation d'une note dont
+            // l'ancienne est seulement à la corbeille ; contrainte désormais
+            // portée uniquement par la validation applicative.
         });
     }
 

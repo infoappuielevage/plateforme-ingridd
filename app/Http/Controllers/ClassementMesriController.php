@@ -338,7 +338,18 @@ class ClassementMesriController extends Controller
             // max dynamique = année civile en cours — EXACT MIROIR du garde-fou
             // ajouté à EtatFinancierController::valider() (demande explicite
             // du client, incohérence signalée sur les champs date/année).
-            'annee' => ['required', 'integer', 'min:2000', 'max:'.now()->year, Rule::unique('classements_mesri', 'annee')->ignore($classement?->id)],
+            // BUG CORRIGÉ ICI : l'unicité ignorait les lignes à la corbeille,
+            // alors que la table n'a plus de contrainte unique brute en base
+            // (voir le docblock de la migration create_classements_mesri_table) —
+            // sans ce ->whereNull('deleted_at'), impossible de recréer un
+            // enregistrement pour une année dont l'ancien est seulement à la
+            // corbeille.
+            'annee' => [
+                'required', 'integer', 'min:2000', 'max:'.now()->year,
+                Rule::unique('classements_mesri', 'annee')
+                    ->where(fn ($q) => $q->whereNull('deleted_at'))
+                    ->ignore($classement?->id),
+            ],
             'observation' => ['nullable', 'string', 'max:2000'],
         ]);
     }

@@ -30,17 +30,25 @@ class User extends Authenticatable
     public const ROLE_CONSULTATION = 'consultation';
 
     /**
-     * Rôle réservé aux comptes créés automatiquement par
-     * App\Http\Controllers\EnseignantController::store() (module "Ressources
-     * humaines" > Enseignant, demande explicite du client) — contrairement
-     * aux autres rôles, celui-ci n'ouvre JAMAIS l'espace de gestion
-     * (`/gestion/*`, voir App\Http\Middleware\RedirigerEnseignantVersPortail)
-     * : un enseignant n'accède qu'à son propre espace restreint
-     * (`/mon-espace`, voir App\Http\Controllers\Portail\PortailController),
-     * quelle que soit la matrice de permissions de son rôle en base (laissée
-     * entièrement à "false" par App\Database\Seeders\RoleSeeder — elle ne
-     * sert donc à rien ici, le blocage se fait AVANT toute vérification
-     * ResourceAccess).
+     * DOCBLOCK CORRIGÉ ICI (référence obsolète) — ce rôle décrivait
+     * auparavant des comptes créés automatiquement par
+     * App\Http\Controllers\EnseignantController::store(), avec un accès
+     * limité à `/mon-espace` (App\Http\Controllers\Portail\PortailController)
+     * plutôt qu'à l'espace de gestion. Ce mécanisme a été entièrement retiré
+     * par la migration 2026_10_31_000011_retirer_comptes_enseignants.php : un
+     * enseignant ne peut plus avoir AUCUN compte de connexion (colonne
+     * `enseignants.user_id` supprimée), App\Http\Controllers\Portail\
+     * PortailController et le middleware RedirigerEnseignantVersPortail
+     * qu'il mentionnait sont désormais orphelins (aucune route, non
+     * enregistrés dans bootstrap/app.php).
+     *
+     * Ce rôle reste néanmoins seedé en base (App\Database\Seeders\
+     * RoleSeeder, matrice de permissions entièrement à `false`) : il n'est
+     * donc plus utilisable pour quoi que ce soit — exclu explicitement du
+     * sélecteur de rôle et de la validation lors de la création d'un compte
+     * Personnel (voir App\Http\Controllers\PersonnelController::
+     * rolesPourPersonnel()/validerCompte()), puisqu'un compte avec ce rôle
+     * se retrouverait de toute façon sans aucun droit.
      */
     public const ROLE_ENSEIGNANT = 'enseignant';
 

@@ -14,6 +14,20 @@
                 <i class="bi bi-pencil"></i> Modifier l'identité
             </a>
         @endif
+        {{-- Le même PDF récapitulatif que celui inclus dans l'archive
+             ci-dessous, mais téléchargé seul — demande explicite du client
+             ("permettre egalement de telechargé un fichier pdf du dossier
+             de l'etudiant"), voir le docblock d'App\Http\Controllers\
+             EtudiantController::telechargerPdf(). --}}
+        <a href="{{ route('gestion.etudiants.pdf', $etudiant->id) }}" class="btn btn-outline-secondary">
+            <i class="bi bi-file-earmark-pdf"></i> Télécharger le dossier (PDF)
+        </a>
+        {{-- Archive ZIP du dossier complet (fiche d'identité PDF + toutes
+             les pièces déjà déposées) — demande explicite du client, voir le
+             docblock d'App\Http\Controllers\EtudiantController::telechargerZip(). --}}
+        <a href="{{ route('gestion.etudiants.zip', $etudiant->id) }}" class="btn btn-outline-secondary">
+            <i class="bi bi-file-earmark-zip"></i> Télécharger le dossier (ZIP)
+        </a>
         <a href="{{ route('gestion.etudiants.index') }}" class="btn btn-outline-secondary">
             <i class="bi bi-arrow-left"></i> Retour
         </a>

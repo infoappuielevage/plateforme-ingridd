@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AssuranceController;
+use App\Http\Controllers\AttestationController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\AutreDocumentController;
@@ -11,6 +12,7 @@ use App\Http\Controllers\CanevasMemoireController;
 use App\Http\Controllers\CertificatSalubriteController;
 use App\Http\Controllers\ChampSupplementaireController;
 use App\Http\Controllers\ClassementMesriController;
+use App\Http\Controllers\CongeController;
 use App\Http\Controllers\ConseilController;
 use App\Http\Controllers\ContratController;
 use App\Http\Controllers\CorbeilleGlobaleController;
@@ -24,6 +26,7 @@ use App\Http\Controllers\EnseignantController;
 use App\Http\Controllers\EtatFinancierController;
 use App\Http\Controllers\EtudiantController;
 use App\Http\Controllers\FicheRenseignementController;
+use App\Http\Controllers\ListeEtudiantController;
 use App\Http\Controllers\ListeFinanceEtudiantController;
 use App\Http\Controllers\NoteInformationController;
 use App\Http\Controllers\NotificationController;
@@ -50,6 +53,7 @@ use App\Http\Controllers\StatistiqueIngriddController;
 use App\Http\Controllers\SyllabusController;
 use App\Http\Controllers\TypeAutreDocumentController;
 use App\Http\Controllers\TypeContratController;
+use App\Http\Controllers\TypeCongeController;
 use App\Http\Controllers\TypeDepenseController;
 use App\Http\Controllers\TypeDocumentController;
 use App\Http\Controllers\TypeFicheRenseignementController;
@@ -60,6 +64,7 @@ use App\Http\Controllers\UserController;
 use App\Http\Controllers\VisaPubliciteController;
 use App\Models\Document;
 use App\Models\TypeContrat;
+use App\Models\TypeConge;
 use App\Models\TypeDepense;
 use App\Models\User;
 use App\Support\ResourceAccess;
@@ -276,6 +281,9 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::post('/corbeille/restaurer-groupe', [PvSoutenanceController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
         Route::post('/corbeille/definitivement-groupe', [PvSoutenanceController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
         Route::get('/{pvSoutenance}', [PvSoutenanceController::class, 'show'])->name('show');
+        // PDF récapitulatif — demande explicite du client, voir le docblock
+        // d'App\Http\Controllers\PvSoutenanceController::telechargerPdf().
+        Route::get('/{pvSoutenance}/pdf', [PvSoutenanceController::class, 'telechargerPdf'])->name('pdf');
         Route::get('/{pvSoutenance}/modifier', [PvSoutenanceController::class, 'edit'])->name('edit');
         Route::put('/{pvSoutenance}', [PvSoutenanceController::class, 'update'])->name('update');
         Route::delete('/{pvSoutenance}', [PvSoutenanceController::class, 'destroy'])->name('destroy');
@@ -384,6 +392,13 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::get('/import/modele', [EtudiantController::class, 'modeleImport'])->name('import.modele');
         Route::post('/import', [EtudiantController::class, 'import'])->name('import');
         Route::get('/{etudiant}', [EtudiantController::class, 'show'])->name('show');
+        // Archive ZIP du dossier complet — demande explicite du client, voir
+        // le docblock d'App\Http\Controllers\EtudiantController::telechargerZip().
+        Route::get('/{etudiant}/zip', [EtudiantController::class, 'telechargerZip'])->name('zip');
+        // Le même PDF que celui inclus dans l'archive ci-dessus, mais
+        // téléchargé seul — demande explicite du client, voir le docblock
+        // d'App\Http\Controllers\EtudiantController::telechargerPdf().
+        Route::get('/{etudiant}/pdf', [EtudiantController::class, 'telechargerPdf'])->name('pdf');
         Route::get('/{etudiant}/modifier', [EtudiantController::class, 'edit'])->name('edit');
         Route::put('/{etudiant}', [EtudiantController::class, 'update'])->name('update');
         Route::delete('/{etudiant}', [EtudiantController::class, 'destroy'])->name('destroy');
@@ -620,6 +635,20 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::delete('/{ficheRenseignement}/fichier', [FicheRenseignementController::class, 'supprimerFichier'])->name('fichier.destroy');
     });
 
+    // Liste des étudiants — dépôt des cases, EXACT MIROIR structurel de
+    // "fiches-renseignement" ci-dessus (demande explicite du client, "COMME
+    // POUR LES FICHES DE RENSEIGNEMENTS... FAIT DE MEME POUR LA GESTION DE
+    // LA LISTE DES ETUDIANTS DANS UN ECRAN A PART"). Pas de référentiel
+    // "Types" séparé ici (voir le docblock d'App\Models\ListeEtudiant) : les
+    // cases se synchronisent directement sur Filière/Niveau/Année
+    // académique, donc pas de route "types-liste-etudiants" équivalente à
+    // "types-fiche-renseignement".
+    Route::prefix('listes-etudiants')->name('listes-etudiants.')->group(function () {
+        Route::get('/', [ListeEtudiantController::class, 'index'])->name('index');
+        Route::post('/{listeEtudiant}/fichier', [ListeEtudiantController::class, 'uploaderFichier'])->name('fichier.store');
+        Route::delete('/{listeEtudiant}/fichier', [ListeEtudiantController::class, 'supprimerFichier'])->name('fichier.destroy');
+    });
+
     // Autres documents — dépôt des documents divers eux-mêmes (le
     // référentiel des types est "types-autres-documents", voir plus haut).
     // Pas de création/suppression de case ici, voir le docblock de
@@ -811,6 +840,32 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::delete('/{sortie}/definitivement', [SortieEtudeController::class, 'forceDestroy'])->name('force-destroy');
         Route::post('/{sortie}/fichier', [SortieEtudeController::class, 'uploaderFichier'])->name('fichier.store');
         Route::delete('/{sortie}/fichier', [SortieEtudeController::class, 'supprimerFichier'])->name('fichier.destroy');
+    });
+
+    // Attestations — demande explicite du client ("peut tu creer un ecran
+    // dedier uniquement pour les attestations a part, a l'exception de
+    // l'attestation de succes qui sera inclut dans les PV de soutenance"),
+    // EXACT MIROIR des routes "sortie-etude" ci-dessus, avec en plus
+    // "basculer-retrait" (EXACT MIROIR de la route équivalente du groupe
+    // "documents" plus haut) pour le suivi de retrait physique — voir le
+    // docblock d'App\Http\Controllers\AttestationController.
+    Route::prefix('attestations')->name('attestations.')->group(function () {
+        Route::get('/', [AttestationController::class, 'index'])->name('index');
+        Route::get('/creer', [AttestationController::class, 'create'])->name('create');
+        Route::post('/', [AttestationController::class, 'store'])->name('store');
+        Route::post('/corbeille-groupee', [AttestationController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [AttestationController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [AttestationController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
+        Route::delete('/corbeille/vider', [AttestationController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{attestation}', [AttestationController::class, 'show'])->name('show');
+        Route::get('/{attestation}/modifier', [AttestationController::class, 'edit'])->name('edit');
+        Route::put('/{attestation}', [AttestationController::class, 'update'])->name('update');
+        Route::delete('/{attestation}', [AttestationController::class, 'destroy'])->name('destroy');
+        Route::post('/{attestation}/restaurer', [AttestationController::class, 'restore'])->name('restore');
+        Route::delete('/{attestation}/definitivement', [AttestationController::class, 'forceDestroy'])->name('force-destroy');
+        Route::post('/{attestation}/fichier', [AttestationController::class, 'uploaderFichier'])->name('fichier.store');
+        Route::delete('/{attestation}/fichier', [AttestationController::class, 'supprimerFichier'])->name('fichier.destroy');
+        Route::post('/{attestation}/basculer-retrait', [AttestationController::class, 'basculerRetrait'])->name('basculer-retrait');
     });
 
     // Bilan des cours du soir / Candidats BTS — types trouvés sans écran
@@ -1096,6 +1151,58 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::delete('/{typeDepense}', [TypeDepenseController::class, 'destroy'])->name('destroy');
         Route::post('/{id}/restaurer', [TypeDepenseController::class, 'restore'])->name('restore');
         Route::delete('/{id}/definitivement', [TypeDepenseController::class, 'forceDestroy'])->name('force-destroy');
+    });
+
+    // Gestion des congés — demande explicite du client ("FAIT un autre
+    // ecrran pour les AUTORISATION DE congés et reprise comme pour la
+    // gestion des depenses"), voir le docblock de
+    // App\Http\Controllers\CongeController. `{typeConge}` lié directement
+    // SUR LE CODE (`{typeConge:code}`), EXACTEMENT comme `{typeDepense:code}`
+    // ci-dessus (catégories en liste OUVERTE, gérée depuis l'administration
+    // — voir types-conges ci-dessous) : un code inconnu échoue simplement la
+    // liaison de modèle (404 automatique de Laravel), aucun risque de
+    // retomber dans le piège ->where()->group() déjà rencontré avec les
+    // Recettes.
+    Route::prefix('conges')->name('conges.')->group(function () {
+        Route::get('/{typeConge:code}', [CongeController::class, 'index'])->name('index');
+        Route::post('/{typeConge:code}/{conge}/autorisation', [CongeController::class, 'uploaderAutorisation'])->name('autorisation.store');
+        Route::delete('/{typeConge:code}/{conge}/autorisation', [CongeController::class, 'supprimerAutorisation'])->name('autorisation.destroy');
+        Route::post('/{typeConge:code}/{conge}/reprise', [CongeController::class, 'uploaderReprise'])->name('reprise.store');
+        Route::delete('/{typeConge:code}/{conge}/reprise', [CongeController::class, 'supprimerReprise'])->name('reprise.destroy');
+    });
+
+    // Route d'accueil "/conges" : redirige vers la première catégorie active
+    // (par `ordre`), même principe que "/depenses" ci-dessus — sauf s'il
+    // n'en existe encore aucune (base fraîchement migrée, ou catégories pas
+    // encore créées côté administration — contrairement aux Dépenses, les
+    // congés ne sont pas seedés par défaut, voir TypeDocumentSeeder), auquel
+    // cas un message explicite vaut mieux qu'une redirection en boucle vers
+    // une page 404.
+    Route::get('/conges', function () {
+        abort_unless(ResourceAccess::can('conges', 'view'), 403);
+
+        $premiere = TypeConge::query()->where('actif', true)->orderBy('ordre')->first();
+
+        abort_if(! $premiere, 404, "Aucune catégorie de congé n'est encore configurée — voir Administration > Référentiels > Catégories de congés.");
+
+        return redirect()->route('gestion.conges.index', ['typeConge' => $premiere->code]);
+    })->name('conges.accueil');
+
+    // Référentiel des catégories de congés — voir le docblock de
+    // App\Http\Controllers\TypeCongeController, même principe que le groupe
+    // "types-depenses" ci-dessus.
+    Route::prefix('types-conges')->name('types-conges.')->group(function () {
+        Route::get('/', [TypeCongeController::class, 'index'])->name('index');
+        Route::get('/creer', [TypeCongeController::class, 'create'])->name('create');
+        Route::post('/', [TypeCongeController::class, 'store'])->name('store');
+        // "Vider la corbeille" — déclarée AVANT "/{typeConge}" ci-dessous
+        // pour que "corbeille" ne soit jamais pris pour un id.
+        Route::delete('/corbeille/vider', [TypeCongeController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{typeConge}/modifier', [TypeCongeController::class, 'edit'])->name('edit');
+        Route::put('/{typeConge}', [TypeCongeController::class, 'update'])->name('update');
+        Route::delete('/{typeConge}', [TypeCongeController::class, 'destroy'])->name('destroy');
+        Route::post('/{id}/restaurer', [TypeCongeController::class, 'restore'])->name('restore');
+        Route::delete('/{id}/definitivement', [TypeCongeController::class, 'forceDestroy'])->name('force-destroy');
     });
 
     // Gestion des contrats — demande explicite du client ("intègre à

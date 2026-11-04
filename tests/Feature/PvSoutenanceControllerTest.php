@@ -515,7 +515,14 @@ class PvSoutenanceControllerTest extends TestCase
     public function test_enregistrer_le_retrait_du_diplome_par_letudiant_lui_meme(): void
     {
         $admin = User::factory()->admin()->create();
-        $pv = PvSoutenance::factory()->create();
+        // BUG CORRIGÉ ICI : date_soutenance fixée explicitement — la factory
+        // tire par défaut une date entre "il y a un an" et "maintenant", et
+        // "maintenant" avance avec le temps réel. Sans cette fixation, la
+        // date de retrait codée en dur ci-dessous ('2026-07-01') finit par
+        // tomber AVANT une date_soutenance générée après elle, ce qui
+        // déclenche à tort la validation "date de retrait antérieure à la
+        // soutenance" et fait échouer ce test de façon non déterministe.
+        $pv = PvSoutenance::factory()->create(['date_soutenance' => '2026-01-15']);
 
         $this->actingAs($admin)
             ->post(route('gestion.pv-soutenances.retrait-diplome.store', $pv->id), [
@@ -537,7 +544,8 @@ class PvSoutenanceControllerTest extends TestCase
     public function test_le_nom_est_obligatoire_quand_ce_nest_pas_letudiant(): void
     {
         $admin = User::factory()->admin()->create();
-        $pv = PvSoutenance::factory()->create();
+        // BUG CORRIGÉ ICI : voir le commentaire de test_enregistrer_le_retrait_du_diplome_par_letudiant_lui_meme() ci-dessus.
+        $pv = PvSoutenance::factory()->create(['date_soutenance' => '2026-01-15']);
 
         $this->actingAs($admin)
             ->post(route('gestion.pv-soutenances.retrait-diplome.store', $pv->id), [
@@ -568,7 +576,8 @@ class PvSoutenanceControllerTest extends TestCase
     public function test_annuler_le_retrait_du_diplome(): void
     {
         $admin = User::factory()->admin()->create();
-        $pv = PvSoutenance::factory()->create();
+        // BUG CORRIGÉ ICI : voir le commentaire de test_enregistrer_le_retrait_du_diplome_par_letudiant_lui_meme() ci-dessus.
+        $pv = PvSoutenance::factory()->create(['date_soutenance' => '2026-01-15']);
         $this->actingAs($admin)->post(route('gestion.pv-soutenances.retrait-diplome.store', $pv->id), [
             'diplome_retirant' => PvSoutenance::RETIRANT_ETUDIANT,
             'diplome_date_retrait' => '2026-07-01',
@@ -590,7 +599,8 @@ class PvSoutenanceControllerTest extends TestCase
     public function test_reenregistrer_le_retrait_corrige_la_saisie_precedente(): void
     {
         $admin = User::factory()->admin()->create();
-        $pv = PvSoutenance::factory()->create();
+        // BUG CORRIGÉ ICI : voir le commentaire de test_enregistrer_le_retrait_du_diplome_par_letudiant_lui_meme() ci-dessus.
+        $pv = PvSoutenance::factory()->create(['date_soutenance' => '2026-01-15']);
         $this->actingAs($admin)->post(route('gestion.pv-soutenances.retrait-diplome.store', $pv->id), [
             'diplome_retirant' => PvSoutenance::RETIRANT_ETUDIANT,
             'diplome_date_retrait' => '2026-07-01',
@@ -619,7 +629,8 @@ class PvSoutenanceControllerTest extends TestCase
     public function test_enregistrer_le_retrait_de_lattestation_de_succes_par_letudiant_lui_meme(): void
     {
         $admin = User::factory()->admin()->create();
-        $pv = PvSoutenance::factory()->create();
+        // BUG CORRIGÉ ICI : voir le commentaire de test_enregistrer_le_retrait_du_diplome_par_letudiant_lui_meme() ci-dessus.
+        $pv = PvSoutenance::factory()->create(['date_soutenance' => '2026-01-15']);
 
         $this->actingAs($admin)
             ->post(route('gestion.pv-soutenances.retrait-attestation-succes.store', $pv->id), [
@@ -643,7 +654,8 @@ class PvSoutenanceControllerTest extends TestCase
     public function test_le_nom_est_obligatoire_pour_lattestation_quand_ce_nest_pas_letudiant(): void
     {
         $admin = User::factory()->admin()->create();
-        $pv = PvSoutenance::factory()->create();
+        // BUG CORRIGÉ ICI : voir le commentaire de test_enregistrer_le_retrait_du_diplome_par_letudiant_lui_meme() ci-dessus.
+        $pv = PvSoutenance::factory()->create(['date_soutenance' => '2026-01-15']);
 
         $this->actingAs($admin)
             ->post(route('gestion.pv-soutenances.retrait-attestation-succes.store', $pv->id), [
@@ -674,7 +686,8 @@ class PvSoutenanceControllerTest extends TestCase
     public function test_annuler_le_retrait_de_lattestation_de_succes(): void
     {
         $admin = User::factory()->admin()->create();
-        $pv = PvSoutenance::factory()->create();
+        // BUG CORRIGÉ ICI : voir le commentaire de test_enregistrer_le_retrait_du_diplome_par_letudiant_lui_meme() ci-dessus.
+        $pv = PvSoutenance::factory()->create(['date_soutenance' => '2026-01-15']);
         $this->actingAs($admin)->post(route('gestion.pv-soutenances.retrait-attestation-succes.store', $pv->id), [
             'attestation_succes_retirant' => PvSoutenance::RETIRANT_ETUDIANT,
             'attestation_succes_date_retrait' => '2026-07-01',

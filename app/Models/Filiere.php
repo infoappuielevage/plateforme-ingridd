@@ -41,6 +41,13 @@ class Filiere extends Model
         static::created(function (self $filiere) {
             TypeFicheRenseignement::synchroniserPourFiliere($filiere);
             TypeAutreDocument::synchroniserPourFiliere($filiere);
+            // "Liste des étudiants" (demande explicite du client, "COMME
+            // POUR LES FICHES DE RENSEIGNEMENTS... FAIT DE MEME POUR LA
+            // GESTION DE LA LISTE DES ETUDIANTS") — pendant de
+            // App\Models\Niveau::booted()/AnneeAcademique::booted()
+            // ci-dessous pour les deux autres axes, voir le docblock
+            // d'App\Models\ListeEtudiant.
+            ListeEtudiant::synchroniserPourFiliere($filiere);
         });
     }
 

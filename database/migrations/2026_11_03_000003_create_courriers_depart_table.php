@@ -32,7 +32,12 @@ return new class extends Migration
             $table->timestamps();
             $table->softDeletes();
 
-            $table->unique(['annee', 'numero_ordre'], 'courriers_depart_annee_numero_unique');
+            // BUG CORRIGÉ ICI : voir le docblock de la migration
+            // 2026_10_04_000001_create_pv_soutenances_table.php (dont ce
+            // registre annuel est le MIROIR explicite) — `unique()` bloquait
+            // la recréation d'un courrier dont l'ancien est seulement à la
+            // corbeille ; contrainte désormais portée uniquement par la
+            // validation applicative.
         });
     }
 

@@ -105,8 +105,15 @@ class RessourcesHumainesDemoSeederTest extends TestCase
 
         $this->seed(RessourcesHumainesDemoSeeder::class);
 
-        // Aucun compte créé pour ce scénario.
-        $this->assertSame($nombreUtilisateursAvant, User::query()->count());
+        // Aucun compte créé pour CE scénario (Enseignant) — les 2 nouveaux
+        // comptes qui apparaissent malgré tout viennent du scénario 2
+        // "agents" (AGENTS_SANS_AUTRE_DROIT), indépendant des enseignants et
+        // toujours créé par le même run() (voir le docblock de la classe
+        // testée) : on vérifie ce point précisément plutôt que via le
+        // total, qui inclut ces 2 comptes agent légitimes.
+        $this->assertSame($nombreUtilisateursAvant + 2, User::query()->count());
+        $this->assertNull(User::query()->where('email', 'enseignant.demo1@ingridd.local')->first());
+        $this->assertNull(User::query()->where('email', 'enseignant.demo2@ingridd.local')->first());
 
         $enPoste = Enseignant::query()->where('email', 'enseignant.demo1@ingridd.local')->firstOrFail();
         $this->assertSame(Enseignant::STATUT_EN_POSTE, $enPoste->statut);

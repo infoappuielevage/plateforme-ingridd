@@ -37,6 +37,15 @@ use Illuminate\Support\Facades\Schema;
  * pas être recréés à l'identique par un `down()` — recréer la seule colonne
  * `user_id`, vide, sans les comptes qu'elle référençait, n'aurait aucun
  * intérêt.
+ *
+ * `dropUnique` AVANT `dropConstrainedForeignId` : `user_id` a été créée avec
+ * `->unique()` (voir 2026_10_15_000005_create_enseignants_table.php), et
+ * `dropConstrainedForeignId` ne retire que la contrainte de clé étrangère et
+ * la colonne — pas l'index unique. Sous SQLite (utilisé par les tests),
+ * supprimer une colonne encore référencée par un index échoue avec "error in
+ * index enseignants_user_id_unique after drop column: no such column:
+ * user_id" ; il faut donc retirer explicitement cet index avant de retirer
+ * la colonne.
  */
 return new class extends Migration
 {
@@ -51,6 +60,7 @@ return new class extends Migration
         }
 
         Schema::table('enseignants', function (Blueprint $table) {
+            $table->dropUnique(['user_id']);
             $table->dropConstrainedForeignId('user_id');
         });
     }

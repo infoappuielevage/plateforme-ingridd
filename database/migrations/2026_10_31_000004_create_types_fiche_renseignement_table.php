@@ -41,7 +41,16 @@ return new class extends Migration
     {
         Schema::create('types_fiche_renseignement', function (Blueprint $table) {
             $table->id();
-            $table->string('code', 50)->unique();
+            // BUG CORRIGÉ ICI : `unique()` brut bloquait la recréation d'un
+            // type dont l'ancien est seulement à la corbeille (SoftDeletes
+            // ne retire pas la ligne) — alors que l'écran présente la mise à
+            // la corbeille comme réversible et courante. Contrainte
+            // désormais portée uniquement par la validation applicative
+            // (Rule::unique(...)->where(fn ($q) => $q->whereNull('deleted_at')),
+            // voir App\Http\Controllers\TypeFicheRenseignementController::
+            // valider()) : MySQL (connexion de production, voir .env) ne
+            // supporte pas les index uniques partiels.
+            $table->string('code', 50);
             $table->string('libelle', 150);
             $table->boolean('lie_a_filiere')->default(false);
             $table->unsignedSmallInteger('ordre')->default(0);

@@ -9,6 +9,48 @@
 
 
 {{--
+    "Alertes et actions à faire" — demande explicite du client ("ajoute tout
+    autre élément qui pourrait être utile") : regroupe en un seul endroit,
+    tout en haut du tableau de bord, des signaux déjà calculés chacun de
+    leur côté ailleurs sur cet écran (voir
+    DashboardController::alertesActions()) — dossiers RH incomplets,
+    sauvegarde en retard, espace disque faible, diplômes/attestations non
+    retirés. N'apparaît que s'il y a AU MOINS un signal actif, jamais vide.
+--}}
+@if (count($alertesActions) > 0)
+<div class="row g-3 mb-4">
+    <div class="col-12">
+        <div class="card shadow-sm">
+            <div class="card-header header-primary d-flex align-items-center gap-2">
+                <i class="bi bi-bell-fill"></i> Alertes et actions à faire
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
+                    @foreach ($alertesActions as $alerte)
+                        <div class="col-md-6">
+                            <div class="d-flex align-items-start gap-3">
+                                <span class="stat-icon flex-shrink-0"><i class="bi {{ $alerte['icone'] }} text-danger"></i></span>
+                                <div>
+                                    <div class="fw-semibold">
+                                        @if ($alerte['lien'])
+                                            <a href="{{ $alerte['lien'] }}">{{ $alerte['label'] }}</a>
+                                        @else
+                                            {{ $alerte['label'] }}
+                                        @endif
+                                    </div>
+                                    <div class="text-muted small">{{ $alerte['description'] }}</div>
+                                </div>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+@endif
+
+{{--
     "Mon compte" + calendrier — demande explicite du client : que la personne
     connectée voie tout de suite son nom, son rôle et ses droits d'accès
     réels (plutôt que de devoir demander), et dispose d'un calendrier du mois
@@ -213,6 +255,64 @@
         </div>
     @endif
 </div>
+
+{{--
+    "Vue d'ensemble de la plateforme" — demande explicite du client, aperçu
+    chiffré de l'activité réelle (étudiants, personnel, enseignants,
+    filières) au-delà des seuls documents déjà couverts par les cartes
+    ci-dessus (voir DashboardController::apercuPlateforme()). Variante
+    "info" (teal) des cartes statistiques, pour distinguer visuellement cet
+    aperçu des chiffres purement documentaires plus haut.
+--}}
+@if (count($apercuPlateforme) > 0)
+    <div class="section-header">
+        <span class="icon-chip"><i class="bi bi-globe2"></i></span>
+        <h2>Vue d'ensemble de la plateforme</h2>
+    </div>
+    <div class="row row-cols-2 row-cols-md-4 g-3 mb-4 stagger">
+        @foreach ($apercuPlateforme as $carte)
+            <div class="col">
+                <div class="card stat-card info h-100">
+                    <div class="card-body">
+                        <span class="stat-icon"><i class="bi {{ $carte['icone'] }}"></i></span>
+                        <div class="fs-3 fw-bold text-info mt-2">{{ $carte['valeur'] }}</div>
+                        <div class="small text-muted">{{ $carte['label'] }}</div>
+                        @if ($carte['description'])
+                            <div class="small text-muted mt-1">{{ $carte['description'] }}</div>
+                        @endif
+                    </div>
+                </div>
+            </div>
+        @endforeach
+    </div>
+@endif
+
+{{--
+    "Raccourcis rapides" — demande explicite du client, accès direct aux
+    écrans d'usage quotidien sans repasser par le menu latéral (voir
+    DashboardController::raccourcisRapides(), déjà filtrée par droit "Voir"
+    réel de l'utilisateur connecté).
+--}}
+@if (count($raccourcisRapides) > 0)
+    <div class="section-header">
+        <span class="icon-chip accent"><i class="bi bi-lightning-charge-fill"></i></span>
+        <h2>Raccourcis rapides</h2>
+    </div>
+    <div class="row row-cols-2 row-cols-md-3 row-cols-xl-4 g-3 mb-4 stagger">
+        @foreach ($raccourcisRapides as $raccourci)
+            <div class="col">
+                <a href="{{ $raccourci['lien'] }}" class="text-decoration-none d-block h-100">
+                    <div class="card shadow-sm h-100 text-center">
+                        <div class="card-body d-flex flex-column align-items-center justify-content-center gap-2 py-4">
+                            <span class="stat-icon"><i class="bi {{ $raccourci['icone'] }}"></i></span>
+                            <span class="small fw-semibold text-body">{{ $raccourci['label'] }}</span>
+                        </div>
+                    </div>
+                </a>
+            </div>
+        @endforeach
+    </div>
+@endif
 
 @if (\App\Support\ResourceAccess::can('documents', 'view') && count($graphiques) > 0)
     <div class="row g-3 mb-4">

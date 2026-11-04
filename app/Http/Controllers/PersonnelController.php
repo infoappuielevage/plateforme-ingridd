@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Concerns\ListeTriable;
 use App\Models\AuditLog;
 use App\Models\Document;
-use App\Models\Enseignant;
 use App\Models\Parametre;
 use App\Models\Personnel;
 use App\Models\PersonnelFichier;
@@ -144,22 +143,52 @@ class PersonnelController extends Controller
 
         return view('gestion.personnel.form', [
             'personnel' => null,
-            'roles' => Role::query()->orderBy('name')->pluck('name', 'slug'),
+            'roles' => $this->rolesPourPersonnel(),
             'comptesDisponibles' => $this->comptesDisponiblesPourLiaison(),
         ]);
     }
 
     /**
-     * Comptes NI déjà liés à une fiche Personnel, NI à une fiche Enseignant
-     * (évite qu'un même compte se retrouve rattaché à deux fiches à la
-     * fois — l'unicité de `personnels.user_id` empêcherait de toute façon
-     * un doublon Personnel/Personnel en base, mais pas un doublon
-     * Personnel/Enseignant), NI de rôle "enseignant" (ce rôle est réservé
-     * au module Enseignant, toujours restreint à /mon-espace — voir
+     * Rôles proposables pour un compte Personnel — TOUS sauf "enseignant"
+     * (BUG CORRIGÉ ICI : le rôle "enseignant" était proposable ici alors
+     * qu'il n'a, par construction, aucune permission accordée dans
+     * App\Support\ResourceAccess et qu'il est uniquement destiné aux fiches
+     * du module Enseignant, lui-même sans compte de connexion possible —
+     * voir comptesDisponiblesPourLiaison() ci-dessous. Choisir ce rôle ici
+     * créait un compte Personnel totalement verrouillé, sans qu'aucun
+     * message n'explique pourquoi).
+     *
+     * @return \Illuminate\Support\Collection<string, string>
+     */
+    protected function rolesPourPersonnel(): \Illuminate\Support\Collection
+    {
+        return Role::query()
+            ->where('slug', '!=', User::ROLE_ENSEIGNANT)
+            ->orderBy('name')
+            ->pluck('name', 'slug');
+    }
+
+    /**
+     * Comptes NI déjà liés à une fiche Personnel (évite qu'un même compte se
+     * retrouve rattaché à deux fiches Personnel à la fois — l'unicité de
+     * `personnels.user_id` empêcherait de toute façon ce doublon en base,
+     * mais on exclut quand même ces comptes de la liste pour ne pas
+     * proposer un compte déjà pris), NI de rôle "enseignant" (ce rôle est
+     * réservé au module Enseignant, toujours restreint à /mon-espace — voir
      * App\Http\Middleware\RedirigerEnseignantVersPortail — jamais un rôle
      * qu'on choisirait ici "en plus" d'un autre usage de la plateforme).
      * Alimente le sélecteur "Lier un compte déjà existant" du formulaire
      * (voir validerModeCompte() ci-dessous).
+     *
+     * PAS d'exclusion des comptes Enseignant ici : depuis la migration
+     * 2026_10_31_000011_retirer_comptes_enseignants.php, une fiche
+     * Enseignant n'a plus JAMAIS de compte de connexion (colonne
+     * `enseignants.user_id` supprimée) — ce croisement n'a donc plus de
+     * sens. BUG CORRIGÉ ICI : cette méthode interrogeait encore
+     * `Enseignant::query()->whereNotNull('user_id')`, une colonne qui
+     * n'existe plus en base depuis cette migration — ce qui plantait tout
+     * l'écran "Ajouter un membre du personnel" (SQLSTATE[42S22] Column not
+     * found) dès son premier chargement.
      *
      * @return \Illuminate\Support\Collection<int, User>
      */
@@ -168,7 +197,6 @@ class PersonnelController extends Controller
         return User::query()
             ->where('role', '!=', User::ROLE_ENSEIGNANT)
             ->whereNotIn('id', Personnel::query()->whereNotNull('user_id')->pluck('user_id'))
-            ->whereNotIn('id', Enseignant::query()->whereNotNull('user_id')->pluck('user_id'))
             ->orderBy('name')
             ->get(['id', 'name', 'email', 'role']);
     }
@@ -275,7 +303,7 @@ class PersonnelController extends Controller
 
         return view('gestion.personnel.form', [
             'personnel' => $personnel,
-            'roles' => Role::query()->orderBy('name')->pluck('name', 'slug'),
+            'roles' => $this->rolesPourPersonnel(),
         ]);
     }
 
@@ -343,12 +371,20 @@ class PersonnelController extends Controller
      * un compte lié à une fiche déjà existante (secrétariat, chargée de
      * cours...) a un usage sur la plateforme qui dépasse cette seule fiche
      * — le supprimer couperait aussi cet autre accès, jamais voulu ici.
+     *
+     * BUG CORRIGÉ ICI : contrairement à App\Http\Controllers\UserController
+     * (destroy()/basculerBlocage()), rien n'empêchait un administrateur de
+     * supprimer définitivement son PROPRE compte de connexion via cette
+     * route, si sa fiche Personnel est celle à compte auto-créé — même
+     * garde-fou "pas soi-même" ajouté ici.
      */
     public function forceDestroy(int $personnel): RedirectResponse
     {
         abort_unless(ResourceAccess::can('personnel', 'delete_definitif'), 403);
 
         $personnelTrouve = Personnel::onlyTrashed()->with('fichiers')->findOrFail($personnel);
+
+        abort_if($personnelTrouve->user_id === Auth::id(), 403);
 
         foreach ($personnelTrouve->fichiers as $fichier) {
             if ($fichier->document_id) {
@@ -374,6 +410,13 @@ class PersonnelController extends Controller
         $personnels = Personnel::onlyTrashed()->with('fichiers')->get();
 
         foreach ($personnels as $personnel) {
+            // BUG CORRIGÉ ICI : même garde-fou "pas soi-même" que forceDestroy()
+            // ci-dessus — on ignore la fiche concernée plutôt que de bloquer le
+            // vidage de toute la corbeille pour les autres.
+            if ($personnel->user_id === Auth::id()) {
+                continue;
+            }
+
             foreach ($personnel->fichiers as $fichier) {
                 if ($fichier->document_id) {
                     Document::query()->find($fichier->document_id)?->delete();
@@ -634,7 +677,11 @@ class PersonnelController extends Controller
     protected function validerCompte(Request $request, ?Personnel $personnel): array
     {
         return $request->validate([
-            'role' => ['required', 'string', Rule::exists('roles', 'slug')],
+            // BUG CORRIGÉ ICI : Rule::exists('roles','slug') seul acceptait
+            // aussi le rôle "enseignant" (contournable même sans le
+            // sélecteur, qui l'exclut déjà — voir rolesPourPersonnel() —
+            // via une requête forgée). Même exclusion ici, côté serveur.
+            'role' => ['required', 'string', Rule::notIn([User::ROLE_ENSEIGNANT]), Rule::exists('roles', 'slug')],
             // L'email du compte de connexion est TOUJOURS celui de la
             // fiche (voir update()/store() ci-dessus) : un compte ne doit
             // jamais avoir un email différent de celui par lequel on
@@ -664,8 +711,14 @@ class PersonnelController extends Controller
         ])['mode_compte'] ?? 'nouveau';
 
         if ($mode === 'existant') {
-            $comptesDejaLies = Personnel::query()->whereNotNull('user_id')->pluck('user_id')
-                ->merge(Enseignant::query()->whereNotNull('user_id')->pluck('user_id'));
+            // Même correctif que comptesDisponiblesPourLiaison() ci-dessus :
+            // plus de `.merge(Enseignant::query()->whereNotNull('user_id')...)`
+            // ici non plus — colonne supprimée (voir la migration
+            // 2026_10_31_000011_retirer_comptes_enseignants.php), cette
+            // seconde occurrence plantait exactement pareil dès qu'on
+            // choisissait "Lier un compte déjà existant" et qu'on soumettait
+            // le formulaire.
+            $comptesDejaLies = Personnel::query()->whereNotNull('user_id')->pluck('user_id');
 
             $donnees = $request->validate([
                 'compte_existant_id' => [

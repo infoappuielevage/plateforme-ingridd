@@ -122,7 +122,18 @@ class SyllabusController extends Controller
                 });
             })
             ->with('syllabus');
-        $this->appliquerTri($requeteModules, $this->colonnesTriables(), [$triActuel, $directionActuelle]);
+        // $requeteModules reste un HasMany (Relation) après ces ->when()/
+        // ->with() — Relation::__call() renvoie $this (la Relation) plutôt
+        // que le Builder sous-jacent dès que la méthode forwardée retourne
+        // ce même Builder, pour permettre un chaînage fluide. appliquerTri()
+        // exige explicitement un Illuminate\Database\Eloquent\Builder (voir
+        // ListeTriable::appliquerTri()) : ->getQuery() expose ce Builder
+        // Eloquent sous-jacent (PAS le Illuminate\Database\Query\Builder SQL
+        // — Relation::$query est bien typé Eloquent\Builder), identique à
+        // celui que $requeteModules->get() utilisera ensuite (même
+        // référence d'objet), donc orderBy() appliqué ici s'applique aussi
+        // au get() plus bas.
+        $this->appliquerTri($requeteModules->getQuery(), $this->colonnesTriables(), [$triActuel, $directionActuelle]);
 
         $modules = $requeteModules->get();
 

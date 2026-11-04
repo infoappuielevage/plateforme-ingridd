@@ -18,6 +18,11 @@ use Illuminate\Support\Facades\Schema;
  * 2026_11_06_000002_create_candidats_bts_table.php) : aucune donnée réelle
  * n'est attendue, cette migration reste néanmoins idempotente et réversible
  * par prudence.
+ *
+ * `dropUnique(['annee'])` AVANT `dropColumn('annee')` : même défaut que
+ * celui corrigé dans 2026_10_31_000011_retirer_comptes_enseignants.php (voir
+ * son docblock) et dans 2026_11_07_000001_restructurer_sorties_etude.php —
+ * `annee` était créée avec `->unique()`.
  */
 return new class extends Migration
 {
@@ -31,6 +36,7 @@ return new class extends Migration
 
         if (Schema::hasColumn('candidats_bts', 'annee')) {
             Schema::table('candidats_bts', function (Blueprint $table) {
+                $table->dropUnique(['annee']);
                 $table->dropColumn('annee');
             });
         }

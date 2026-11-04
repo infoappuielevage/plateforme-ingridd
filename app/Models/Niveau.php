@@ -18,6 +18,22 @@ class Niveau extends Model
 {
     use Auditable, HasFactory, SoftDeletes;
 
+    /**
+     * Crée automatiquement une case App\Models\ListeEtudiant (vide) pour
+     * chaque filière/année académique actives, dès qu'un NOUVEAU niveau est
+     * créé — demande explicite du client, "COMME POUR LES FICHES DE
+     * RENSEIGNEMENTS... FAIT DE MEME POUR LA GESTION DE LA LISTE DES
+     * ETUDIANTS". Pendant de App\Models\Filiere::booted()/AnneeAcademique::
+     * booted() pour les deux autres axes, même principe de hook sur le
+     * modèle — voir le docblock d'App\Models\ListeEtudiant.
+     */
+    protected static function booted(): void
+    {
+        static::created(function (self $niveau) {
+            ListeEtudiant::synchroniserPourNiveau($niveau);
+        });
+    }
+
     protected $fillable = [
         'code',
         'libelle',

@@ -63,25 +63,27 @@ class MenuDocumentsTest extends TestCase
         $this->assertCount(0, $elements);
     }
 
+    /** BORDEREAU plutôt que ATTESTATION : ce dernier a rejoint les types à écran dédié depuis (voir App\Support\TypesEcranDedie), exclus entièrement de ce menu (voir test_chaque_type_a_ecran_dedie_est_exclu() ci-dessus) — même raison que pour COURRIER/CONTRAT plus bas. */
     public function test_un_type_avec_sous_types_actifs_recoit_sa_propre_entree(): void
     {
         // `ordre` explicite pour la même raison que ci-dessus (sousTypes()
         // trie aussi par `ordre`, voir App\Models\TypeDocument).
-        $type = TypeDocument::factory()->create(['code' => 'ATTESTATION', 'libelle' => 'Attestation', 'actif' => true]);
+        $type = TypeDocument::factory()->create(['code' => 'BORDEREAU', 'libelle' => 'Bordereau', 'actif' => true]);
         SousTypeDocument::factory()->create(['type_document_id' => $type->id, 'libelle' => 'Succès', 'actif' => true, 'ordre' => 1]);
         SousTypeDocument::factory()->create(['type_document_id' => $type->id, 'libelle' => 'Inscription', 'actif' => true, 'ordre' => 2]);
 
         $entree = MenuDocuments::elements()->firstWhere('cle', 'type-'.$type->id);
 
         $this->assertNotNull($entree);
-        $this->assertSame('Attestation', $entree['libelle']);
+        $this->assertSame('Bordereau', $entree['libelle']);
         $this->assertNotNull($entree['urlType']);
         $this->assertSame(['Succès', 'Inscription'], $entree['enfants']->pluck('libelle')->all());
     }
 
+    /** BORDEREAU plutôt que ATTESTATION, même raison que ci-dessus. */
     public function test_un_sous_type_inactif_napparait_pas_parmi_les_enfants(): void
     {
-        $type = TypeDocument::factory()->create(['code' => 'ATTESTATION', 'actif' => true]);
+        $type = TypeDocument::factory()->create(['code' => 'BORDEREAU', 'actif' => true]);
         SousTypeDocument::factory()->create(['type_document_id' => $type->id, 'libelle' => 'Succès', 'actif' => true]);
         SousTypeDocument::factory()->create(['type_document_id' => $type->id, 'libelle' => 'Ancien', 'actif' => false]);
 
@@ -105,16 +107,19 @@ class MenuDocumentsTest extends TestCase
         $this->assertContains('Courrier', $autres['enfants']->pluck('libelle')->all());
     }
 
-    /** Un type dont tous les sous-types sont inactifs équivaut, pour ce menu, à un type sans sous-type. */
+    /**
+     * Un type dont tous les sous-types sont inactifs équivaut, pour ce menu, à un type sans sous-type.
+     * FACTURE plutôt que CONGE : ce dernier a rejoint les types à écran dédié depuis (voir App\Support\TypesEcranDedie), exclus entièrement de ce menu — même raison que pour COURRIER/CONTRAT plus haut.
+     */
     public function test_un_type_dont_tous_les_sous_types_sont_inactifs_va_dans_autres_types(): void
     {
-        $type = TypeDocument::factory()->create(['code' => 'CONGE', 'libelle' => 'Autorisation de congé', 'actif' => true]);
+        $type = TypeDocument::factory()->create(['code' => 'FACTURE', 'libelle' => 'Facture', 'actif' => true]);
         SousTypeDocument::factory()->create(['type_document_id' => $type->id, 'actif' => false]);
 
         $elements = MenuDocuments::elements();
 
         $this->assertNull($elements->firstWhere('cle', 'type-'.$type->id));
-        $this->assertContains('Autorisation de congé', $elements->firstWhere('cle', 'autres')['enfants']->pluck('libelle')->all());
+        $this->assertContains('Facture', $elements->firstWhere('cle', 'autres')['enfants']->pluck('libelle')->all());
     }
 
     public function test_un_type_inactif_napparait_nulle_part(): void

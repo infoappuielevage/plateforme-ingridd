@@ -164,6 +164,37 @@ use App\Models\TypeDocument;
  * resources/views/gestion/bilan-cours-ligne/* restent sur le disque mais ne
  * sont plus référencés nulle part (contrainte technique : suppression de
  * fichier impossible depuis cette session).
+ *
+ * ATTESTATION a rejoint la liste à son tour avec le nouvel écran "Attestations"
+ * (demande explicite du client, "peut tu creer un ecran dedier uniquement
+ * pour les attestations a part, a l'exception de l'attestation de succes qui
+ * sera inclut dans les PV de soutenance") — voir le docblock de la migration
+ * 2026_11_10_000001_create_attestations_table.php et d'App\Http\Controllers\
+ * AttestationController. DIFFÉRENCE avec le reste de cette liste : le
+ * sous-type "Succès" n'est exclu QUE du formulaire du nouvel écran (voir
+ * AttestationController::sousTypesSelectionnables()), jamais du référentiel
+ * ni de la liste elle-même — il reste un sous-type valide d'ATTESTATION
+ * (pris en charge par le PV de soutenance pour toute NOUVELLE attestation de
+ * succès), le code ATTESTATION dans son ensemble rejoignant cette liste
+ * comme n'importe quel autre type à écran dédié.
+ *
+ * LISTE_ETUDIANTS a rejoint la liste à son tour avec le nouvel écran "Liste
+ * des étudiants" (demande explicite du client, "COMME POUR LES FICHES DE
+ * RENSEIGNEMENTS... FAIT DE MEME POUR LA GESTION DE LA LISTE DES ETUDIANTS
+ * DANS UN ECRAN A PART") — voir le docblock de la migration
+ * 2026_11_10_000005_create_listes_etudiants_table.php et d'App\Http\Controllers\
+ * ListeEtudiantController, MIROIR structurel de FICHE_RENSEIGNEMENT
+ * ci-dessus (mêmes "cases" auto-synchronisées, jamais créées/supprimées à la
+ * main), mais synchronisées sur Filière x Niveau x Année académique plutôt
+ * que sur un référentiel "Types" dédié.
+ *
+ * CONGE a rejoint la liste à son tour avec le nouvel écran "Gestion des
+ * congés" (demande explicite du client, "FAIT un autre ecrran pour les
+ * AUTORISATION DE congés et reprise comme pour la gestion des depenses") —
+ * voir le docblock de la migration 2026_11_10_000009_create_conges_table.php
+ * et d'App\Http\Controllers\CongeController, MIROIR structurel de DEPENSE
+ * ci-dessus (référentiel App\Models\TypeConge × année académique, un seul
+ * code CONGE partagé par les deux cases fixes "autorisation" et "reprise").
  */
 class TypesEcranDedie
 {
@@ -198,6 +229,16 @@ class TypesEcranDedie
         // menu "Tous les documents", confirmés vraiment nouveaux par le
         // client.
         'BILAN_COURS_SOIR', 'CANDIDAT_BTS',
+        // Attestations (voir le docblock de classe ci-dessus) — demande
+        // explicite du client, à l'exception du sous-type "Succès" (pris en
+        // charge par le PV de soutenance).
+        'ATTESTATION',
+        // Liste des étudiants (voir le docblock de classe ci-dessus) —
+        // demande explicite du client, MIROIR de FICHE_RENSEIGNEMENT.
+        'LISTE_ETUDIANTS',
+        // Congés (voir le docblock de classe ci-dessus) — demande explicite
+        // du client, MIROIR de DEPENSE.
+        'CONGE',
     ];
 
     /**
@@ -253,6 +294,9 @@ class TypesEcranDedie
         'SORTIE_ETUDE' => 'sorties_etude',
         'BILAN_COURS_SOIR' => 'bilans_cours_soir',
         'CANDIDAT_BTS' => 'candidats_bts',
+        'ATTESTATION' => 'attestations',
+        'LISTE_ETUDIANTS' => 'listes_etudiants',
+        'CONGE' => 'conges',
     ];
 
     /**

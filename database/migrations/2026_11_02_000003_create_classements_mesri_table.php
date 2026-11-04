@@ -20,7 +20,18 @@ return new class extends Migration
     {
         Schema::create('classements_mesri', function (Blueprint $table) {
             $table->id();
-            $table->unsignedSmallInteger('annee')->unique();
+            // BUG CORRIGÉ ICI : `unique()` brut bloquait aussi la recréation
+            // d'un enregistrement dont l'ancien est seulement À LA CORBEILLE
+            // (SoftDeletes ne retire pas la ligne de la table) — alors que
+            // l'écran présente la mise à la corbeille comme réversible et
+            // courante. La contrainte d'unicité "hors corbeille" est
+            // désormais portée UNIQUEMENT par la validation applicative
+            // (Rule::unique(...)->where(fn ($q) => $q->whereNull('deleted_at')),
+            // voir App\Http\Controllers\ClassementMesriController::valider()) :
+            // MySQL (connexion de production, voir .env) ne supporte pas les
+            // index uniques partiels, impossible de reproduire la même
+            // garantie au niveau SQL sans elle.
+            $table->unsignedSmallInteger('annee');
             $table->foreignId('document_id')->nullable()->constrained('documents')->nullOnDelete();
             $table->text('observation')->nullable();
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();

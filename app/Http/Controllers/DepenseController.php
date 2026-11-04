@@ -51,6 +51,19 @@ class DepenseController extends Controller
     {
         abort_if(! $typeDepense->actif, 404);
 
+        // Filet de sécurité — même principe que StatistiqueIngriddController::
+        // index()/RapportIngriddController::index() (voir leur commentaire,
+        // qui citait déjà "Dépenses" comme faisant pareil "au même endroit" —
+        // ce bloc manquait ici, c'est corrigé). Couvre toute année académique
+        // ou catégorie de dépense apparue en base par un chemin qui contourne
+        // les événements Eloquent habituels (App\Models\AnneeAcademique::
+        // booted(), App\Http\Controllers\TypeDepenseController::store()/
+        // update()/restore()) — ex. restauration d'une sauvegarde ancienne,
+        // import, ou toute donnée créée avant l'introduction de ce module.
+        // synchroniserCasesRetroactives() est idempotente (firstOrCreate) :
+        // sans risque à rejouer à chaque affichage de l'écran.
+        $typeDepense->synchroniserCasesRetroactives();
+
         $depenses = Depense::query()
             ->with(['anneeAcademique', 'bordereauDocument', 'excelDocument'])
             ->where('type_depense_id', $typeDepense->id)

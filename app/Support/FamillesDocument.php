@@ -25,30 +25,88 @@ namespace App\Support;
  * limite connue d'un classement en dur, mais un onglet fixe est ce qui a
  * été demandé (l'alternative, un réglage d'administration pour ranger
  * chaque type dans une famille, serait disproportionnée pour ce besoin).
+ *
+ * NETTOYAGE DES ONGLETS (demande explicite du client, "que les types de
+ * document ayant leur propre écran n'apparaissent plus là-bas... que ça
+ * prenne uniquement en compte les types qui n'ont pas d'écran") : tout code
+ * figurant dans App\Support\TypesEcranDedie::CODES est désormais retiré des
+ * listes ci-dessous. Ce n'était déjà PLUS un vrai doublon de données —
+ * DocumentController::requeteListe() exclut depuis longtemps ces mêmes
+ * codes de la requête (`whereNotIn('type_document_id', TypesEcranDedie::
+ * ids())`, faille de sécurité déjà corrigée, voir son docblock) — mais les
+ * laisser dans ces listes gardait des onglets qui ANNONÇAIENT des types
+ * (ex. "Académique" listait PV de soutenance, Relevés de notes...) qui ne
+ * pouvaient plus jamais y apparaître : un onglet trompeur plutôt qu'une
+ * vraie fuite de données. `BILAN_COURS_LIGNE`, qui traînait encore dans
+ * "Académique" sous son ANCIEN code (renommé `BILAN_COURS_SOIR`, voir
+ * 2026_11_07_000003_renommer_type_bilan_cours_en_ligne_en_soir.php), est
+ * retiré pour la même raison — ce code figure de toute façon aussi dans
+ * TypesEcranDedie::CODES sous son nom actuel.
+ *
+ * Chaque onglet ne garde donc plus que les types réellement SANS écran
+ * dédié (le fourre-tout générique encore consultable depuis "Tous les
+ * documents"). Après ce nettoyage, l'onglet "Académique" ne contenait plus
+ * qu'un seul type restant (`LISTE_ETUDIANTS`, déjà inactif) — demande
+ * explicite du client de retirer carrément cet onglet, À L'ÉPOQUE, plutôt
+ * que de garder un onglet à un seul type : ses éventuels documents restent
+ * consultables depuis "Tous" (aucune donnée touchée, voir le principe du
+ * classement en dur ci-dessus : un code absent de toutes les listes retombe
+ * sur "Tous").
+ *
+ * "AVOIR UN ÉCRAN DÉDIÉ" ≠ "QUITTER CE REGROUPEMENT VISUEL" — précision
+ * apportée après coup (voir aussi le docblock de App\Support\TypesEcranDedie,
+ * "deux usages différents, pas une duplication") : le nettoyage ci-dessus ne
+ * retirait un code d'un onglet QUE lorsque le client demandait explicitement
+ * à ne plus le voir annoncé ici (cas de PV_SOUTENANCE/PV_DELIBERATION/
+ * RELEVE_NOTES/CONTRAT/CANDIDAT_BTS...), pas automatiquement à chaque nouvel
+ * ajout à TypesEcranDedie::CODES. PV_REUNION (voir App\Http\Controllers\
+ * ReunionController) et DOSSIER_ETUDIANT (voir App\Http\Controllers\
+ * EtudiantController) ont chacun rejoint leur écran dédié SANS qu'un tel
+ * retrait ne soit demandé : PV_REUNION reste dans CODES_GOUVERNANCE, et
+ * DOSSIER_ETUDIANT a fait RENAÎTRE l'onglet "Académique" ci-dessous (retiré
+ * plus haut faute d'autre type restant, pas par principe) — CODES_ACADEMIQUE
+ * reprend les autres types déjà liés aux étudiants (`LISTE_ETUDIANTS`,
+ * `RELEVE_NOTES`, `PV_DELIBERATION`, `PV_SOUTENANCE`), eux aussi dans
+ * TypesEcranDedie::CODES mais toujours pertinents pour ce classement visuel.
+ *
+ * ATTESTATION a rejoint TypesEcranDedie::CODES à son tour, pour la même
+ * raison que lors du nettoyage ci-dessus (demande explicite du client, "peut
+ * tu creer un ecran dedier uniquement pour les attestations a part") — voir
+ * App\Http\Controllers\AttestationController. Comme pour PV_REUNION/
+ * DOSSIER_ETUDIANT ci-dessus, ce nouvel écran dédié (qui gère la SAISIE,
+ * voir son docblock, l'exclusion du sous-type "Succès") n'a PAS fait quitter
+ * ATTESTATION de CODES_DIPLOMES_ATTESTATIONS : aucune demande explicite du
+ * client en ce sens, et App\Http\Controllers\SecretariatController continue
+ * d'ailleurs lui aussi de servir une page de LISTE générique pour ce type
+ * (voir son propre docblock). ATTESTATION reste donc dans cet onglet, aux
+ * côtés de `DIPLOME` (son équivalent historique, désactivé) et
+ * `LISTE_DIPLOME` (couvert par le PV de soutenance, voir
+ * database/seeders/TypeDocumentSeeder.php).
+ *
+ * CONGE a rejoint TypesEcranDedie::CODES à son tour avec le nouvel écran
+ * "Gestion des congés" (demande explicite du client, voir le docblock de
+ * App\Http\Controllers\CongeController) — retiré de CODES_RH_PERSONNEL
+ * ci-dessous pour la même raison que lors du nettoyage ci-dessus (trouvé en
+ * vérifiant cette liste après l'ajout de l'écran dédié : un onglet qui
+ * annonçait encore un type ne pouvant plus jamais y apparaître).
  */
 class FamillesDocument
 {
-    /** Listes d'étudiants, dossiers étudiant, relevés de notes, délibérations, PV de soutenance, syllabus, cahier pédagogique, bilan des cours. */
-    private const CODES_ACADEMIQUE = [
-        'LISTE_ETUDIANTS', 'DOSSIER_ETUDIANT', 'RELEVE_NOTES', 'PV_DELIBERATION', 'PV_SOUTENANCE',
-        'SYLLABUS_FILIERES', 'CAHIER_PEDAGOGIQUE', 'BILAN_COURS_LIGNE',
-    ];
+    /** Types liés aux étudiants — chacun a désormais son propre écran dédié (voir App\Support\TypesEcranDedie) mais reste dans cet onglet visuel (voir le docblock de la classe, "deux usages différents, pas une duplication") : DOSSIER_ETUDIANT a fait renaître cet onglet aux côtés des autres types déjà liés aux étudiants. */
+    private const CODES_ACADEMIQUE = ['LISTE_ETUDIANTS', 'RELEVE_NOTES', 'PV_DELIBERATION', 'PV_SOUTENANCE', 'DOSSIER_ETUDIANT'];
 
-    /** Attestation, ancien "Diplôme" (désactivé mais des documents peuvent encore y être classés), listes des diplômés. */
+    /** Ancien "Diplôme" (désactivé mais des documents peuvent encore y être classés), listes des diplômés, et ATTESTATION — ce dernier a rejoint App\Support\TypesEcranDedie avec le nouvel écran "Attestations" mais reste dans cet onglet (voir le docblock de la classe, "deux usages différents, pas une duplication"). */
     private const CODES_DIPLOMES_ATTESTATIONS = ['DIPLOME', 'ATTESTATION', 'LISTE_DIPLOME'];
 
-    /** Instances et dossiers institutionnels : conseils, réunions, extension de filière, cahier des charges. */
-    private const CODES_GOUVERNANCE = [
-        'CONSEIL_ETABLISSEMENT', 'CONSEIL_SCIENTIFIQUE', 'PV_REUNION',
-        'DOSSIER_EXTENSION_FILIERE', 'CAHIER_CHARGE_MINISTERE',
-    ];
+    /** Dossiers institutionnels sans écran dédié : extension de filière, cahier des charges (Conseils ont désormais le leur, voir le nettoyage ci-dessus). PV_REUNION a lui aussi son écran dédié (voir App\Http\Controllers\ReunionController) mais reste dans cet onglet (voir le docblock de la classe, "deux usages différents, pas une duplication"). */
+    private const CODES_GOUVERNANCE = ['DOSSIER_EXTENSION_FILIERE', 'CAHIER_CHARGE_MINISTERE', 'PV_REUNION'];
 
-    /** Congés, personnel, missions, candidatures BTS. */
-    private const CODES_RH_PERSONNEL = ['CONGE', 'LISTE_PERSONNEL', 'ORDRE_MISSION', 'CANDIDAT_BTS'];
+    /** Personnel, missions — sans écran dédié (Candidats BTS en a désormais un, voir le nettoyage ci-dessus). CONGE retiré (voir le docblock de la classe) : rejoint désormais App\Support\TypesEcranDedie avec le nouvel écran "Gestion des congés". */
+    private const CODES_RH_PERSONNEL = ['LISTE_PERSONNEL', 'ORDRE_MISSION'];
 
-    /** Tout le reste : contrats, correspondance, bordereaux, communication interne/externe, et les anciens types génériques désactivés (Facture, Rapport). */
+    /** Tout le reste sans écran dédié : correspondance générique, bordereaux, communication interne/externe, anciens types génériques désactivés (Facture, Rapport) — Contrats a désormais son écran propre (voir le nettoyage ci-dessus). */
     private const CODES_ADMINISTRATIF = [
-        'CONTRAT', 'COURRIER', 'BORDEREAU', 'NOTICE_RENSEIGNEMENT', 'NOTE_INFORMATION',
+        'COURRIER', 'BORDEREAU', 'NOTICE_RENSEIGNEMENT',
         'ORGANIGRAMME', 'SPOT_TELE_RADIO', 'UNUPEL', 'CANEVAS_RAPPORT_RENTREE',
         'FACTURE', 'RAPPORT', 'AUTRE',
     ];
@@ -85,7 +143,9 @@ class FamillesDocument
     /**
      * Onglets où Filière/Niveau ont un sens réel pour les documents qui s'y
      * trouvent — demande explicite du client ("revoir les filtres pour bien
-     * adapter") : sur Gouvernance/RH-Personnel/Administratif, ces champs
+     * adapter") : "Académique" en a besoin comme "Diplômes / Attestations"
+     * (documents rattachés à une filière/un niveau — voir DocumentSeeder).
+     * Sur Gouvernance/RH-Personnel/Administratif, en revanche, ces champs
      * restent systématiquement vides (voir DocumentSeeder, section
      * "documents administratifs génériques", explicitement commentée "sans
      * filière/niveau/année"), si bien que les filtres Filière/Niveau et la
@@ -93,9 +153,7 @@ class FamillesDocument
      * resources/views/gestion/documents/index.blade.php) n'y servaient à
      * rien — et écrasaient l'en-tête du tableau sur trois lignes.
      *
-     * "Année académique", elle, reste pertinente partout (ex. PV_REUNION,
-     * dans "Gouvernance", garde une année académique — voir
-     * App\Http\Controllers\ReunionController) : seules Filière/Niveau sont
+     * "Année académique", elle, reste pertinente partout : seules Filière/Niveau sont
      * masquées ailleurs qu'ici. "Tous" les affiche également : il mélange
      * toutes les familles, impossible de savoir à l'avance si une ligne
      * donnée en a besoin.

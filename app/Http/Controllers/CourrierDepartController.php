@@ -337,10 +337,15 @@ class CourrierDepartController extends Controller
             // 2026_11_03_000003_create_courriers_depart_table.php) — EXACT
             // MIROIR de PvSoutenanceController::valider() (numero_ordre_registre
             // unique par niveau).
+            // BUG CORRIGÉ ICI : l'unicité ignorait les lignes à la corbeille,
+            // alors que la table n'a plus de contrainte unique brute en base
+            // — sans ce ->whereNull('deleted_at'), impossible de recréer un
+            // courrier pour une année/numéro dont l'ancien est seulement à
+            // la corbeille.
             'numero_ordre' => [
                 'required', 'string', 'max:50',
                 Rule::unique('courriers_depart', 'numero_ordre')
-                    ->where(fn ($q) => $q->where('annee', $request->input('annee')))
+                    ->where(fn ($q) => $q->where('annee', $request->input('annee'))->whereNull('deleted_at'))
                     ->ignore($courrier?->id),
             ],
             'date_depart' => ['required', 'date', 'before_or_equal:today'],

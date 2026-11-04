@@ -45,9 +45,22 @@ class DossierRhIncompletNotification extends Notification
         if ($this->pourProprietaire) {
             $titre = 'Votre dossier est incomplet';
             $message = 'Certaines pièces de votre dossier RH sont encore manquantes — complétez-le dès que possible.';
-            $url = $type === 'personnel'
-                ? route('gestion.mon-dossier-personnel.show')
-                : route('portail.tableau-de-bord');
+            // Ni `gestion.mon-dossier-personnel.show` (self-service "Mon
+            // dossier" entièrement retiré — demande explicite du client :
+            // "retirer Mon dossier : les RH gèrent tout", voir le docblock
+            // de Tests\Feature\MonDossierPersonnelControllerTest) ni
+            // `portail.tableau-de-bord` (App\Http\Controllers\Portail\
+            // PortailController orphelin, voir le docblock de
+            // App\Models\User::ROLE_ENSEIGNANT) n'existent plus comme
+            // routes : route() lève RouteNotFoundException dès qu'on tente
+            // réellement d'envoyer la notification (hors Notification::fake(),
+            // qui n'appelle jamais toArray()), ce qui empêchait AUSSI la
+            // notification des destinataires alertes_rh censée suivre dans
+            // App\Support\AlerteDossierRh::verifierEtNotifier() (l'exception
+            // interrompt la méthode avant la boucle `foreach`). On renvoie
+            // donc simplement vers le tableau de bord, toujours accessible
+            // à tout utilisateur connecté quel que soit son rôle.
+            $url = route('gestion.dashboard');
         } else {
             $titre = 'Dossier RH incomplet';
             $message = "Le dossier de {$nom} ({$type}) est incomplet — des pièces manquent encore.";

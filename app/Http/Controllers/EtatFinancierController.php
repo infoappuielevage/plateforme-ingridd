@@ -360,7 +360,19 @@ class EtatFinancierController extends Controller
             // max dynamique = année civile en cours — demande explicite du
             // client, incohérence signalée : on ne peut pas enregistrer un
             // exercice pour une année qui n'est pas encore arrivée.
-            'annee' => ['required', 'integer', 'min:2000', 'max:'.now()->year, Rule::unique('etats_financiers', 'annee')->ignore($etatFinancier?->id)],
+            // BUG CORRIGÉ ICI : l'unicité ignorait les lignes à la corbeille,
+            // alors que la table n'a plus de contrainte unique brute en base
+            // (voir le docblock de la migration create_etats_financiers_table,
+            // même bug trouvé et corrigé sur tous les modules "annuels" qui
+            // mirorrent cette table) — sans ce ->whereNull('deleted_at'),
+            // impossible de recréer un exercice pour une année dont l'ancien
+            // est seulement à la corbeille.
+            'annee' => [
+                'required', 'integer', 'min:2000', 'max:'.now()->year,
+                Rule::unique('etats_financiers', 'annee')
+                    ->where(fn ($q) => $q->whereNull('deleted_at'))
+                    ->ignore($etatFinancier?->id),
+            ],
             'observation' => ['nullable', 'string', 'max:2000'],
         ]);
     }

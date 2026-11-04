@@ -15,13 +15,16 @@ use App\Models\TypeDocument;
 use App\Support\FichiersExcel;
 use App\Support\ResourceAccess;
 use App\Support\TypesFichiers;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -192,6 +195,65 @@ class PvSoutenanceController extends Controller
             ->groupBy('niveau')
             ->pluck('total', 'niveau');
 
+        // ACTUALISATION (demande explicite du client, "actualise les
+        // statitistique des soutenance et permet qu'on ait une idée du
+        // nombre de diplomer par niveau et tout ce qui pourrais servir a
+        // l'avenir") — $parNiveau ci-dessus compte TOUTES les soutenances
+        // (admis + ajournés) par niveau ; $diplomesParNiveau ne compte que
+        // les admis, EXACT MIROIR de $diplomesParNationalite plus haut mais
+        // par niveau plutôt que par nationalité.
+        $diplomesParNiveau = $base->clone()
+            ->where('decision_jury', PvSoutenance::DECISION_ADMIS)
+            ->selectRaw('niveau, count(*) as total')
+            ->groupBy('niveau')
+            ->pluck('total', 'niveau');
+
+        // Taux de réussite global — simple ratio admis/total, utile pour
+        // situer les chiffres ci-dessus sans avoir à les recalculer à la main.
+        $nombreDiplomes = $base->clone()->where('decision_jury', PvSoutenance::DECISION_ADMIS)->count();
+        $tauxReussite = $total > 0 ? round($nombreDiplomes / $total * 100, 1) : null;
+
+        // Diplômés par filière — EXACT MIROIR de $diplomesParNationalite,
+        // utile pour une vue d'ensemble par filière en plus du niveau
+        // ci-dessus (demande du client d'intégrer "tout ce qui pourrait
+        // servir à l'avenir"). Jointure manuelle plutôt que ->groupBy('filiere_id')
+        // suivi d'un ->with('filiere') (impossible après un ->selectRaw()
+        // groupé) : un simple tableau id => libellé, chargé une seule fois.
+        $libellesFilieres = Filiere::query()->pluck('libelle', 'id');
+        $diplomesParFiliere = $base->clone()
+            ->where('decision_jury', PvSoutenance::DECISION_ADMIS)
+            ->whereNotNull('filiere_id')
+            ->selectRaw('filiere_id, count(*) as total')
+            ->groupBy('filiere_id')
+            ->orderByDesc('total')
+            ->pluck('total', 'filiere_id')
+            ->mapWithKeys(fn ($nombre, $filiereId) => [$libellesFilieres[$filiereId] ?? '—' => $nombre]);
+
+        // Évolution par année — calculée en PHP plutôt qu'en SQL brut
+        // (fonction "YEAR()" non portable entre MySQL et SQLite, voir le
+        // docblock d'App\Console\Commands\CreerSauvegarde pour le même souci
+        // de portabilité ailleurs dans le projet) : `date_soutenance` est un
+        // champ obligatoire (voir valider() plus bas), donc toujours présent.
+        $parAnnee = $base->clone()
+            ->select('date_soutenance', 'decision_jury')
+            ->get()
+            ->groupBy(fn (PvSoutenance $pv) => $pv->date_soutenance?->format('Y') ?? 'Année inconnue')
+            ->map(fn ($groupe) => [
+                'total' => $groupe->count(),
+                'diplomes' => $groupe->where('decision_jury', PvSoutenance::DECISION_ADMIS)->count(),
+            ])
+            ->sortKeys();
+
+        // Attestations de succès retirées par niveau — EXACT MIROIR de
+        // $diplomesRetiresParNiveau ci-dessus (même mécanisme de retrait,
+        // voir le docblock d'App\Models\PvSoutenance), jamais couvert par
+        // les statistiques jusqu'ici.
+        $attestationsRetireesParNiveau = $base->clone()
+            ->whereNotNull('attestation_succes_date_retrait')
+            ->selectRaw('niveau, count(*) as total')
+            ->groupBy('niveau')
+            ->pluck('total', 'niveau');
+
         return view('gestion.pv-soutenances.statistiques', [
             'total' => $total,
             'parNiveau' => $parNiveau,
@@ -200,6 +262,12 @@ class PvSoutenanceController extends Controller
             'structuresStage' => $structuresStage,
             'jurysPresidents' => $jurysPresidents,
             'diplomesRetiresParNiveau' => $diplomesRetiresParNiveau,
+            'diplomesParNiveau' => $diplomesParNiveau,
+            'nombreDiplomes' => $nombreDiplomes,
+            'tauxReussite' => $tauxReussite,
+            'diplomesParFiliere' => $diplomesParFiliere,
+            'parAnnee' => $parAnnee,
+            'attestationsRetireesParNiveau' => $attestationsRetireesParNiveau,
         ]);
     }
 
@@ -651,6 +719,61 @@ class PvSoutenanceController extends Controller
             'supplementaires' => $supplementaires,
             'tailleMaxMo' => $parametres->taille_max_document_mo,
         ]);
+    }
+
+    /**
+     * Télécharge un PDF récapitulant TOUTES les informations de l'étudiant
+     * saisies sur ce PV (identité, filière/niveau, thème, jury, décision,
+     * mention, retraits du diplôme/de l'attestation de succès...) —
+     * demande explicite du client ("pour le PV de soutenance... prepare un
+     * fichier qui puissent prendre en compte tout les informations de
+     * l'etudiant en pdf"). Généré à la volée (barryvdh/laravel-dompdf, déjà
+     * une dépendance du projet) à partir de resources/views/gestion/
+     * pv-soutenances/pdf.blade.php — jamais une simple impression de la
+     * page HTML : ce PDF reste un document autonome, utilisable hors de la
+     * plateforme (archivage papier, envoi par courriel...).
+     *
+     * La photo de l'étudiant (si renseignée) est intégrée en base64
+     * directement dans le PDF plutôt que référencée par URL : dompdf n'a
+     * ainsi jamais besoin d'aller chercher un fichier externe (serveur local
+     * sans accès réseau sortant, ou disque "public" non exposé) pour la
+     * restituer.
+     */
+    public function telechargerPdf(PvSoutenance $pvSoutenance): Response
+    {
+        $pvSoutenance->load(['filiere', 'sessionSoutenance']);
+
+        $photoBase64 = null;
+        if ($pvSoutenance->photo && Storage::disk('public')->exists($pvSoutenance->photo)) {
+            $extensionPhoto = pathinfo($pvSoutenance->photo, PATHINFO_EXTENSION) ?: 'png';
+            $photoBase64 = 'data:image/'.$extensionPhoto.';base64,'.base64_encode(Storage::disk('public')->get($pvSoutenance->photo));
+        }
+
+        $pdf = Pdf::loadView('gestion.pv-soutenances.pdf', [
+            'pvSoutenance' => $pvSoutenance,
+            'photoBase64' => $photoBase64,
+            // Logo de l'établissement (Administration > Paramètres), même
+            // traitement en base64 que la photo ci-dessus.
+            'logoBase64' => $this->logoBase64(),
+        ])->setPaper('a4', 'portrait');
+
+        $nomTelecharge = 'PV-soutenance-'.Str::slug($pvSoutenance->numero_pv ?: $pvSoutenance->nomComplet()).'.pdf';
+
+        return $pdf->download($nomTelecharge);
+    }
+
+    /** Logo de l'établissement (Administration > Paramètres) en base64, ou null si aucun logo n'a été déposé — EXACT MIROIR d'App\Http\Controllers\EtudiantController::logoBase64(). */
+    protected function logoBase64(): ?string
+    {
+        $logo = Parametre::actuel()->logo;
+
+        if (! $logo || ! Storage::disk('public')->exists($logo)) {
+            return null;
+        }
+
+        $extension = pathinfo($logo, PATHINFO_EXTENSION) ?: 'png';
+
+        return 'data:image/'.$extension.';base64,'.base64_encode(Storage::disk('public')->get($logo));
     }
 
     public function edit(PvSoutenance $pvSoutenance): View
@@ -1283,10 +1406,18 @@ class PvSoutenanceController extends Controller
             // Unique PAR NIVEAU (chaque registre papier a sa propre
             // numérotation) — voir le docblock de la migration
             // 2026_10_04_000001_create_pv_soutenances_table.php.
+            // BUG CORRIGÉ ICI : l'unicité ignorait les lignes à la corbeille,
+            // alors que la table n'a plus de contrainte unique brute en base
+            // — sans ce ->whereNull('deleted_at'), impossible de créer un
+            // NOUVEAU PV pour un niveau/numéro dont l'ancien est seulement à
+            // la corbeille. Sans rapport avec le garde-fou "jamais restauré
+            // silencieusement" d'import() ci-dessus : ce dernier concerne la
+            // mise à jour d'un PV existant via sa clé naturelle, pas la
+            // création d'un nouvel enregistrement indépendant comme ici.
             'numero_ordre_registre' => [
                 'required', 'string', 'max:50',
                 Rule::unique('pv_soutenances', 'numero_ordre_registre')
-                    ->where(fn ($q) => $q->where('niveau', $request->input('niveau')))
+                    ->where(fn ($q) => $q->where('niveau', $request->input('niveau'))->whereNull('deleted_at'))
                     ->ignore($pvSoutenance?->id),
             ],
             'nom' => ['required', 'string', 'max:150'],
@@ -1301,9 +1432,13 @@ class PvSoutenanceController extends Controller
             'contact_etudiant' => ['nullable', 'string', 'max:30'],
             'nationalite' => ['nullable', 'string', 'max:100'],
             // Unique pour toute la plateforme.
+            // BUG CORRIGÉ ICI : même correction que numero_ordre_registre
+            // ci-dessus — l'unicité ignorait les lignes à la corbeille.
             'numero_pv' => [
                 'required', 'string', 'max:50',
-                Rule::unique('pv_soutenances', 'numero_pv')->ignore($pvSoutenance?->id),
+                Rule::unique('pv_soutenances', 'numero_pv')
+                    ->where(fn ($q) => $q->whereNull('deleted_at'))
+                    ->ignore($pvSoutenance?->id),
             ],
             // Rattachement OPTIONNEL à une session de soutenance — voir le
             // docblock de App\Models\PvSoutenance (décision explicite du

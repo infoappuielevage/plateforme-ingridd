@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Document;
+use App\Models\Enseignant;
+use App\Models\Etudiant;
 use App\Models\Filiere;
 use App\Models\Personnel;
 use App\Models\Role;
@@ -73,6 +75,12 @@ class DashboardController extends Controller
             && ! ResourceAccess::roleADesDroits(Auth::user()->role);
 
         $cartes = [];
+
+        // Nul par défaut : réutilisé par alertesActions() ci-dessous pour le
+        // signal "Espace disque faible" — reste null (jamais calculé) sur un
+        // tableau de bord simplifié, exactement comme la carte "Espace de
+        // stockage" dont il est déjà extrait.
+        $espaceDisque = null;
 
         if (! $tableauDeBordSimplifie) {
             $espaceDisque = $this->espaceDisque();
@@ -203,6 +211,18 @@ class DashboardController extends Controller
             'monCompte' => $this->monCompte(),
             'tableauDeBordSimplifie' => $tableauDeBordSimplifie,
             'calendrier' => $this->calendrier(),
+            // Demande explicite du client : "readapte les informations du
+            // tableau de bord et ajoute tout autre élément qui pourrait être
+            // utile" — trois nouveaux blocs, chacun dégradé silencieusement à
+            // un tableau vide (et donc masqué côté vue) plutôt qu'affiché
+            // vide : sur un tableau de bord simplifié ($tableauDeBordSimplifie),
+            // le rôle lié n'a de toute façon AUCUN droit ResourceAccess (voir
+            // son propre docblock plus haut), donc les trois méthodes
+            // ci-dessous se vident déjà naturellement, sans condition
+            // supplémentaire à dupliquer ici.
+            'apercuPlateforme' => $this->apercuPlateforme(),
+            'alertesActions' => $this->alertesActions($peutVoirDocuments, $typeDiplomeAttestationIds, $derniereSauvegarde, $espaceDisque),
+            'raccourcisRapides' => $this->raccourcisRapides(),
         ]);
     }
 
@@ -420,6 +440,215 @@ class DashboardController extends Controller
                 (int) ($parStatut[Document::STATUT_RETRAIT_RETIRE] ?? 0),
             ],
         ];
+    }
+
+    /**
+     * "Vue d'ensemble de la plateforme" — demande explicite du client
+     * ("ajoute tout autre élément qui pourrait être utile"), un aperçu
+     * chiffré de l'activité réelle (étudiants, personnel, enseignants,
+     * filières) au-delà des seuls documents déjà couverts par $cartes
+     * ci-dessus. Chaque carte est gated par le droit "Voir" RÉEL de
+     * l'utilisateur connecté sur la ressource ResourceAccess correspondante
+     * (même garde-fou que partout ailleurs sur ce tableau de bord) : jamais
+     * un chiffre sur une ressource que son rôle ne l'autorise pas à
+     * consulter. Les compteurs eux-mêmes reprennent le sens déjà établi par
+     * chaque modèle (Enseignant::STATUT_EN_POSTE pour distinguer un
+     * enseignant réellement en poste d'un simple candidat à une vacation —
+     * voir son docblock ; Filiere::actif pour ne compter que les filières
+     * encore utilisées).
+     *
+     * @return array<int, array{label: string, valeur: int, description: ?string, icone: string}>
+     */
+    protected function apercuPlateforme(): array
+    {
+        $cartes = [];
+
+        if (ResourceAccess::can('etudiants', 'view')) {
+            $cartes[] = [
+                'label' => 'Étudiants',
+                'valeur' => Etudiant::query()->count(),
+                'description' => 'Dossiers étudiants enregistrés',
+                'icone' => ResourceAccess::ICONES['etudiants'],
+            ];
+        }
+
+        if (ResourceAccess::can('personnel', 'view')) {
+            $cartes[] = [
+                'label' => 'Personnel',
+                'valeur' => Personnel::query()->count(),
+                'description' => 'Dossiers personnel enregistrés',
+                'icone' => ResourceAccess::ICONES['personnel'],
+            ];
+        }
+
+        if (ResourceAccess::can('enseignants', 'view')) {
+            $cartes[] = [
+                'label' => 'Enseignants en poste',
+                'valeur' => Enseignant::query()->where('statut', Enseignant::STATUT_EN_POSTE)->count(),
+                'description' => 'Hors candidats à une vacation',
+                'icone' => ResourceAccess::ICONES['enseignants'],
+            ];
+        }
+
+        if (ResourceAccess::can('filieres', 'view')) {
+            $cartes[] = [
+                'label' => 'Filières actives',
+                'valeur' => Filiere::query()->where('actif', true)->count(),
+                'description' => null,
+                'icone' => ResourceAccess::ICONES['filieres'],
+            ];
+        }
+
+        return $cartes;
+    }
+
+    /**
+     * "Alertes et actions à faire" — demande explicite du client, regroupe
+     * en UN SEUL endroit des signaux déjà calculés chacun de leur côté
+     * ailleurs sur ce tableau de bord (dossiers RH incomplets, sauvegarde en
+     * retard, espace disque faible, diplômes/attestations non retirés),
+     * pour que l'utilisateur sache d'un coup d'œil "qu'est-ce qui a besoin
+     * de mon attention aujourd'hui ?" plutôt que de devoir recouper
+     * plusieurs cartes dispersées. Chaque signal reste gated par SON PROPRE
+     * droit ResourceAccess (jamais un droit "global") et ne figure dans le
+     * tableau retourné QUE s'il est réellement actif — jamais, par exemple,
+     * "0 dossier incomplet" qui encombrerait l'écran pour rien.
+     *
+     * Dossiers RH incomplets : même requête que Personnel::estComplet()/
+     * Enseignant::estComplet() (voir leurs docblocks), mais en comptage
+     * global plutôt qu'instance par instance — un dossier est incomplet dès
+     * qu'il lui reste au moins une pièce attendue (une ligne *Fichier avec
+     * document_id NULL) sans fichier déposé.
+     *
+     * @param  array<int, int>  $typeDiplomeAttestationIds
+     * @param  ?array{valeur: string, description: string, alerte: bool}  $derniereSauvegarde
+     * @param  ?array{description: string, alerte: bool}  $espaceDisque
+     * @return array<int, array{label: string, description: string, icone: string, lien: ?string}>
+     */
+    protected function alertesActions(
+        bool $peutVoirDocuments,
+        array $typeDiplomeAttestationIds,
+        ?array $derniereSauvegarde,
+        ?array $espaceDisque
+    ): array {
+        $alertes = [];
+
+        if (ResourceAccess::can('alertes_rh', 'view')) {
+            $dossiersIncomplets = Personnel::query()
+                ->whereHas('fichiers', fn ($q) => $q->whereNull('document_id'))
+                ->count()
+                + Enseignant::query()
+                    ->whereHas('fichiers', fn ($q) => $q->whereNull('document_id'))
+                    ->count();
+
+            if ($dossiersIncomplets > 0) {
+                $alertes[] = [
+                    'label' => 'Dossiers RH incomplets',
+                    'description' => $dossiersIncomplets > 1
+                        ? "{$dossiersIncomplets} dossiers personnel/enseignant à compléter"
+                        : '1 dossier personnel/enseignant à compléter',
+                    'icone' => ResourceAccess::ICONES['alertes_rh'],
+                    'lien' => null,
+                ];
+            }
+        }
+
+        // Sauvegarde/espace disque : $derniereSauvegarde et $espaceDisque
+        // viennent déjà, respectivement, d'un contexte admin et d'un
+        // contexte "pas de tableau de bord simplifié" (voir index()) — pas
+        // de droit ResourceAccess dédié à vérifier ici en plus, mêmes
+        // garde-fous que les cartes dont ces deux signaux sont extraits.
+        if ($derniereSauvegarde && $derniereSauvegarde['alerte']) {
+            $alertes[] = [
+                'label' => 'Sauvegarde en retard',
+                'description' => 'Dernière sauvegarde : '.$derniereSauvegarde['valeur'],
+                'icone' => 'bi-cloud-arrow-up',
+                'lien' => route('gestion.sauvegardes.index'),
+            ];
+        }
+
+        if ($espaceDisque && $espaceDisque['alerte']) {
+            $alertes[] = [
+                'label' => 'Espace disque faible',
+                'description' => $espaceDisque['description'],
+                'icone' => 'bi-hdd-fill',
+                'lien' => null,
+            ];
+        }
+
+        if ($peutVoirDocuments && count($typeDiplomeAttestationIds) > 0) {
+            $nonRetires = Document::query()
+                ->whereIn('type_document_id', $typeDiplomeAttestationIds)
+                ->where('statut_retrait', Document::STATUT_RETRAIT_NON_RETIRE)
+                ->count();
+
+            if ($nonRetires > 0) {
+                $alertes[] = [
+                    'label' => 'Diplômes/attestations non retirés',
+                    'description' => $nonRetires > 1
+                        ? "{$nonRetires} à faire retirer par les étudiants concernés"
+                        : '1 à faire retirer par l\'étudiant concerné',
+                    'icone' => 'bi-clipboard-check',
+                    'lien' => null,
+                ];
+            }
+        }
+
+        return $alertes;
+    }
+
+    /**
+     * "Raccourcis rapides" — demande explicite du client, accès direct aux
+     * écrans d'usage quotidien sans repasser par le menu latéral. Liste
+     * volontairement réduite (la plateforme compte plus de 50 ressources,
+     * voir App\Support\ResourceAccess::RESSOURCES) aux écrans les plus
+     * utilisés plutôt qu'un raccourci vers CHAQUE ressource — et, comme
+     * partout ailleurs sur ce tableau de bord, chaque lien est filtré par le
+     * droit "Voir" RÉEL de l'utilisateur connecté : jamais un raccourci vers
+     * un écran que son rôle ne l'autorise pas à ouvrir.
+     *
+     * "Filières" passe par le contrôleur générique de référentiels (voir
+     * App\Http\Controllers\ReferentielController et routes/web.php,
+     * "referentiels/{referentiel}") plutôt que par un préfixe de route
+     * dédié, contrairement aux autres entrées ci-dessous.
+     *
+     * @return array<int, array{label: string, icone: string, lien: string}>
+     */
+    protected function raccourcisRapides(): array
+    {
+        $ecrans = [
+            ['ressource' => 'documents', 'label' => 'Documents', 'route' => 'gestion.documents.index'],
+            ['ressource' => 'etudiants', 'label' => 'Dossier étudiant', 'route' => 'gestion.etudiants.index'],
+            ['ressource' => 'personnel', 'label' => 'Dossier personnel', 'route' => 'gestion.personnel.index'],
+            ['ressource' => 'enseignants', 'label' => 'Dossier enseignant', 'route' => 'gestion.enseignants.index'],
+            ['ressource' => 'types_documents', 'label' => 'Types de documents', 'route' => 'gestion.types-documents.index'],
+            ['ressource' => 'pv_soutenances', 'label' => 'PV de soutenance', 'route' => 'gestion.pv-soutenances.index'],
+            ['ressource' => 'sessions_soutenance', 'label' => 'Sessions de soutenance', 'route' => 'gestion.sessions-soutenance.index'],
+            ['ressource' => 'filieres', 'label' => 'Filières', 'route' => 'gestion.referentiels.index', 'parametre' => 'filieres'],
+            ['ressource' => 'recettes', 'label' => 'Recettes', 'route' => 'gestion.recettes.scolarite.index'],
+            // "accueil"/"tous" plutôt que "index" : contrairement aux autres
+            // écrans de cette liste, DepenseController::index()/
+            // ContratController::index() exigent un paramètre d'URL
+            // ({typeDepense:code}/{typeContrat:code}, une catégorie précise)
+            // — route('...', []) sur ces deux noms de route planterait avec
+            // une UrlGenerationException. On pointe donc vers les routes
+            // d'accueil déjà prévues à cet effet (voir routes/web.php,
+            // "Route d'accueil /depenses"/ContratController::tous()), sans
+            // paramètre, exactement comme les liens de la sidebar.
+            ['ressource' => 'depenses', 'label' => 'Dépenses', 'route' => 'gestion.depenses.accueil'],
+            ['ressource' => 'contrats', 'label' => 'Contrats', 'route' => 'gestion.contrats.tous'],
+            ['ressource' => 'audit_logs', 'label' => 'Historique', 'route' => 'gestion.historique.index'],
+        ];
+
+        return collect($ecrans)
+            ->filter(fn (array $ecran) => ResourceAccess::can($ecran['ressource'], 'view'))
+            ->map(fn (array $ecran) => [
+                'label' => $ecran['label'],
+                'icone' => ResourceAccess::ICONES[$ecran['ressource']],
+                'lien' => isset($ecran['parametre']) ? route($ecran['route'], $ecran['parametre']) : route($ecran['route']),
+            ])
+            ->values()
+            ->all();
     }
 
     protected function derniereSauvegarde(): array

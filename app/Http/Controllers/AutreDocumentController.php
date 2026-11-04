@@ -7,6 +7,7 @@ use App\Http\Controllers\Concerns\VerifieVerrouillage;
 use App\Models\AutreDocument;
 use App\Models\Document;
 use App\Models\Parametre;
+use App\Models\TypeAutreDocument;
 use App\Models\TypeDocument;
 use App\Support\ResourceAccess;
 use App\Support\TypesFichiers;
@@ -50,6 +51,19 @@ class AutreDocumentController extends Controller
 
     public function index(Request $request): View
     {
+        // Filet de sécurité — même principe que App\Http\Controllers\
+        // FicheRenseignementController::index() (voir son commentaire, lui
+        // même aligné sur StatistiqueIngriddController::index()/
+        // RapportIngriddController::index()/DepenseController::index()) :
+        // couvre toute filière ou tout type de document divers apparu en
+        // base par un chemin qui contourne les événements Eloquent habituels
+        // (App\Models\Filiere::booted(), App\Http\Controllers\
+        // TypeAutreDocumentController::store()/update()/restore()).
+        // synchroniserCasesRetroactives() est idempotente : sans risque à
+        // rejouer à chaque affichage de l'écran.
+        TypeAutreDocument::query()->where('actif', true)->get()
+            ->each(fn (TypeAutreDocument $type) => $type->synchroniserCasesRetroactives());
+
         $colonnesTriables = $this->colonnesTriables();
         $triResolu = $this->resoudreTri($request, $colonnesTriables, 'type', 'asc');
 

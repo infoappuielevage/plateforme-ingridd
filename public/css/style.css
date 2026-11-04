@@ -539,40 +539,23 @@ h1.h3::after {
 [data-bs-theme="dark"] .nav-tabs-niveaux .recette-tab-retrait-diplome { color: #5eead4; background: #123634; }
 [data-bs-theme="dark"] .nav-tabs-niveaux .recette-tab-frais-soutenance { color: #f5b660; background: #3a2c14; }
 
-/* ================= Documents : onglets des familles de types =================
-   Design aligné sur .nav-tabs-niveaux ci-dessus (pastilles arrondies,
-   gras) — demande explicite du client ("revoir le design... comme pour pv
-   des réunion avec des scroller, couleur"), voir App\Support\
-   FamillesDocument et resources/views/gestion/documents/index.blade.php.
-   Nombre FIXE d'onglets (6, un par famille) menant à un FILTRE au sein du
-   MÊME écran, exactement comme Niveau/Cycle ci-dessus : chaque famille
-   reçoit donc sa propre couleur dédiée sous des classes dédiées (jamais
-   .niveau-tab-*/.recette-tab-*, réservées à leurs écrans respectifs) —
-   mêmes teintes que la palette Niveau/Cycle/Palette ci-dessus, réutilisées
-   à l'identique. "Tous" réutilise directement .niveau-tab-tous (déjà
-   générique). */
-.nav-tabs-niveaux .famille-tab-academique { color: #1c4e80; background: #e8f0f8; }
-.nav-tabs-niveaux .famille-tab-academique.active { background: #1c4e80; }
+/* ================= Documents : onglets des familles de types (RETIRÉ) =================
+   Les classes .famille-tab-*/.badge-famille-* qui occupaient cet
+   emplacement ont été retirées (demande explicite du client, "je voulait
+   suprimer ce qui peut être suprimer et laisser maintenant le type
+   Autres... ne plus avoir besoin des onglet Diplome et attestation;
+   gouvernance administratrif; RH/personnelle") : la page "Tous les
+   documents" (resources/views/gestion/documents/index.blade.php) n'a plus
+   d'onglets par famille ni de carte "Répartition par famille" à habiller,
+   une fois les autres types vidés/retirés du référentiel (Administration >
+   Référentiels > Types de documents) et "Autre" devenu le seul type
+   générique restant. App\Support\FamillesDocument, qui fournissait ce
+   regroupement, n'est lui non plus plus référencé nulle part — laissé sur
+   le disque (contrainte technique : suppression de fichier impossible
+   depuis cette session), même situation que BilanCoursLigne/
+   BilanCoursLigneController documentée dans App\Support\TypesEcranDedie. */
 
-.nav-tabs-niveaux .famille-tab-diplomes_attestations { color: #0f766e; background: #e3f6f4; }
-.nav-tabs-niveaux .famille-tab-diplomes_attestations.active { background: #0f766e; }
-
-.nav-tabs-niveaux .famille-tab-gouvernance { color: #6d28d9; background: #f1ecfb; }
-.nav-tabs-niveaux .famille-tab-gouvernance.active { background: #6d28d9; }
-
-.nav-tabs-niveaux .famille-tab-rh_personnel { color: #a5690f; background: #fdf1de; }
-.nav-tabs-niveaux .famille-tab-rh_personnel.active { background: #a5690f; }
-
-.nav-tabs-niveaux .famille-tab-administratif { color: #9f1239; background: #fbe9ec; }
-.nav-tabs-niveaux .famille-tab-administratif.active { background: #9f1239; }
-
-[data-bs-theme="dark"] .nav-tabs-niveaux .famille-tab-academique { color: #8fc1e8; background: #1c3348; }
-[data-bs-theme="dark"] .nav-tabs-niveaux .famille-tab-diplomes_attestations { color: #5eead4; background: #123634; }
-[data-bs-theme="dark"] .nav-tabs-niveaux .famille-tab-gouvernance { color: #c4b5fd; background: #2c2150; }
-[data-bs-theme="dark"] .nav-tabs-niveaux .famille-tab-rh_personnel { color: #f5b660; background: #3a2c14; }
-[data-bs-theme="dark"] .nav-tabs-niveaux .famille-tab-administratif { color: #fb7185; background: #3a1620; }
-
-/* ================= Onglets en défilement horizontal (PV de réunion, Documents) =================
+/* ================= Onglets en défilement horizontal (PV de réunion) =================
    Sur retour du client ("si les années académiques s'accumulent ça sera
    vilain à voir sans scroller") : contrairement aux onglets Niveau/Cycle
    ci-dessus (nombre fixe, 4 à 6 au total, jamais plus), les onglets par
@@ -583,12 +566,11 @@ h1.h3::after {
    défile horizontalement, comme des onglets de navigateur. Modificateur
    .nav-tabs-scroll appliqué EN PLUS de .nav-tabs-niveaux (jamais à sa
    place) : resources/views/gestion/reunions/index.blade.php l'utilise pour
-   cette raison (nombre qui grandit) ; resources/views/gestion/documents/index.blade.php
-   l'utilise aussi, sur demande explicite du client, bien que son nombre
-   d'onglets reste fixe — le libellé le plus long ("Diplômes / Attestations")
-   suffit à faire déborder la ligne sur un écran étroit. Les écrans Niveau/
-   Cycle/Recettes (nombre borné ET compact, jamais de débordement en
-   pratique) gardent leur comportement actuel inchangé. */
+   cette raison (nombre qui grandit). Les écrans Niveau/Cycle/Recettes
+   (nombre borné ET compact, jamais de débordement en pratique) gardent
+   leur comportement actuel inchangé ; resources/views/gestion/documents/
+   index.blade.php l'utilisait aussi pour ses onglets par famille, retirés
+   depuis (voir le commentaire ci-dessus). */
 .nav-tabs-scroll {
     flex-wrap: nowrap;
     overflow-x: auto;

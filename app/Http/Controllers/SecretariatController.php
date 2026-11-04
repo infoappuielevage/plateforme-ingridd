@@ -11,7 +11,6 @@ use App\Models\SousTypeDocument;
 use App\Models\TypeDocument;
 use App\Models\User;
 use App\Support\ResourceAccess;
-use App\Support\TypesEcranDedie;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
 
@@ -48,19 +47,45 @@ class SecretariatController extends Controller
 {
     use ListeTriable;
 
+    /**
+     * Codes totalement interdits à cette page générique (abort 404
+     * ci-dessous), PAS tout App\Support\TypesEcranDedie::CODES — cette
+     * dernière liste s'est beaucoup étoffée depuis l'écriture de la faille
+     * de sécurité corrigée ici (Finances, RH, "Document INGRIDD",
+     * Attestations...) sans que chacun de ces nouveaux volets n'ait de sens
+     * ici de toute façon (ils ont chacun leur propre écran de LISTE, pas
+     * seulement de saisie) : s'aligner sur TypesEcranDedie::CODES dans son
+     * ensemble bloquait donc aussi, par erreur, des codes dont cette page
+     * reste légitimement l'écran de LISTE générique — ATTESTATION
+     * notamment (voir App\Http\Controllers\AttestationController, qui gère
+     * la SAISIE, pas la consultation/corbeille) et son test associé,
+     * SecretariatControllerTest::test_la_page_dun_sous_type_ne_montre_que_ce_sous_type()/
+     * test_le_mode_corbeille_ne_montre_que_les_documents_supprimes().
+     *
+     * Ces cinq codes-ci restent les cibles originales de la faille : des
+     * documents sensibles liés à un étudiant ou une soutenance, que le menu
+     * ne pointe plus vers (`epingle_secretariat` leur a été explicitement
+     * retiré — voir database/seeders/TypeDocumentSeeder.php) mais qui
+     * restaient accessibles ici via simple manipulation d'URL à qui n'avait
+     * que le droit générique "documents" -> "Voir" (voir
+     * SecretariatControllerTest::codesAvecEcranDedie(), source de vérité de
+     * cette liste).
+     */
+    private const CODES_INACCESSIBLES = [
+        'PV_SOUTENANCE', 'PV_DELIBERATION', 'RELEVE_NOTES', 'PV_REUNION', 'DOSSIER_ETUDIANT',
+    ];
+
     public function index(Request $request, string $code, ?int $sousType = null): View
     {
         abort_unless(ResourceAccess::can('documents', 'view'), 403);
 
         $type = TypeDocument::query()->where('code', $code)->firstOrFail();
 
-        // Jamais pour un type à écran dédié (voir App\Support\TypesEcranDedie)
-        // : son `code` n'est accessible ici que par manipulation directe de
-        // l'URL (le menu ne pointe jamais vers un de ces cinq codes,
-        // `epingle_secretariat` leur ayant été explicitement retiré — voir
-        // database/seeders/TypeDocumentSeeder.php), et cette liste ne
-        // vérifie que le droit générique "documents" -> "Voir" : sans ce
-        // garde-fou, un rôle n'ayant QUE ce droit générique (ex.
+        // Jamais pour un type à écran dédié ET explicitement banni d'ici
+        // (voir self::CODES_INACCESSIBLES ci-dessus) : son `code` n'est
+        // accessible ici que par manipulation directe de l'URL, et cette
+        // liste ne vérifie que le droit générique "documents" -> "Voir" :
+        // sans ce garde-fou, un rôle n'ayant QUE ce droit générique (ex.
         // "Gestionnaire", voir database/seeders/RoleSeeder.php) pouvait
         // consulter ici une liste complète de pièces d'étudiant ou de PV de
         // soutenance sans avoir le droit du module correspondant — même
@@ -68,7 +93,7 @@ class SecretariatController extends Controller
         // routes documents.telecharger/voir ("revoir la sécurité pour
         // éviter l'accessibilité à des pages confidentielles sans
         // autorisation").
-        abort_if(in_array($type->code, TypesEcranDedie::CODES, true), 404);
+        abort_if(in_array($type->code, self::CODES_INACCESSIBLES, true), 404);
 
         $sousTypeDocument = null;
 
