@@ -165,6 +165,91 @@ class TypePieceEtudiantController extends Controller
     }
 
     /**
+     * Mise à la corbeille groupée (sélection multiple sur la liste) —
+     * demande explicite du client, même modèle que App\Http\Controllers\
+     * ReferentielController::mettreCorbeilleGroupee() : une ligne encore
+     * utilisée (voir destroy() ci-dessus) est IGNORÉE en silence plutôt que
+     * de faire échouer toute la sélection.
+     */
+    public function mettreCorbeilleGroupee(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_pieces_etudiants', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $types = TypePieceEtudiant::query()->whereIn('id', $donnees['ids'])->get();
+
+        $mis = 0;
+        $ignores = 0;
+        foreach ($types as $type) {
+            if ($type->fichiers()->whereNotNull('document_id')->exists()) {
+                $ignores++;
+
+                continue;
+            }
+
+            $type->delete();
+            $mis++;
+        }
+
+        return back()->with('succes', $this->messageGroupe($mis, 'mis(e)(s) à la corbeille', $ignores));
+    }
+
+    /** Restauration groupée — même synchro que restore() ci-dessus (profite aux dossiers déjà créés). */
+    public function restaurerGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_pieces_etudiants', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $types = TypePieceEtudiant::onlyTrashed()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($types as $type) {
+            $type->restore();
+            $type->synchroniserCasesRetroactives();
+        }
+
+        return back()->with('succes', $this->messageGroupe($types->count(), 'restauré(e)(s)'));
+    }
+
+    /** Suppression définitive groupée — même raisonnement que forceDestroy() ci-dessus (aucun garde-fou). */
+    public function forceDestroyGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_pieces_etudiants', 'delete_definitif'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $types = TypePieceEtudiant::onlyTrashed()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($types as $type) {
+            $type->forceDelete();
+        }
+
+        return back()->with('succes', $this->messageGroupe($types->count(), 'supprimé(e)(s) définitivement'));
+    }
+
+    /** Message de retour générique des trois actions groupées ci-dessus. */
+    protected function messageGroupe(int $traites, string $action, int $ignores = 0): string
+    {
+        $message = "{$traites} élément(s) {$action}.";
+
+        if ($ignores > 0) {
+            $message .= " {$ignores} ignoré(s) car encore utilisé(s) par au moins un document déposé.";
+        }
+
+        return $message;
+    }
+
+    /**
      * Pendant de viderCorbeille() ci-dessus pour App\Console\Commands\
      * PurgerCorbeilles (purge automatique) : limitée aux types mis à la
      * corbeille depuis plus de $jours jours. Appelée depuis la console

@@ -169,7 +169,7 @@ class EtudiantController extends Controller
         abort_unless(ResourceAccess::can('etudiants', 'create'), 403);
 
         $donnees = $request->validate([
-            'fichier' => ['required', 'file', 'mimes:xlsx,xls'],
+            'fichier' => ['required', 'file', \App\Rules\FichierAutorise::pourExtensions(['xlsx', 'xls', 'xlsm', 'ods'])],
         ]);
 
         $lignes = FichiersExcel::lireLignes($donnees['fichier']->getRealPath());
@@ -1080,14 +1080,13 @@ class EtudiantController extends Controller
 
         $parametres = Parametre::actuel();
         $tailleMaxKo = $parametres->taille_max_document_mo * 1024;
-        $mimesAutorises = TypesFichiers::mimesPour($parametres->types_fichiers_autorises);
 
         $donnees = $request->validate([
             'fichier' => [
                 'required',
                 'file',
                 'max:'.$tailleMaxKo,
-                Rule::when(! empty($mimesAutorises), ['mimetypes:'.implode(',', $mimesAutorises)]),
+                \App\Support\TypesFichiers::regle($parametres->types_fichiers_autorises),
             ],
         ]);
 

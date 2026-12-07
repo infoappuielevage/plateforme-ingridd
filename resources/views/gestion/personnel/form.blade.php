@@ -10,7 +10,16 @@
     </a>
 </div>
 
-@php $v = fn (string $champ, $defaut = null) => old($champ, $personnel->{$champ} ?? $defaut); @endphp
+@php
+    $v = fn (string $champ, $defaut = null) => old($champ, $personnel->{$champ} ?? $defaut);
+    // Demandes explicites du client : "Aucun compte" est désormais le choix
+    // par défaut (plus aucun compte créé sans décision explicite), et seul
+    // un administrateur peut assigner/modifier le rôle d'un compte — voir
+    // PersonnelController::validerModeCompte()/validerCompte() pour les
+    // mêmes gardes côté serveur (défense en profondeur contre une requête
+    // forgée qui contournerait ce simple masquage côté vue).
+    $estAdmin = Auth::user()?->role === \App\Models\User::ROLE_ADMIN;
+@endphp
 
 <form method="POST"
       action="{{ $personnel ? route('gestion.personnel.update', $personnel->id) : route('gestion.personnel.store') }}"
@@ -64,6 +73,36 @@
     <div class="card shadow-sm mb-3">
         <div class="card-header bg-transparent"><i class="bi bi-key"></i> Compte de connexion</div>
         <div class="card-body">
+            {{--
+                Email/Téléphone appartiennent à la FICHE elle-même (colonne
+                `personnels.email`, toujours requise — voir
+                PersonnelController::validerIdentite()), indépendamment de
+                l'existence ou non d'un compte de connexion : affichés ici,
+                en dehors de tout bloc togglé par le mode de compte
+                ci-dessous. BUG CORRIGÉ ICI : l'ancienne version masquait ET
+                désactivait ce même champ Email dès que "Compte existant"
+                était choisi (il appartenait au bloc "nouveau compte" togglé
+                en JS) — le champ requis n'était alors plus du tout envoyé
+                et la validation serveur échouait toujours dans ce cas.
+            --}}
+            <div class="row g-3 mb-3">
+                <div class="col-md-6">
+                    <label class="form-label">Email <span class="text-danger">*</span></label>
+                    <input type="email" name="email" class="form-control" maxlength="150" value="{{ $v('email') }}" required>
+                    <div class="form-text">
+                        @if ($personnel?->utilisateur)
+                            Email de contact de la fiche — également l'identifiant de connexion du compte lié.
+                        @else
+                            Email de contact de la fiche.
+                        @endif
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Téléphone</label>
+                    <input type="text" name="telephone" class="form-control" maxlength="50" value="{{ $v('telephone') }}">
+                </div>
+            </div>
+
             @unless ($personnel)
                 {{--
                     "Il y a des personnel qui ont d'autres rôles dans le
@@ -76,51 +115,47 @@
                     nouveau.blade.php. Uniquement à la création : une fiche
                     déjà créée garde le même compte lié (voir le docblock de
                     PersonnelController::validerModeCompte()).
+
+                    "Aucun compte" par défaut, "Nouveau compte" (qui impose
+                    de choisir un rôle) réservé à l'administrateur — demandes
+                    explicites du client.
                 --}}
                 <div class="mb-3">
-                    <label class="form-label d-block">Ce compte doit-il être...</label>
+                    <label class="form-label d-block">Compte de connexion pour cette personne</label>
                     <div class="form-check">
-                        <input type="radio" name="mode_compte" id="modeCompteNouveau" class="form-check-input"
-                               value="nouveau" data-cible="#personnel-bloc-compte-nouveau" @checked(old('mode_compte', 'nouveau') === 'nouveau')>
-                        <label class="form-check-label" for="modeCompteNouveau">Un nouveau compte, créé avec cette fiche</label>
+                        <input type="radio" name="mode_compte" id="modeCompteAucun" class="form-check-input"
+                               value="aucun" @checked(old('mode_compte', 'aucun') === 'aucun')>
+                        <label class="form-check-label" for="modeCompteAucun">Aucun compte pour l'instant</label>
                     </div>
                     <div class="form-check">
                         <input type="radio" name="mode_compte" id="modeCompteExistant" class="form-check-input"
-                               value="existant" data-cible="#personnel-bloc-compte-existant" @checked(old('mode_compte') === 'existant')>
+                               value="existant" @checked(old('mode_compte') === 'existant')>
                         <label class="form-check-label" for="modeCompteExistant">Un compte qui existe déjà (secrétariat, chargée de cours...)</label>
                     </div>
+                    @if ($estAdmin)
+                        <div class="form-check">
+                            <input type="radio" name="mode_compte" id="modeCompteNouveau" class="form-check-input"
+                                   value="nouveau" @checked(old('mode_compte') === 'nouveau')>
+                            <label class="form-check-label" for="modeCompteNouveau">Un nouveau compte, créé avec cette fiche</label>
+                        </div>
+                    @endif
                 </div>
-            @endunless
 
-            <div id="personnel-bloc-compte-nouveau" class="row g-3">
-                <div class="col-md-6">
-                    <label class="form-label">Email <span class="text-danger">*</span></label>
-                    <input type="email" name="email" class="form-control" maxlength="150" value="{{ $v('email') }}" required>
-                    <div class="form-text">
-                        @if ($personnel)
-                            Identifiant de connexion du compte lié.
-                        @else
-                            Un compte de connexion sera créé automatiquement avec cet email — un lien de définition de mot de passe lui sera envoyé.
-                        @endif
+                @if ($estAdmin)
+                    <div id="personnel-bloc-compte-nouveau" class="row g-3 d-none">
+                        <div class="col-md-6">
+                            <label class="form-label">Rôle <span class="text-danger">*</span></label>
+                            <select name="role" class="form-select">
+                                <option value="">— Choisir —</option>
+                                @foreach ($roles as $slug => $nom)
+                                    <option value="{{ $slug }}" @selected(old('role') === $slug)>{{ $nom }}</option>
+                                @endforeach
+                            </select>
+                            <div class="form-text">Le rôle détermine les permissions du compte sur la plateforme (voir Administration &gt; Rôles &amp; permissions). Un lien de définition de mot de passe sera envoyé à l'email ci-dessus.</div>
+                        </div>
                     </div>
-                </div>
-                <div class="col-md-4">
-                    <label class="form-label">Téléphone</label>
-                    <input type="text" name="telephone" class="form-control" maxlength="50" value="{{ $v('telephone') }}">
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label">Rôle <span class="text-danger">*</span></label>
-                    <select name="role" class="form-select" required>
-                        <option value="">— Choisir —</option>
-                        @foreach ($roles as $slug => $nom)
-                            <option value="{{ $slug }}" @selected(old('role', $personnel?->utilisateur?->role) === $slug)>{{ $nom }}</option>
-                        @endforeach
-                    </select>
-                    <div class="form-text">Le rôle détermine les permissions du compte sur la plateforme (voir Administration &gt; Rôles &amp; permissions).</div>
-                </div>
-            </div>
+                @endif
 
-            @unless ($personnel)
                 <div id="personnel-bloc-compte-existant" class="row g-3 d-none">
                     <div class="col-md-8">
                         <label class="form-label">Compte à lier <span class="text-danger">*</span></label>
@@ -137,6 +172,52 @@
                     </div>
                 </div>
             @endunless
+
+            @if ($personnel)
+                @if ($personnel->utilisateur)
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">Rôle</label>
+                            @if ($estAdmin)
+                                <select name="role" class="form-select">
+                                    @foreach ($roles as $slug => $nom)
+                                        <option value="{{ $slug }}" @selected(old('role', $personnel->utilisateur->role) === $slug)>{{ $nom }}</option>
+                                    @endforeach
+                                </select>
+                                <div class="form-text">Le rôle détermine les permissions du compte sur la plateforme (voir Administration &gt; Rôles &amp; permissions).</div>
+                            @else
+                                <input type="text" class="form-control" value="{{ $roles[$personnel->utilisateur->role] ?? $personnel->utilisateur->role }}" disabled>
+                                <div class="form-text">Seul un administrateur peut modifier le rôle de ce compte.</div>
+                            @endif
+                        </div>
+                    </div>
+                @elseif ($estAdmin)
+                    {{--
+                        Fiche sans compte (cas désormais courant, "Aucun
+                        compte" étant le choix par défaut à la création) —
+                        un administrateur peut en créer un maintenant, depuis
+                        cet écran d'édition.
+                    --}}
+                    <div class="form-check mb-2">
+                        <input type="checkbox" name="creer_compte" value="1" id="personnelCreerCompte" class="form-check-input" @checked(old('creer_compte'))>
+                        <label class="form-check-label" for="personnelCreerCompte">Créer un compte de connexion maintenant pour cette personne</label>
+                    </div>
+                    <div id="personnel-bloc-creer-compte" class="row g-3 d-none">
+                        <div class="col-md-6">
+                            <label class="form-label">Rôle <span class="text-danger">*</span></label>
+                            <select name="role" class="form-select">
+                                <option value="">— Choisir —</option>
+                                @foreach ($roles as $slug => $nom)
+                                    <option value="{{ $slug }}" @selected(old('role') === $slug)>{{ $nom }}</option>
+                                @endforeach
+                            </select>
+                            <div class="form-text">Un lien de définition de mot de passe sera envoyé à {{ $personnel->email }}.</div>
+                        </div>
+                    </div>
+                @else
+                    <p class="text-muted small mb-0"><i class="bi bi-info-circle"></i> Aucun compte de connexion. Seul un administrateur peut en créer un depuis cette fiche.</p>
+                @endif
+            @endif
         </div>
     </div>
 
@@ -146,8 +227,8 @@
 </form>
 @endsection
 
-@unless ($personnel)
-    @section('scripts')
+@section('scripts')
+    @unless ($personnel)
         <script>
             (function () {
                 const boutons = document.querySelectorAll('input[name="mode_compte"]');
@@ -158,18 +239,23 @@
 
                 function actualiser() {
                     const coche = document.querySelector('input[name="mode_compte"]:checked');
-                    const existant = coche && coche.value === 'existant';
+                    const mode = coche ? coche.value : 'aucun';
 
-                    blocNouveau.classList.toggle('d-none', existant);
-                    blocNouveau.querySelectorAll('input[required], select[required]').forEach(function (champ) {
-                        champ.disabled = existant;
-                    });
+                    if (blocNouveau) {
+                        const estNouveau = mode === 'nouveau';
+                        blocNouveau.classList.toggle('d-none', ! estNouveau);
+                        blocNouveau.querySelectorAll('select[name="role"]').forEach(function (champ) {
+                            champ.required = estNouveau;
+                            champ.disabled = ! estNouveau;
+                        });
+                    }
 
-                    blocExistant.classList.toggle('d-none', ! existant);
+                    const estExistant = mode === 'existant';
+                    blocExistant.classList.toggle('d-none', ! estExistant);
                     const selectExistant = blocExistant.querySelector('select[name="compte_existant_id"]');
                     if (selectExistant) {
-                        selectExistant.required = existant;
-                        selectExistant.disabled = ! existant;
+                        selectExistant.required = estExistant;
+                        selectExistant.disabled = ! estExistant;
                     }
                 }
 
@@ -177,5 +263,28 @@
                 actualiser();
             })();
         </script>
-    @endsection
-@endunless
+    @endunless
+
+    @if ($personnel && $estAdmin && ! $personnel->utilisateur)
+        <script>
+            (function () {
+                const caseCreer = document.getElementById('personnelCreerCompte');
+                if (! caseCreer) return;
+
+                const bloc = document.getElementById('personnel-bloc-creer-compte');
+
+                function actualiser() {
+                    bloc.classList.toggle('d-none', ! caseCreer.checked);
+                    const champRole = bloc.querySelector('select[name="role"]');
+                    if (champRole) {
+                        champRole.required = caseCreer.checked;
+                        champRole.disabled = ! caseCreer.checked;
+                    }
+                }
+
+                caseCreer.addEventListener('change', actualiser);
+                actualiser();
+            })();
+        </script>
+    @endif
+@endsection

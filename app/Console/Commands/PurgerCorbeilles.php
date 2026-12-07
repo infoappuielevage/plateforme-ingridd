@@ -18,6 +18,7 @@ use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\DossierIngriddController;
 use App\Http\Controllers\EtatFinancierController;
 use App\Http\Controllers\EtudiantController;
+use App\Http\Controllers\ImpotDocumentController;
 use App\Http\Controllers\ListeFinanceEtudiantController;
 use App\Http\Controllers\NoteInformationController;
 use App\Http\Controllers\OstController;
@@ -26,6 +27,7 @@ use App\Http\Controllers\PvSoutenanceController;
 use App\Http\Controllers\RecetteDossierController;
 use App\Http\Controllers\RecetteScolariteController;
 use App\Http\Controllers\ReferentielController;
+use App\Http\Controllers\ReleveBancaireController;
 use App\Http\Controllers\ReunionController;
 use App\Http\Controllers\SessionDeliberationController;
 use App\Http\Controllers\SessionReleveController;
@@ -224,6 +226,9 @@ class PurgerCorbeilles extends Command
             // MIROIR de "Sortie d'étude" ci-dessus.
             'Bilan des cours du soir' => fn () => app(BilanCoursSoirController::class)->purgerAnciennes($jours),
             'Candidats BTS' => fn () => app(CandidatBtsController::class)->purgerAnciennes($jours),
+            // Comptabilité (07/12/2026).
+            'Relevés bancaires' => fn () => app(ReleveBancaireController::class)->purgerAnciennes($jours),
+            'Dossier impôts' => fn () => app(ImpotDocumentController::class)->purgerAnciennes($jours),
         ];
 
         $supprimesTotal = 0;

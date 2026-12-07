@@ -239,6 +239,9 @@ class TypesEcranDedie
         // Congés (voir le docblock de classe ci-dessus) — demande explicite
         // du client, MIROIR de DEPENSE.
         'CONGE',
+        // Comptabilité (07/12/2026) — voir ReleveBancaireController /
+        // ImpotDocumentController.
+        'RELEVE_BANCAIRE', 'IMPOT_ATTESTATION', 'IMPOT_CORRESPONDANCE',
     ];
 
     /**
@@ -297,6 +300,9 @@ class TypesEcranDedie
         'ATTESTATION' => 'attestations',
         'LISTE_ETUDIANTS' => 'listes_etudiants',
         'CONGE' => 'conges',
+        'RELEVE_BANCAIRE' => 'releves_bancaires',
+        'IMPOT_ATTESTATION' => 'dossier_impots',
+        'IMPOT_CORRESPONDANCE' => 'dossier_impots',
     ];
 
     /**

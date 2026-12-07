@@ -626,7 +626,7 @@ class ReferentielController extends Controller
         abort_unless(ResourceAccess::can($definition['cle'], 'create'), 403);
 
         $donnees = $request->validate([
-            'fichier' => ['required', 'file', 'mimes:xlsx,xls'],
+            'fichier' => ['required', 'file', \App\Rules\FichierAutorise::pourExtensions(['xlsx', 'xls', 'xlsm', 'ods'])],
         ]);
 
         $lignes = FichiersExcel::lireLignes($donnees['fichier']->getRealPath());

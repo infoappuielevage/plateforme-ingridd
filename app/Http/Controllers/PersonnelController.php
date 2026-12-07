@@ -206,12 +206,19 @@ class PersonnelController extends Controller
      * dans le formulaire — demande explicite du client : "il y a des
      * personnel qui ont d'autres rôles dans le système (secrétaire, chargée
      * de cours...), il faudrait permettre à un utilisateur d'avoir un autre
-     * rôle pour les personnel". Deux cas (voir validerModeCompte()) :
+     * rôle pour les personnel". Trois cas (voir validerModeCompte()) :
      *
-     * - "nouveau" (comportement historique, par défaut) : un compte est créé
-     *   EN MÊME TEMPS que la fiche ("automatique avec la fiche"), avec le
+     * - "aucun" (demande explicite du client, DÉSORMAIS LE CAS PAR DÉFAUT —
+     *   "ne pas permettre par défaut qu'aucun compte ne soit créé" :
+     *   auparavant "nouveau") : aucun compte créé, la fiche reste sans accès
+     *   à la plateforme tant qu'un administrateur n'en crée pas un (voir
+     *   update() ci-dessous, case à cocher "Créer un compte maintenant").
+     * - "nouveau" : un compte est créé EN MÊME TEMPS que la fiche, avec le
      *   rôle choisi, et un lien de définition de mot de passe part par
-     *   email — JAMAIS de mot de passe choisi par l'administrateur.
+     *   email — JAMAIS de mot de passe choisi par l'administrateur. Réservé
+     *   à l'administrateur (demande explicite du client : "seul
+     *   l'administrateur devra avoir le droit d'assigner un rôle") — voir
+     *   le garde-fou dans validerModeCompte().
      * - "existant" : la fiche est simplement LIÉE à un compte qui a déjà un
      *   usage ailleurs sur la plateforme (secrétariat, chargée de cours...)
      *   — aucun second compte créé, aucun lien de mot de passe envoyé (la
@@ -219,7 +226,7 @@ class PersonnelController extends Controller
      *
      * Le type de document DOSSIER_PERSONNEL doit déjà exister (voir
      * TypeDocumentSeeder) ; les cases de pièces sont pré-créées vides juste
-     * après (voir creerCasesIdentite()), dans les deux cas.
+     * après (voir creerCasesIdentite()), dans les trois cas.
      */
     public function store(Request $request): RedirectResponse
     {
@@ -235,7 +242,7 @@ class PersonnelController extends Controller
             if ($modeCompte['mode'] === 'existant') {
                 $donnees['user_id'] = $modeCompte['compteExistant']->id;
                 $donnees['compte_cree_automatiquement'] = false;
-            } else {
+            } elseif ($modeCompte['mode'] === 'nouveau') {
                 $utilisateur = User::create([
                     'name' => trim("{$donnees['prenoms']} {$donnees['nom']}"),
                     'email' => $donnees['email'],
@@ -245,6 +252,10 @@ class PersonnelController extends Controller
 
                 $donnees['user_id'] = $utilisateur->id;
                 $donnees['compte_cree_automatiquement'] = true;
+            } else {
+                // "aucun" — rien à créer/lier, voir le docblock ci-dessus.
+                $donnees['user_id'] = null;
+                $donnees['compte_cree_automatiquement'] = false;
             }
 
             $donnees['created_by'] = Auth::id();
@@ -277,6 +288,12 @@ class PersonnelController extends Controller
                 ->with('succes', 'Fiche personnel créée et liée au compte existant de '.$personnel->utilisateur?->name.'.');
         }
 
+        if ($modeCompte['mode'] === 'aucun') {
+            return redirect()
+                ->route('gestion.personnel.show', $personnel)
+                ->with('succes', "Fiche personnel créée. Aucun compte de connexion n'a été créé — un administrateur peut en créer un à tout moment depuis cette fiche.");
+        }
+
         $this->envoyerInvitation($personnel);
 
         return redirect()
@@ -307,6 +324,22 @@ class PersonnelController extends Controller
         ]);
     }
 
+    /**
+     * Demande explicite du client ("ne pas permettre... d'assigner un rôle
+     * à la personne par un RH, seul l'administrateur devra avoir le droit
+     * d'assigner un rôle") : le rôle d'un compte déjà lié n'est synchronisé
+     * ici que si validerCompte() l'a effectivement validé (uniquement pour
+     * un administrateur — voir son docblock), jamais envoyé tel quel.
+     *
+     * Une fiche sans compte (devenu un cas COURANT depuis que "aucun
+     * compte" est le choix par défaut à la création — avant cela, un cas
+     * seulement théorique, celui d'un compte supprimé depuis Administration
+     * > Utilisateurs, user_id alors remis à NULL par nullOnDelete()) peut
+     * désormais se voir attribuer un compte ICI MÊME, à tout moment, par un
+     * administrateur (case à cocher "Créer un compte maintenant" — voir
+     * gestion/personnel/form.blade.php) : même mécanique que la branche
+     * "nouveau" de store(), juste différée dans le temps.
+     */
     public function update(Request $request, Personnel $personnel): RedirectResponse
     {
         abort_unless(ResourceAccess::can('personnel', 'edit'), 403);
@@ -328,16 +361,32 @@ class PersonnelController extends Controller
             }
         }
 
-        // Garde le compte de connexion synchronisé avec l'identité de la
-        // fiche (nom/email/rôle) — une fiche sans compte (cas théorique
-        // d'un compte supprimé depuis Administration > Utilisateurs,
-        // user_id alors remis à NULL par nullOnDelete()) n'a simplement
-        // rien à synchroniser.
-        $personnel->utilisateur?->update([
-            'name' => $personnel->nomComplet(),
-            'email' => $personnel->email,
-            'role' => $donneesCompte['role'],
-        ]);
+        if ($personnel->utilisateur) {
+            $misAJourCompte = [
+                'name' => $personnel->nomComplet(),
+                'email' => $personnel->email,
+            ];
+
+            if (array_key_exists('role', $donneesCompte)) {
+                $misAJourCompte['role'] = $donneesCompte['role'];
+            }
+
+            $personnel->utilisateur->update($misAJourCompte);
+        } elseif (! empty($donneesCompte['creer_compte'])) {
+            $utilisateur = User::create([
+                'name' => $personnel->nomComplet(),
+                'email' => $personnel->email,
+                'password' => Hash::make(Str::random(40)),
+                'role' => $donneesCompte['role'],
+            ]);
+
+            $personnel->forceFill(['user_id' => $utilisateur->id, 'compte_cree_automatiquement' => true])->save();
+
+            $this->envoyerInvitation($personnel);
+
+            return redirect()->route('gestion.personnel.show', $personnel)
+                ->with('succes', 'Fiche personnel modifiée. Un compte de connexion a été créé, un lien de définition de mot de passe a été envoyé à '.$personnel->email.'.');
+        }
 
         return redirect()->route('gestion.personnel.show', $personnel)->with('succes', 'Fiche personnel modifiée.');
     }
@@ -435,6 +484,114 @@ class PersonnelController extends Controller
         return redirect()
             ->route('gestion.personnel.index', ['corbeille' => 1])
             ->with('succes', $personnels->count().' fiche(s) personnel supprimée(s) définitivement.');
+    }
+
+    /**
+     * Mise à la corbeille groupée (sélection multiple sur la liste) —
+     * demande explicite du client, même modèle que App\Http\Controllers\
+     * ReferentielController::mettreCorbeilleGroupee(). AUCUNE garde "encore
+     * utilisé" ici : même comportement que destroy() ci-dessus, une fiche
+     * personnel peut toujours être mise à la corbeille.
+     */
+    public function mettreCorbeilleGroupee(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('personnel', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $personnels = Personnel::query()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($personnels as $personnel) {
+            $personnel->delete();
+            $this->mettreFichiersALaCorbeille($personnel);
+        }
+
+        return redirect()->route('gestion.personnel.index')->with('succes', $this->messageGroupe($personnels->count(), 'mis(e)(s) à la corbeille'));
+    }
+
+    /** Restauration groupée — pendant de mettreCorbeilleGroupee() ci-dessus pour la corbeille. */
+    public function restaurerGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('personnel', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $personnels = Personnel::onlyTrashed()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($personnels as $personnel) {
+            $personnel->restore();
+            $this->restaurerFichiers($personnel);
+        }
+
+        return back()->with('succes', $this->messageGroupe($personnels->count(), 'restauré(e)(s)'));
+    }
+
+    /**
+     * Suppression définitive groupée — même garde-fou "pas soi-même" que
+     * forceDestroy()/viderCorbeille() ci-dessus : on ignore silencieusement
+     * la fiche concernée plutôt que de faire échouer toute la sélection
+     * (jamais d'abort_if() dans une boucle).
+     */
+    public function forceDestroyGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('personnel', 'delete_definitif'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $personnels = Personnel::onlyTrashed()->with('fichiers')->whereIn('id', $donnees['ids'])->get();
+
+        $supprimes = 0;
+        $ignores = 0;
+        foreach ($personnels as $personnel) {
+            // Même garde-fou "pas soi-même" que forceDestroy()/viderCorbeille()
+            // ci-dessus.
+            if ($personnel->user_id === Auth::id()) {
+                $ignores++;
+
+                continue;
+            }
+
+            foreach ($personnel->fichiers as $fichier) {
+                if ($fichier->document_id) {
+                    Document::query()->find($fichier->document_id)?->delete();
+                }
+            }
+
+            $utilisateurId = $personnel->user_id;
+            $compteCreeAutomatiquement = $personnel->compte_cree_automatiquement;
+            $personnel->forceDelete();
+
+            if ($utilisateurId && $compteCreeAutomatiquement) {
+                User::query()->find($utilisateurId)?->delete();
+            }
+
+            $supprimes++;
+        }
+
+        return redirect()
+            ->route('gestion.personnel.index', ['corbeille' => 1])
+            ->with('succes', $this->messageGroupe($supprimes, 'supprimé(e)(s) définitivement', $ignores));
+    }
+
+    /** Message de retour générique des trois actions groupées ci-dessus — même principe que TypeContratController::messageGroupe(). */
+    protected function messageGroupe(int $traites, string $action, int $ignores = 0): string
+    {
+        $message = "{$traites} élément(s) {$action}.";
+
+        if ($ignores > 0) {
+            $message .= " {$ignores} ignoré(s) car il s'agit de votre propre fiche personnel.";
+        }
+
+        return $message;
     }
 
     /**
@@ -601,12 +758,11 @@ class PersonnelController extends Controller
 
         $parametres = Parametre::actuel();
         $tailleMaxKo = $parametres->taille_max_document_mo * 1024;
-        $mimesAutorises = \App\Support\TypesFichiers::mimesPour($parametres->types_fichiers_autorises);
 
         $donnees = $request->validate([
             'fichier' => [
                 'required', 'file', 'max:'.$tailleMaxKo,
-                Rule::when(! empty($mimesAutorises), ['mimetypes:'.implode(',', $mimesAutorises)]),
+                \App\Support\TypesFichiers::regle($parametres->types_fichiers_autorises),
             ],
         ]);
 
@@ -673,8 +829,19 @@ class PersonnelController extends Controller
         return $donnees;
     }
 
-    /** @return array{role: string} */
-    protected function validerCompte(Request $request, ?Personnel $personnel): array
+    /**
+     * Règles pour un NOUVEAU compte de connexion — qu'il soit créé en même
+     * temps que la fiche (store(), mode "nouveau") ou plus tard sur une
+     * fiche qui n'en avait pas encore (update(), case "Créer un compte
+     * maintenant") : dans les deux cas un rôle doit être choisi. L'appelant
+     * est seul responsable de vérifier au préalable que seul un
+     * administrateur emprunte ce chemin (demande explicite du client, voir
+     * validerModeCompte() et validerCompte() ci-dessous) — cette méthode ne
+     * fait que valider les DONNÉES, pas qui a le droit de les envoyer.
+     *
+     * @return array{role: string}
+     */
+    protected function validerNouveauCompte(Request $request, ?Personnel $personnel): array
     {
         return $request->validate([
             // BUG CORRIGÉ ICI : Rule::exists('roles','slug') seul acceptait
@@ -694,21 +861,70 @@ class PersonnelController extends Controller
     }
 
     /**
-     * Branche "nouveau compte" vs "compte déjà existant" — UNIQUEMENT pour
-     * store() (voir son docblock) : update() garde validerCompte() ci-dessus
-     * tel quel, inchangé, pas de changement de mode après coup (une fiche
-     * déjà créée garde le même compte lié, qu'il ait été créé pour elle ou
-     * non — seuls son nom/email/rôle restent synchronisables, voir
-     * update()). `mode_compte` absent du formulaire (anciens tests, clients
-     * API...) retombe sur "nouveau" — comportement historique inchangé.
+     * UNIQUEMENT pour update() — store() passe par validerModeCompte() ci-
+     * dessous. Demande explicite du client ("seul l'administrateur devra
+     * avoir le droit d'assigner un rôle à la personne dans le système") :
      *
-     * @return array{mode: 'nouveau', role: string}|array{mode: 'existant', compteExistant: User}
+     * - Fiche AVEC compte déjà lié : le rôle n'est validé/retourné (donc
+     *   synchronisé par update()) QUE pour un administrateur — un non-admin
+     *   peut toujours modifier Nom/Email/Téléphone de la fiche (voir
+     *   validerIdentite()), jamais le rôle du compte lié. gestion/personnel/
+     *   form.blade.php n'affiche d'ailleurs le sélecteur de rôle qu'à un
+     *   administrateur (texte en lecture seule sinon) — ce garde-fou est une
+     *   seconde barrière côté serveur.
+     * - Fiche SANS compte (cas courant désormais, voir le docblock de
+     *   store()) : un administrateur peut en créer un maintenant via la case
+     *   à cocher "creer_compte" (jamais proposée à un non-admin dans la
+     *   vue) — délègue alors à validerNouveauCompte() ci-dessus.
+     *
+     * @return array{}|array{role: string}|array{role: string, creer_compte: true}
+     */
+    protected function validerCompte(Request $request, Personnel $personnel): array
+    {
+        $estAdmin = Auth::user()?->role === User::ROLE_ADMIN;
+
+        if ($personnel->utilisateur) {
+            return $estAdmin ? $this->validerNouveauCompte($request, $personnel) : [];
+        }
+
+        if ($estAdmin && $request->boolean('creer_compte')) {
+            return array_merge(['creer_compte' => true], $this->validerNouveauCompte($request, $personnel));
+        }
+
+        return [];
+    }
+
+    /**
+     * Branche "aucun compte" / "nouveau compte" / "compte déjà existant" —
+     * UNIQUEMENT pour store() : update() garde validerCompte() ci-dessus,
+     * pas de changement de mode après coup (une fiche déjà créée garde le
+     * même compte lié, qu'il ait été créé pour elle ou non — seuls son nom/
+     * email/rôle restent synchronisables, voir update()).
+     *
+     * "aucun" (demande explicite du client, DÉSORMAIS LE CAS PAR DÉFAUT) :
+     * aucun compte créé. "nouveau" (qui impose de choisir un rôle) réservé à
+     * l'administrateur — demande explicite du client ("seul l'administrateur
+     * devra avoir le droit d'assigner un rôle") : gestion/personnel/
+     * form.blade.php ne propose même pas cette option à un non-admin,
+     * l'abort_if() ci-dessous est une seconde barrière contre une requête
+     * forgée qui l'enverrait quand même. `mode_compte` absent du formulaire
+     * (anciens tests, clients API...) retombe désormais sur "aucun" — PLUS
+     * JAMAIS de compte créé sans un choix explicite (contrairement au
+     * comportement historique, qui retombait sur "nouveau").
+     *
+     * @return array{mode: 'aucun'}|array{mode: 'nouveau', role: string}|array{mode: 'existant', compteExistant: User}
      */
     protected function validerModeCompte(Request $request): array
     {
         $mode = $request->validate([
-            'mode_compte' => ['nullable', 'string', Rule::in(['nouveau', 'existant'])],
-        ])['mode_compte'] ?? 'nouveau';
+            'mode_compte' => ['nullable', 'string', Rule::in(['aucun', 'nouveau', 'existant'])],
+        ])['mode_compte'] ?? 'aucun';
+
+        abort_if($mode === 'nouveau' && Auth::user()?->role !== User::ROLE_ADMIN, 403);
+
+        if ($mode === 'aucun') {
+            return ['mode' => 'aucun'];
+        }
 
         if ($mode === 'existant') {
             // Même correctif que comptesDisponiblesPourLiaison() ci-dessus :
@@ -737,7 +953,7 @@ class PersonnelController extends Controller
             ];
         }
 
-        $donnees = $this->validerCompte($request, null);
+        $donnees = $this->validerNouveauCompte($request, null);
 
         return [
             'mode' => 'nouveau',

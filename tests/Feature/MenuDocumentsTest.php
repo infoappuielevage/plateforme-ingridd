@@ -55,7 +55,9 @@ class MenuDocumentsTest extends TestCase
     public function test_chaque_type_a_ecran_dedie_est_exclu(): void
     {
         foreach (TypesEcranDedie::CODES as $code) {
-            TypeDocument::factory()->create(['code' => $code, 'libelle' => 'Type '.$code, 'actif' => true]);
+            // updateOrCreate : certains codes (RELEVE_BANCAIRE, IMPOT_*) sont
+            // déjà créés par leur migration (2026_12_07_000001).
+            TypeDocument::query()->updateOrCreate(['code' => $code], ['libelle' => 'Type '.$code, 'actif' => true]);
         }
 
         $elements = MenuDocuments::elements();

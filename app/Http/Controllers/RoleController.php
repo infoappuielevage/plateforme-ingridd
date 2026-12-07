@@ -109,6 +109,55 @@ class RoleController extends Controller
         return redirect()->route('gestion.roles.index')->with('succes', 'Rôle supprimé.');
     }
 
+    /**
+     * Suppression groupée (sélection multiple sur la liste) — demande
+     * explicite du client, même modèle que les actions groupées des autres
+     * écrans (voir App\Http\Controllers\ReferentielController). Pas de
+     * corbeille ici (voir le docblock de la classe, App\Models\Role n'a pas
+     * SoftDeletes) : suppression DÉFINITIVE et IMMÉDIATE — mais le rôle
+     * "admin" reste protégé, même garde-fou que destroy() ci-dessus, IGNORÉ
+     * en silence plutôt que de faire échouer toute la sélection (jamais
+     * d'abort_if() dans une boucle).
+     */
+    public function supprimerGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(Auth::user()?->role === User::ROLE_ADMIN, 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $roles = Role::query()->whereIn('id', $donnees['ids'])->get();
+
+        $supprimes = 0;
+        $ignores = 0;
+        foreach ($roles as $role) {
+            if ($role->slug === User::ROLE_ADMIN) {
+                $ignores++;
+
+                continue;
+            }
+
+            $role->delete();
+            $supprimes++;
+        }
+
+        return redirect()->route('gestion.roles.index')->with('succes', $this->messageGroupe($supprimes, 'supprimé(e)(s)', $ignores));
+    }
+
+    /** Message de retour générique de l'action groupée ci-dessus — même principe que TypeContratController::messageGroupe(). */
+    protected function messageGroupe(int $traites, string $action, int $ignores = 0): string
+    {
+        $message = "{$traites} élément(s) {$action}.";
+
+        if ($ignores > 0) {
+            $message .= " {$ignores} ignoré(s) car il s'agit du rôle \"admin\".";
+        }
+
+        return $message;
+    }
+
     protected function valider(Request $request, ?Role $role): array
     {
         $donnees = $request->validate([

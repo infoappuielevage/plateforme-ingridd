@@ -272,6 +272,95 @@ class EnseignantController extends Controller
             ->with('succes', $enseignants->count().' fiche(s) enseignant supprimée(s) définitivement.');
     }
 
+    /**
+     * Mise à la corbeille groupée (sélection multiple sur la liste) —
+     * demande explicite du client, MIROIR de PersonnelController::
+     * mettreCorbeilleGroupee() (voir son docblock). AUCUNE garde "encore
+     * utilisé" ici : même comportement que destroy() ci-dessus.
+     */
+    public function mettreCorbeilleGroupee(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('enseignants', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $enseignants = Enseignant::query()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($enseignants as $enseignant) {
+            $enseignant->delete();
+            $this->mettreFichiersALaCorbeille($enseignant);
+        }
+
+        return redirect()->route('gestion.enseignants.index')->with('succes', $this->messageGroupe($enseignants->count(), 'mis(e)(s) à la corbeille'));
+    }
+
+    /** Restauration groupée — pendant de mettreCorbeilleGroupee() ci-dessus pour la corbeille. */
+    public function restaurerGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('enseignants', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $enseignants = Enseignant::onlyTrashed()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($enseignants as $enseignant) {
+            $enseignant->restore();
+            $this->restaurerFichiers($enseignant);
+        }
+
+        return back()->with('succes', $this->messageGroupe($enseignants->count(), 'restauré(e)(s)'));
+    }
+
+    /**
+     * Suppression définitive groupée — MIROIR de PersonnelController::
+     * forceDestroyGroupe(), SANS le garde-fou "pas soi-même" : un enseignant
+     * n'a jamais de compte de connexion (voir le docblock de la classe),
+     * cette situation ne peut donc pas se produire ici.
+     */
+    public function forceDestroyGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('enseignants', 'delete_definitif'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $enseignants = Enseignant::onlyTrashed()->with('fichiers')->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($enseignants as $enseignant) {
+            foreach ($enseignant->fichiers as $fichier) {
+                if ($fichier->document_id) {
+                    Document::query()->find($fichier->document_id)?->delete();
+                }
+            }
+
+            $enseignant->forceDelete();
+        }
+
+        return redirect()
+            ->route('gestion.enseignants.index', ['corbeille' => 1])
+            ->with('succes', $this->messageGroupe($enseignants->count(), 'supprimé(e)(s) définitivement'));
+    }
+
+    /** Message de retour générique des trois actions groupées ci-dessus — même principe que TypeContratController::messageGroupe(). */
+    protected function messageGroupe(int $traites, string $action, int $ignores = 0): string
+    {
+        $message = "{$traites} élément(s) {$action}.";
+
+        if ($ignores > 0) {
+            $message .= " {$ignores} ignoré(s).";
+        }
+
+        return $message;
+    }
+
     protected function creerCasesIdentite(Enseignant $enseignant): void
     {
         $numero = 0;
@@ -386,12 +475,11 @@ class EnseignantController extends Controller
 
         $parametres = Parametre::actuel();
         $tailleMaxKo = $parametres->taille_max_document_mo * 1024;
-        $mimesAutorises = \App\Support\TypesFichiers::mimesPour($parametres->types_fichiers_autorises);
 
         $donnees = $request->validate([
             'fichier' => [
                 'required', 'file', 'max:'.$tailleMaxKo,
-                Rule::when(! empty($mimesAutorises), ['mimetypes:'.implode(',', $mimesAutorises)]),
+                \App\Support\TypesFichiers::regle($parametres->types_fichiers_autorises),
             ],
         ]);
 

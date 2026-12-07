@@ -39,9 +39,34 @@ Schedule::command('model:prune', ['--model' => [\App\Models\AuditLog::class]])->
 | `php artisan schedule:run` chaque minute en production — voir la
 | documentation Laravel "Task Scheduling").
 */
-Schedule::command('ingridd:sauvegarde')
-    ->daily()
+//
+// Refonte du 07/12/2026 : deux rythmes séparés, pour ne pas recopier tous
+// les documents chaque jour (lourd, risque de dépasser les limites de
+// l'hébergeur) — la BASE (légère) selon frequence_sauvegarde_auto
+// (quotidienne par défaut), les DOCUMENTS selon
+// frequence_sauvegarde_documents (hebdomadaire par défaut). À des heures
+// différentes, la nuit, pour ne jamais se chevaucher ni gêner les
+// utilisateurs.
+Schedule::command('ingridd:sauvegarde', ['--type' => 'base'])
+    ->dailyAt('01:00')
     ->when(fn () => \App\Models\Parametre::actuel()->doitSauvegarderAujourdhui());
+
+Schedule::command('ingridd:sauvegarde', ['--type' => 'documents'])
+    ->dailyAt('02:00')
+    ->when(fn () => \App\Models\Parametre::actuel()->doitSauvegarderDocumentsAujourdhui());
+
+/*
+|--------------------------------------------------------------------------
+| Battement du planificateur
+|--------------------------------------------------------------------------
+|
+| Voir App\Support\Sauvegardes\Planificateur : prouve que la tâche cron
+| tourne réellement (affiché dans Administration > Sauvegardes, avec les
+| instructions cPanel si ce n'est pas le cas).
+*/
+Schedule::call(fn () => \App\Support\Sauvegardes\Planificateur::battement())
+    ->everyMinute()
+    ->name('battement-planificateur');
 
 /*
 |--------------------------------------------------------------------------

@@ -245,6 +245,96 @@ class SyllabusController extends Controller
     }
 
     /**
+     * Mise à la corbeille groupée (sélection multiple sur la liste des
+     * modules d'UN programme) — demande explicite du client, même modèle
+     * que App\Http\Controllers\ReferentielController::mettreCorbeilleGroupee().
+     * AUCUNE garde "encore utilisé" ici : même comportement que destroy()
+     * ci-dessus. Requête bornée à `programme_id` (comme restore()/
+     * forceDestroy() ci-dessus) : des ids d'un AUTRE programme ne peuvent
+     * jamais être touchés depuis cet écran.
+     */
+    public function mettreCorbeilleGroupee(Request $request, Programme $programme): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('syllabus', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $modules = ProgrammeModule::query()->where('programme_id', $programme->id)->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($modules as $module) {
+            $module->delete();
+            $this->mettreFichierALaCorbeille($module);
+        }
+
+        return redirect()->route('gestion.syllabus.show', $programme)->with('succes', $this->messageGroupe($modules->count(), 'mis(e)(s) à la corbeille'));
+    }
+
+    /** Restauration groupée — pendant de mettreCorbeilleGroupee() ci-dessus pour la corbeille. */
+    public function restaurerGroupe(Request $request, Programme $programme): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('syllabus', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $modules = ProgrammeModule::onlyTrashed()->where('programme_id', $programme->id)->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($modules as $module) {
+            $module->restore();
+
+            if ($module->syllabus_document_id) {
+                Document::onlyTrashed()->find($module->syllabus_document_id)?->restore();
+            }
+        }
+
+        return redirect()
+            ->route('gestion.syllabus.show', ['programme' => $programme, 'corbeille' => 1])
+            ->with('succes', $this->messageGroupe($modules->count(), 'restauré(e)(s)'));
+    }
+
+    /** Suppression définitive groupée — même cascade que forceDestroy()/viderCorbeille() ci-dessus. */
+    public function forceDestroyGroupe(Request $request, Programme $programme): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('syllabus', 'delete_definitif'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $modules = ProgrammeModule::onlyTrashed()->where('programme_id', $programme->id)->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($modules as $module) {
+            if ($module->syllabus_document_id) {
+                Document::query()->find($module->syllabus_document_id)?->delete();
+            }
+
+            $module->forceDelete();
+        }
+
+        return redirect()
+            ->route('gestion.syllabus.show', ['programme' => $programme, 'corbeille' => 1])
+            ->with('succes', $this->messageGroupe($modules->count(), 'supprimé(e)(s) définitivement'));
+    }
+
+    /** Message de retour générique des trois actions groupées ci-dessus — même principe que TypeContratController::messageGroupe(). */
+    protected function messageGroupe(int $traites, string $action, int $ignores = 0): string
+    {
+        $message = "{$traites} élément(s) {$action}.";
+
+        if ($ignores > 0) {
+            $message .= " {$ignores} ignoré(s).";
+        }
+
+        return $message;
+    }
+
+    /**
      * Pendant de viderCorbeille() pour App\Console\Commands\PurgerCorbeilles
      * — contrairement à viderCorbeille() ci-dessus, balaie TOUS les
      * programmes (pas de notion d'URL pour une purge planifiée, voir le
@@ -281,14 +371,13 @@ class SyllabusController extends Controller
 
         $parametres = Parametre::actuel();
         $tailleMaxKo = $parametres->taille_max_document_mo * 1024;
-        $mimesAutorises = TypesFichiers::mimesPour($parametres->types_fichiers_autorises);
 
         $donnees = $request->validate([
             'fichier' => [
                 'required',
                 'file',
                 'max:'.$tailleMaxKo,
-                Rule::when(! empty($mimesAutorises), ['mimetypes:'.implode(',', $mimesAutorises)]),
+                \App\Support\TypesFichiers::regle($parametres->types_fichiers_autorises),
             ],
         ]);
 

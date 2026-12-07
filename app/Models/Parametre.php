@@ -50,6 +50,10 @@ class Parametre extends Model
         'retention_sauvegardes_nombre',
         'mysqldump_chemin',
         'frequence_sauvegarde_auto',
+        // Refonte des sauvegardes (07/12/2026) — voir la migration
+        // 2026_12_07_000002 : nullable, lus via les méthodes "...Effective()".
+        'frequence_sauvegarde_documents',
+        'rappel_copie_externe_jours',
         'types_fichiers_autorises',
         'nombre_annees_these_doctorat',
         'mail_host',
@@ -64,6 +68,13 @@ class Parametre extends Model
         // Paramètres > Verrouillage.
         'verrouillage_annee_academique_id',
         'verrouillage_date',
+        // Voir App\Support\VerrouillageMenu — liste des clés
+        // ResourceAccess::RESSOURCES actuellement verrouillées, réglable
+        // depuis Administration > Paramètres > Verrouillage des menus.
+        // Concept DISTINCT du verrouillage de document ci-dessus (un écran
+        // entier plutôt qu'un document individuel) — voir le docblock de
+        // VerrouillageMenu pour pourquoi les deux restent séparés.
+        'menus_verrouilles',
     ];
 
     protected function casts(): array
@@ -74,6 +85,7 @@ class Parametre extends Model
             'retention_audit_jours' => 'integer',
             'purge_corbeille_jours' => 'integer',
             'retention_sauvegardes_nombre' => 'integer',
+            'rappel_copie_externe_jours' => 'integer',
             'types_fichiers_autorises' => 'array',
             'nombre_annees_these_doctorat' => 'integer',
             'mail_port' => 'integer',
@@ -86,7 +98,23 @@ class Parametre extends Model
             // ci-dessous) : seule la colonne SQL elle-même est chiffrée.
             'mail_password' => 'encrypted',
             'verrouillage_date' => 'date',
+            'menus_verrouilles' => 'array',
         ];
+    }
+
+    /**
+     * Valeur effective de `menus_verrouilles` — NULL (jamais encore
+     * enregistré explicitement, ligne créée avant l'ajout de cette colonne)
+     * se comporte comme un tableau vide ("rien n'est verrouillé"), même
+     * principe que typesFichiersAutorisesEffectifs() ci-dessous pour
+     * `types_fichiers_autorises`. Utilisée par App\Support\VerrouillageMenu
+     * plutôt que de lire `menus_verrouilles` directement partout ailleurs.
+     *
+     * @return array<int, string>
+     */
+    public function menusVerrouillesEffectifs(): array
+    {
+        return $this->menus_verrouilles ?? [];
     }
 
     public function verrouillageAnneeAcademique(): BelongsTo
@@ -133,7 +161,36 @@ class Parametre extends Model
      */
     public function doitSauvegarderAujourdhui(): bool
     {
-        return match ($this->frequence_sauvegarde_auto) {
+        return self::frequenceTombeAujourdhui((string) $this->frequence_sauvegarde_auto);
+    }
+
+    /**
+     * Refonte des sauvegardes (07/12/2026) : la base (légère) et les
+     * documents (lourds) ont chacun leur rythme. frequence_sauvegarde_auto
+     * règle la BASE (quotidienne par défaut) ; celui-ci règle les
+     * DOCUMENTS (hebdomadaire par défaut).
+     */
+    public function doitSauvegarderDocumentsAujourdhui(): bool
+    {
+        return self::frequenceTombeAujourdhui($this->frequenceSauvegardeDocumentsEffective());
+    }
+
+    public function frequenceSauvegardeDocumentsEffective(): string
+    {
+        return in_array($this->frequence_sauvegarde_documents, ['quotidienne', 'hebdomadaire', 'mensuelle', 'annuelle'], true)
+            ? $this->frequence_sauvegarde_documents
+            : 'hebdomadaire';
+    }
+
+    /** Délai (jours) du rappel « copie hors serveur » ; 0 = désactivé. */
+    public function rappelCopieExterneJoursEffectif(): int
+    {
+        return $this->rappel_copie_externe_jours === null ? 7 : (int) $this->rappel_copie_externe_jours;
+    }
+
+    public static function frequenceTombeAujourdhui(string $frequence): bool
+    {
+        return match ($frequence) {
             'hebdomadaire' => now()->isMonday(),
             'mensuelle' => now()->day === 1,
             // Demande explicite du client, en plus de quotidienne/

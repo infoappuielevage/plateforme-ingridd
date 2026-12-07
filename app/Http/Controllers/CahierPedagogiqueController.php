@@ -192,6 +192,91 @@ class CahierPedagogiqueController extends Controller
             ->with('succes', $cahiers->count().' cahier(s) pédagogique(s) supprimé(s) définitivement.');
     }
 
+    /**
+     * Mise à la corbeille groupée (sélection multiple sur la liste) —
+     * demande explicite du client, même modèle que App\Http\Controllers\
+     * ReferentielController::mettreCorbeilleGroupee(). AUCUNE garde "encore
+     * utilisé" ici : même comportement que destroy() ci-dessus.
+     */
+    public function mettreCorbeilleGroupee(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('cahiers_pedagogiques', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $cahiers = CahierPedagogique::query()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($cahiers as $cahier) {
+            $cahier->delete();
+            $this->mettreFichierALaCorbeille($cahier);
+        }
+
+        return redirect()->route('gestion.cahiers-pedagogiques.index')->with('succes', $this->messageGroupe($cahiers->count(), 'mis(e)(s) à la corbeille'));
+    }
+
+    /** Restauration groupée — pendant de mettreCorbeilleGroupee() ci-dessus pour la corbeille, même cascade que restore() ci-dessus. */
+    public function restaurerGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('cahiers_pedagogiques', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $cahiers = CahierPedagogique::onlyTrashed()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($cahiers as $cahier) {
+            $cahier->restore();
+
+            if ($cahier->document_id) {
+                Document::onlyTrashed()->find($cahier->document_id)?->restore();
+            }
+        }
+
+        return back()->with('succes', $this->messageGroupe($cahiers->count(), 'restauré(e)(s)'));
+    }
+
+    /** Suppression définitive groupée — même cascade que forceDestroy()/viderCorbeille() ci-dessus. */
+    public function forceDestroyGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('cahiers_pedagogiques', 'delete_definitif'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $cahiers = CahierPedagogique::onlyTrashed()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($cahiers as $cahier) {
+            if ($cahier->document_id) {
+                Document::query()->find($cahier->document_id)?->delete();
+            }
+
+            $cahier->forceDelete();
+        }
+
+        return redirect()
+            ->route('gestion.cahiers-pedagogiques.index', ['corbeille' => 1])
+            ->with('succes', $this->messageGroupe($cahiers->count(), 'supprimé(e)(s) définitivement'));
+    }
+
+    /** Message de retour générique des trois actions groupées ci-dessus — même principe que TypeContratController::messageGroupe(). */
+    protected function messageGroupe(int $traites, string $action, int $ignores = 0): string
+    {
+        $message = "{$traites} élément(s) {$action}.";
+
+        if ($ignores > 0) {
+            $message .= " {$ignores} ignoré(s).";
+        }
+
+        return $message;
+    }
+
     /** Pendant de viderCorbeille() pour App\Console\Commands\PurgerCorbeilles. */
     public function purgerAnciennes(int $jours): array
     {
@@ -222,14 +307,13 @@ class CahierPedagogiqueController extends Controller
 
         $parametres = Parametre::actuel();
         $tailleMaxKo = $parametres->taille_max_document_mo * 1024;
-        $mimesAutorises = TypesFichiers::mimesPour($parametres->types_fichiers_autorises);
 
         $donnees = $request->validate([
             'fichier' => [
                 'required',
                 'file',
                 'max:'.$tailleMaxKo,
-                Rule::when(! empty($mimesAutorises), ['mimetypes:'.implode(',', $mimesAutorises)]),
+                \App\Support\TypesFichiers::regle($parametres->types_fichiers_autorises),
             ],
         ]);
 

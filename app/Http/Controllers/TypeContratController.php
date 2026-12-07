@@ -177,6 +177,105 @@ class TypeContratController extends Controller
     }
 
     /**
+     * Mise à la corbeille groupée (sélection multiple sur la liste) —
+     * demande explicite du client, même modèle que App\Http\Controllers\
+     * ReferentielController::mettreCorbeilleGroupee() : une ligne encore
+     * utilisée (voir destroy() ci-dessus) est IGNORÉE en silence plutôt que
+     * de faire échouer toute la sélection.
+     */
+    public function mettreCorbeilleGroupee(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_contrats', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $types = TypeContrat::query()->whereIn('id', $donnees['ids'])->get();
+
+        $mis = 0;
+        $ignores = 0;
+        foreach ($types as $type) {
+            if ($type->contrats()->withTrashed()->exists()) {
+                $ignores++;
+
+                continue;
+            }
+
+            $type->delete();
+            $mis++;
+        }
+
+        return back()->with('succes', $this->messageGroupe($mis, 'mis(e)(s) à la corbeille', $ignores));
+    }
+
+    /** Restauration groupée — pendant de mettreCorbeilleGroupee() ci-dessus pour la corbeille. */
+    public function restaurerGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_contrats', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $types = TypeContrat::onlyTrashed()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($types as $type) {
+            $type->restore();
+        }
+
+        return back()->with('succes', $this->messageGroupe($types->count(), 'restauré(e)(s)'));
+    }
+
+    /**
+     * Suppression définitive groupée — même garde-fou que forceDestroy()
+     * ci-dessus, mais EN IGNORANT silencieusement une catégorie encore
+     * utilisée (voir le commentaire de viderCorbeille() ci-dessus : jamais
+     * d'abort_if() dans une boucle) plutôt que de faire échouer toute la
+     * sélection.
+     */
+    public function forceDestroyGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_contrats', 'delete_definitif'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $types = TypeContrat::onlyTrashed()->whereIn('id', $donnees['ids'])->get();
+
+        $supprimes = 0;
+        $ignores = 0;
+        foreach ($types as $type) {
+            if ($type->contrats()->withTrashed()->exists()) {
+                $ignores++;
+
+                continue;
+            }
+
+            $type->forceDelete();
+            $supprimes++;
+        }
+
+        return back()->with('succes', $this->messageGroupe($supprimes, 'supprimé(e)(s) définitivement', $ignores));
+    }
+
+    /** Message de retour générique des trois actions groupées ci-dessus. */
+    protected function messageGroupe(int $traites, string $action, int $ignores = 0): string
+    {
+        $message = "{$traites} élément(s) {$action}.";
+
+        if ($ignores > 0) {
+            $message .= " {$ignores} ignoré(s) car encore utilisé(s) par au moins un contrat.";
+        }
+
+        return $message;
+    }
+
+    /**
      * Pendant de viderCorbeille() ci-dessus pour App\Console\Commands\
      * PurgerCorbeilles (purge automatique) : MÊME garde-fou (catégorie
      * encore utilisée par un contrat, même corbeillé, jamais purgée),

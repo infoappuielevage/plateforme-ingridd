@@ -458,6 +458,9 @@ class TypeDocumentSeeder extends Seeder
         // 2026_11_10_000010_activer_conge.php (même principe que
         // LISTE_ETUDIANTS ci-dessus).
         'CONGE',
+        // Comptabilité (07/12/2026) — codes ENTIÈREMENT NOUVEAUX, créés
+        // aussi par la migration 2026_12_07_000001 pour la base en service.
+        'RELEVE_BANCAIRE', 'IMPOT_ATTESTATION', 'IMPOT_CORRESPONDANCE',
     ];
 
     public function run(): void
@@ -550,6 +553,9 @@ class TypeDocumentSeeder extends Seeder
             // App\Http\Controllers\NoteInformationController::typeDocument().
             ['code' => 'COURRIER_ARRIVEE', 'libelle' => 'Courrier — Arrivée', 'ordre' => 50],
             ['code' => 'COURRIER_DEPART', 'libelle' => 'Courrier — Départ', 'ordre' => 51],
+            ['code' => 'RELEVE_BANCAIRE', 'libelle' => 'Relevé bancaire', 'ordre' => 60],
+            ['code' => 'IMPOT_ATTESTATION', 'libelle' => 'Impôts — Attestation', 'ordre' => 61],
+            ['code' => 'IMPOT_CORRESPONDANCE', 'libelle' => 'Impôts — Correspondance', 'ordre' => 62],
             ['code' => 'AUTRE', 'libelle' => 'Autre', 'ordre' => 99],
         ];
 

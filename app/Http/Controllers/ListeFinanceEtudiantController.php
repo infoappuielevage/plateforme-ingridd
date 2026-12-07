@@ -226,6 +226,90 @@ class ListeFinanceEtudiantController extends Controller
     }
 
     /**
+     * Mise à la corbeille groupée (sélection multiple sur la liste) —
+     * demande explicite du client, même modèle que App\Http\Controllers\
+     * ReferentielController::mettreCorbeilleGroupee(). AUCUNE garde "encore
+     * utilisé" ici : même comportement que destroy() ci-dessus.
+     */
+    public function mettreCorbeilleGroupee(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('listes_finances_etudiants', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $listes = ListeFinanceEtudiant::query()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($listes as $liste) {
+            $liste->delete();
+            $this->mettreFichiersALaCorbeille($liste);
+        }
+
+        return redirect()->route('gestion.listes-finances-etudiants.index')->with('succes', $this->messageGroupe($listes->count(), 'mise(s) à la corbeille'));
+    }
+
+    /** Restauration groupée — pendant de mettreCorbeilleGroupee() ci-dessus pour la corbeille. */
+    public function restaurerGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('listes_finances_etudiants', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $listes = ListeFinanceEtudiant::onlyTrashed()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($listes as $liste) {
+            $liste->restore();
+            $this->restaurerFichiers($liste);
+        }
+
+        return back()->with('succes', $this->messageGroupe($listes->count(), 'restaurée(s)'));
+    }
+
+    /** Suppression définitive groupée — même cascade que forceDestroy()/viderCorbeille() ci-dessus. */
+    public function forceDestroyGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('listes_finances_etudiants', 'delete_definitif'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $listes = ListeFinanceEtudiant::onlyTrashed()->with('fichiers')->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($listes as $liste) {
+            foreach ($liste->fichiers as $fichier) {
+                if ($fichier->document_id) {
+                    Document::query()->find($fichier->document_id)?->delete();
+                }
+            }
+
+            $liste->forceDelete();
+        }
+
+        return redirect()
+            ->route('gestion.listes-finances-etudiants.index', ['corbeille' => 1])
+            ->with('succes', $this->messageGroupe($listes->count(), 'supprimée(s) définitivement'));
+    }
+
+    /** Message de retour générique des trois actions groupées ci-dessus — même principe que TypeContratController::messageGroupe(). */
+    protected function messageGroupe(int $traites, string $action, int $ignores = 0): string
+    {
+        $message = "{$traites} élément(s) {$action}.";
+
+        if ($ignores > 0) {
+            $message .= " {$ignores} ignoré(s).";
+        }
+
+        return $message;
+    }
+
+    /**
      * Pendant de viderCorbeille() ci-dessus pour App\Console\Commands\
      * PurgerCorbeilles (purge automatique) : MÊME cascade, limitée aux
      * listes mises à la corbeille depuis plus de $jours jours. Appelée
@@ -301,14 +385,13 @@ class ListeFinanceEtudiantController extends Controller
 
         $parametres = Parametre::actuel();
         $tailleMaxKo = $parametres->taille_max_document_mo * 1024;
-        $mimesAutorises = TypesFichiers::mimesPour($parametres->types_fichiers_autorises);
 
         $donnees = $request->validate([
             'fichier' => [
                 'required',
                 'file',
                 'max:'.$tailleMaxKo,
-                Rule::when(! empty($mimesAutorises), ['mimetypes:'.implode(',', $mimesAutorises)]),
+                \App\Support\TypesFichiers::regle($parametres->types_fichiers_autorises),
             ],
         ]);
 

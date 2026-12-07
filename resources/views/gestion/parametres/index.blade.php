@@ -294,6 +294,52 @@
                 </form>
             @break
 
+            @case('menus')
+                {{--
+                    Verrouillage de menu (générique) — demande explicite du
+                    client ("integre l'option verrouillage de menue dans
+                    l'admin pour me permettre de verrouiller un menu (un
+                    menu verrouiller est visible mais innaccessible)"). Voir
+                    le docblock de App\Support\VerrouillageMenu : un menu
+                    coché ici reste VISIBLE dans le menu latéral, mais son
+                    contenu devient inaccessible pour TOUT LE MONDE, y
+                    compris un administrateur — jusqu'à ce qu'il soit
+                    décoché ici. $ressourcesVerrouillables (cle => libellé)
+                    vient de VerrouillageMenu::ressourcesVerrouillables().
+                --}}
+                <form method="POST" action="{{ route('gestion.parametres.update', ['section' => 'menus']) }}">
+                    @csrf
+                    @method('PUT')
+
+                    <div class="card shadow-sm mb-3">
+                        <div class="card-header header-primary d-flex align-items-center gap-2"><i class="bi bi-lock"></i> Verrouillage des menus</div>
+                        <div class="card-body">
+                            <p class="text-muted small mb-4">
+                                Cochez un écran pour le verrouiller : il reste visible dans le menu latéral, mais
+                                toute tentative d'y accéder — y compris pour un administrateur — affiche un message
+                                de verrouillage à la place du contenu. Décochez-le ici à tout moment pour le
+                                rouvrir. Cette page (Paramètres) reste toujours accessible, quoi qu'il arrive,
+                                pour pouvoir revenir déverrouiller un écran.
+                            </p>
+                            @php $menusVerrouillesActuels = $parametres->menusVerrouillesEffectifs(); @endphp
+                            <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-2">
+                                @foreach ($ressourcesVerrouillables as $cle => $libelle)
+                                    <div class="col">
+                                        <div class="form-check">
+                                            <input type="checkbox" class="form-check-input" id="menu-{{ $cle }}" name="menus_verrouilles[]" value="{{ $cle }}"
+                                                   @checked(in_array($cle, old('menus_verrouilles', $menusVerrouillesActuels), true))>
+                                            <label class="form-check-label" for="menu-{{ $cle }}">{{ $libelle }}</label>
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary">Enregistrer</button>
+                </form>
+            @break
+
             @case('sauvegardes')
                 <form method="POST" action="{{ route('gestion.parametres.update', ['section' => 'sauvegardes']) }}">
                     @csrf
@@ -303,31 +349,60 @@
                         <div class="card-header bg-transparent"><i class="bi bi-archive"></i> Sauvegardes automatiques</div>
                         <div class="card-body">
                             <div class="row g-3">
+                                @php
+                                    $frequences = [
+                                        'quotidienne' => 'Quotidienne',
+                                        'hebdomadaire' => 'Hebdomadaire (chaque lundi)',
+                                        'mensuelle' => 'Mensuelle (le 1er du mois)',
+                                        'annuelle' => 'Annuelle (le 1er janvier)',
+                                    ];
+                                    $frequenceBase = old('frequence_sauvegarde_auto', $parametres->frequence_sauvegarde_auto);
+                                    $frequenceDocuments = old('frequence_sauvegarde_documents', $parametres->frequenceSauvegardeDocumentsEffective());
+                                @endphp
                                 <div class="col-md-6">
-                                    <label class="form-label">Fréquence de la sauvegarde automatique <span class="text-danger">*</span></label>
-                                    @php $frequenceActuelle = old('frequence_sauvegarde_auto', $parametres->frequence_sauvegarde_auto); @endphp
+                                    <label class="form-label"><i class="bi bi-database"></i> Base de données <span class="text-danger">*</span></label>
                                     <select name="frequence_sauvegarde_auto" class="form-select" required>
-                                        <option value="quotidienne" @selected($frequenceActuelle === 'quotidienne')>Quotidienne</option>
-                                        <option value="hebdomadaire" @selected($frequenceActuelle === 'hebdomadaire')>Hebdomadaire (chaque lundi)</option>
-                                        <option value="mensuelle" @selected($frequenceActuelle === 'mensuelle')>Mensuelle (le 1er du mois)</option>
-                                        <option value="annuelle" @selected($frequenceActuelle === 'annuelle')>Annuelle (le 1er janvier)</option>
+                                        @foreach ($frequences as $valeur => $libelle)
+                                            <option value="{{ $valeur }}" @selected($frequenceBase === $valeur)>{{ $libelle }}</option>
+                                        @endforeach
                                     </select>
-                                    <div class="form-text">Nécessite que le planificateur Laravel tourne réellement sur le serveur — sinon, seule la sauvegarde manuelle fonctionne.</div>
+                                    <div class="form-text">Légère et rapide : quotidienne conseillée (vers 1 h du matin).</div>
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">Nombre de sauvegardes à conserver <span class="text-danger">*</span></label>
+                                    <label class="form-label"><i class="bi bi-folder2-open"></i> Documents <span class="text-danger">*</span></label>
+                                    <select name="frequence_sauvegarde_documents" class="form-select" required>
+                                        @foreach ($frequences as $valeur => $libelle)
+                                            <option value="{{ $valeur }}" @selected($frequenceDocuments === $valeur)>{{ $libelle }}</option>
+                                        @endforeach
+                                    </select>
+                                    <div class="form-text">Plus lourde : hebdomadaire conseillée (vers 2 h du matin).</div>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">Nombre de sauvegardes à conserver, par type <span class="text-danger">*</span></label>
                                     <div class="input-group">
                                         <input type="number" name="retention_sauvegardes_nombre" class="form-control" min="1"
                                                value="{{ old('retention_sauvegardes_nombre', $parametres->retention_sauvegardes_nombre) }}" required>
-                                        <span class="input-group-text">sauvegardes</span>
+                                        <span class="input-group-text">par type</span>
                                     </div>
+                                    <div class="form-text">Les plus anciennes sont supprimées automatiquement, sauf les verrouillées et les importées.</div>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">Rappel « copie hors serveur » après <span class="text-danger">*</span></label>
+                                    <div class="input-group">
+                                        <input type="number" name="rappel_copie_externe_jours" class="form-control" min="0" max="365"
+                                               value="{{ old('rappel_copie_externe_jours', $parametres->rappelCopieExterneJoursEffectif()) }}" required>
+                                        <span class="input-group-text">jours</span>
+                                    </div>
+                                    <div class="form-text">Rappelle de télécharger une sauvegarde si aucune ne l'a été depuis ce délai. 0 = pas de rappel.</div>
                                 </div>
                                 <div class="col-12">
-                                    <label class="form-label">Chemin de l'exécutable mysqldump</label>
-                                    <input type="text" name="mysqldump_chemin" class="form-control" maxlength="255"
-                                           value="{{ old('mysqldump_chemin', $parametres->mysqldump_chemin) }}"
-                                           placeholder="ex. C:\laragon\bin\mysql\mysql-8.x\bin\mysqldump.exe">
-                                    <div class="form-text">Laissez vide pour utiliser "mysqldump" depuis le PATH système. À renseigner uniquement si la sauvegarde échoue avec un message "mysqldump introuvable". Sans effet en SQLite.</div>
+                                    <a class="small" data-bs-toggle="collapse" href="#optionMysqldump">Option avancée : utiliser mysqldump</a>
+                                    <div class="collapse {{ old('mysqldump_chemin', $parametres->mysqldump_chemin) ? 'show' : '' }} mt-2" id="optionMysqldump">
+                                        <input type="text" name="mysqldump_chemin" class="form-control" maxlength="255"
+                                               value="{{ old('mysqldump_chemin', $parametres->mysqldump_chemin) }}"
+                                               placeholder="ex. C:\laragon\bin\mysql\mysql-8.x\bin\mysqldump.exe">
+                                        <div class="form-text">Laissez vide (recommandé) : la plateforme exporte elle-même la base, sans programme externe. Si renseigné, mysqldump est essayé d'abord, avec repli automatique sur l'export intégré en cas d'échec.</div>
+                                    </div>
                                 </div>
                             </div>
                         </div>

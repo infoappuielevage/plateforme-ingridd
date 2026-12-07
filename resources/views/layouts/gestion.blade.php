@@ -296,6 +296,72 @@
                 </a>
             @endif
 
+            {{-- "Courrier & notes" — gestion des courriers (arrivée/départ)
+                 et des notes d'information, demande explicite du client
+                 ("pour la gestion des couriers je ne veux pas que sa soit
+                 relier au document de meme que pour les notes
+                 d'information"). Nouveau groupe dédié plutôt que
+                 "Secrétariat" (qui ne montre que des types de document
+                 épinglés avec dépôt de fichier, voir son commentaire
+                 ci-dessus) : ces trois écrans n'ont justement AUCUN document,
+                 donc ne peuvent plus y figurer — REMPLACE l'ancien
+                 fonctionnement "épinglé Secrétariat" des codes TypeDocument
+                 COURRIER/NOTE_INFORMATION (voir database/migrations/
+                 2026_11_03_000001_retirer_courrier_note_information_du_secretariat.php). --}}
+            @if (\App\Support\ResourceAccess::can('courriers_arrivee', 'view') || \App\Support\ResourceAccess::can('courriers_depart', 'view') || \App\Support\ResourceAccess::can('notes_information', 'view'))
+                <div class="sidebar-group-label">Courrier &amp; notes</div>
+
+                @if (\App\Support\ResourceAccess::can('courriers_arrivee', 'view'))
+                    <a href="{{ route('gestion.courriers-arrivee.index') }}" class="sidebar-link {{ request()->routeIs('gestion.courriers-arrivee.*') ? 'active' : '' }}" title="Courrier — Arrivée">
+                        <i class="bi bi-inbox-fill"></i><span class="sidebar-label">Courrier — Arrivée</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('courriers_depart', 'view'))
+                    <a href="{{ route('gestion.courriers-depart.index') }}" class="sidebar-link {{ request()->routeIs('gestion.courriers-depart.*') ? 'active' : '' }}" title="Courrier — Départ">
+                        <i class="bi bi-send-fill"></i><span class="sidebar-label">Courrier — Départ</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('notes_information', 'view'))
+                    <a href="{{ route('gestion.notes-information.index') }}" class="sidebar-link {{ request()->routeIs('gestion.notes-information.*') ? 'active' : '' }}" title="Notes d'information">
+                        <i class="bi bi-info-circle-fill"></i><span class="sidebar-label">Notes d'information</span>
+                    </a>
+                @endif
+            @endif
+
+            @foreach ($menuTypesDocuments as $groupe)
+                <a href="#sidebarMenu{{ $groupe['cle'] }}" class="sidebar-link sidebar-link-toggle {{ $groupe['actifType'] ? 'active' : '' }}"
+                   data-bs-toggle="collapse" role="button"
+                   aria-expanded="{{ $groupe['actifType'] ? 'true' : 'false' }}" aria-controls="sidebarMenu{{ $groupe['cle'] }}"
+                   title="{{ $groupe['libelle'] }}">
+                    <i class="bi {{ $groupe['icone'] }}"></i>
+                    <span class="sidebar-label">{{ $groupe['libelle'] }}</span>
+                    <i class="bi bi-chevron-down sidebar-chevron"></i>
+                </a>
+                <div class="collapse {{ $groupe['actifType'] ? 'show' : '' }}" id="sidebarMenu{{ $groupe['cle'] }}">
+                    @if ($groupe['urlType'])
+                        <a href="{{ $groupe['urlType'] }}" class="sidebar-link sidebar-sublink {{ $groupe['actifType'] && ! request()->filled('sous_type_document_id') ? 'active' : '' }}" title="Tous — {{ $groupe['libelle'] }}">
+                            <span class="sidebar-label">Tous</span>
+                        </a>
+                    @endif
+                    @foreach ($groupe['enfants'] as $enfant)
+                        <a href="{{ $enfant['url'] }}" class="sidebar-link sidebar-sublink {{ $enfant['actif'] ? 'active' : '' }}" title="{{ $enfant['libelle'] }}">
+                            <span class="sidebar-label">{{ $enfant['libelle'] }}</span>
+                        </a>
+                    @endforeach
+                </div>
+            @endforeach
+
+            @if ($elementsSecretariat->isNotEmpty())
+                <div class="sidebar-group-label">Secrétariat</div>
+                @foreach ($elementsSecretariat as $element)
+                    <a href="{{ $element['url'] }}" class="sidebar-link {{ $element['actif'] ? 'active' : '' }}" title="{{ $element['libelle'] }}">
+                        <i class="bi bi-journal-bookmark-fill"></i><span class="sidebar-label">{{ $element['libelle'] }}</span>
+                    </a>
+                @endforeach
+            @endif
+
             {{-- Finances — États financiers (demande explicite du client,
                  "intègre la gestion des États financières"), Gestion des
                  Recettes ("intègre la Gestion des Recette"), Gestion des
@@ -310,7 +376,7 @@
                  d'accueil respective (simple redirection) — évite un
                  aller-retour HTTP inutile pour le visiteur qui clique depuis
                  la sidebar. --}}
-            @if (\App\Support\ResourceAccess::can('etats_financiers', 'view') || \App\Support\ResourceAccess::can('recettes', 'view') || $premiereCategorieDepense || \App\Support\ResourceAccess::can('listes_finances_etudiants', 'view'))
+            @if (\App\Support\ResourceAccess::can('etats_financiers', 'view') || \App\Support\ResourceAccess::can('recettes', 'view') || $premiereCategorieDepense || \App\Support\ResourceAccess::can('listes_finances_etudiants', 'view') || \App\Support\ResourceAccess::can('releves_bancaires', 'view') || \App\Support\ResourceAccess::can('dossier_impots', 'view'))
                 <div class="sidebar-group-label">Finances</div>
 
                 @if (\App\Support\ResourceAccess::can('etats_financiers', 'view'))
@@ -334,6 +400,21 @@
                 @if (\App\Support\ResourceAccess::can('listes_finances_etudiants', 'view'))
                     <a href="{{ route('gestion.listes-finances-etudiants.index') }}" class="sidebar-link {{ request()->routeIs('gestion.listes-finances-etudiants.*') || $ressourceDocumentPrevisualise === 'listes_finances_etudiants' ? 'active' : '' }}" title="Liste des étudiants (finances)">
                         <i class="bi bi-people-fill"></i><span class="sidebar-label">Liste des étudiants (finances)</span>
+                    </a>
+                @endif
+
+                {{-- Comptabilité (07/12/2026) — Relevés bancaires et Dossier
+                     impôts (attestations + correspondances), voir
+                     ReleveBancaireController / ImpotDocumentController. --}}
+                @if (\App\Support\ResourceAccess::can('releves_bancaires', 'view'))
+                    <a href="{{ route('gestion.releves-bancaires.index') }}" class="sidebar-link {{ request()->routeIs('gestion.releves-bancaires.*') || $ressourceDocumentPrevisualise === 'releves_bancaires' ? 'active' : '' }}" title="Relevés bancaires">
+                        <i class="bi bi-bank"></i><span class="sidebar-label">Relevés bancaires</span>
+                    </a>
+                @endif
+
+                @if (\App\Support\ResourceAccess::can('dossier_impots', 'view'))
+                    <a href="{{ route('gestion.impots.index', ['volet' => 'attestations']) }}" class="sidebar-link {{ request()->routeIs('gestion.impots', 'gestion.impots.*') || $ressourceDocumentPrevisualise === 'dossier_impots' ? 'active' : '' }}" title="Dossier impôts">
+                        <i class="bi bi-receipt"></i><span class="sidebar-label">Dossier impôts</span>
                     </a>
                 @endif
             @endif
@@ -432,40 +513,6 @@
                 @if (\App\Support\ResourceAccess::can('attestations', 'view'))
                     <a href="{{ route('gestion.attestations.index') }}" class="sidebar-link {{ request()->routeIs('gestion.attestations.*') || $ressourceDocumentPrevisualise === 'attestations' ? 'active' : '' }}" title="Attestations">
                         <i class="bi bi-patch-check-fill"></i><span class="sidebar-label">Attestations</span>
-                    </a>
-                @endif
-            @endif
-
-            {{-- "Courrier & notes" — gestion des courriers (arrivée/départ)
-                 et des notes d'information, demande explicite du client
-                 ("pour la gestion des couriers je ne veux pas que sa soit
-                 relier au document de meme que pour les notes
-                 d'information"). Nouveau groupe dédié plutôt que
-                 "Secrétariat" (qui ne montre que des types de document
-                 épinglés avec dépôt de fichier, voir son commentaire
-                 ci-dessus) : ces trois écrans n'ont justement AUCUN document,
-                 donc ne peuvent plus y figurer — REMPLACE l'ancien
-                 fonctionnement "épinglé Secrétariat" des codes TypeDocument
-                 COURRIER/NOTE_INFORMATION (voir database/migrations/
-                 2026_11_03_000001_retirer_courrier_note_information_du_secretariat.php). --}}
-            @if (\App\Support\ResourceAccess::can('courriers_arrivee', 'view') || \App\Support\ResourceAccess::can('courriers_depart', 'view') || \App\Support\ResourceAccess::can('notes_information', 'view'))
-                <div class="sidebar-group-label">Courrier &amp; notes</div>
-
-                @if (\App\Support\ResourceAccess::can('courriers_arrivee', 'view'))
-                    <a href="{{ route('gestion.courriers-arrivee.index') }}" class="sidebar-link {{ request()->routeIs('gestion.courriers-arrivee.*') ? 'active' : '' }}" title="Courrier — Arrivée">
-                        <i class="bi bi-inbox-fill"></i><span class="sidebar-label">Courrier — Arrivée</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('courriers_depart', 'view'))
-                    <a href="{{ route('gestion.courriers-depart.index') }}" class="sidebar-link {{ request()->routeIs('gestion.courriers-depart.*') ? 'active' : '' }}" title="Courrier — Départ">
-                        <i class="bi bi-send-fill"></i><span class="sidebar-label">Courrier — Départ</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('notes_information', 'view'))
-                    <a href="{{ route('gestion.notes-information.index') }}" class="sidebar-link {{ request()->routeIs('gestion.notes-information.*') ? 'active' : '' }}" title="Notes d'information">
-                        <i class="bi bi-info-circle-fill"></i><span class="sidebar-label">Notes d'information</span>
                     </a>
                 @endif
             @endif
@@ -626,38 +673,6 @@
                 @endif
             @endif
 
-            @foreach ($menuTypesDocuments as $groupe)
-                <a href="#sidebarMenu{{ $groupe['cle'] }}" class="sidebar-link sidebar-link-toggle {{ $groupe['actifType'] ? 'active' : '' }}"
-                   data-bs-toggle="collapse" role="button"
-                   aria-expanded="{{ $groupe['actifType'] ? 'true' : 'false' }}" aria-controls="sidebarMenu{{ $groupe['cle'] }}"
-                   title="{{ $groupe['libelle'] }}">
-                    <i class="bi {{ $groupe['icone'] }}"></i>
-                    <span class="sidebar-label">{{ $groupe['libelle'] }}</span>
-                    <i class="bi bi-chevron-down sidebar-chevron"></i>
-                </a>
-                <div class="collapse {{ $groupe['actifType'] ? 'show' : '' }}" id="sidebarMenu{{ $groupe['cle'] }}">
-                    @if ($groupe['urlType'])
-                        <a href="{{ $groupe['urlType'] }}" class="sidebar-link sidebar-sublink {{ $groupe['actifType'] && ! request()->filled('sous_type_document_id') ? 'active' : '' }}" title="Tous — {{ $groupe['libelle'] }}">
-                            <span class="sidebar-label">Tous</span>
-                        </a>
-                    @endif
-                    @foreach ($groupe['enfants'] as $enfant)
-                        <a href="{{ $enfant['url'] }}" class="sidebar-link sidebar-sublink {{ $enfant['actif'] ? 'active' : '' }}" title="{{ $enfant['libelle'] }}">
-                            <span class="sidebar-label">{{ $enfant['libelle'] }}</span>
-                        </a>
-                    @endforeach
-                </div>
-            @endforeach
-
-            @if ($elementsSecretariat->isNotEmpty())
-                <div class="sidebar-group-label">Secrétariat</div>
-                @foreach ($elementsSecretariat as $element)
-                    <a href="{{ $element['url'] }}" class="sidebar-link {{ $element['actif'] ? 'active' : '' }}" title="{{ $element['libelle'] }}">
-                        <i class="bi bi-journal-bookmark-fill"></i><span class="sidebar-label">{{ $element['libelle'] }}</span>
-                    </a>
-                @endforeach
-            @endif
-
             @if ($elementsReferentiels->isNotEmpty())
                 <div class="sidebar-group-label">Référentiels</div>
                 @foreach ($elementsReferentiels as $ref)
@@ -684,12 +699,54 @@
                     <a href="{{ route('gestion.utilisateurs.index') }}" class="sidebar-link {{ request()->routeIs('gestion.utilisateurs.*') ? 'active' : '' }}" title="Utilisateurs">
                         <i class="bi bi-people-fill"></i><span class="sidebar-label">Utilisateurs</span>
                     </a>
-                    <a href="{{ route('gestion.sauvegardes.index') }}" class="sidebar-link {{ request()->routeIs('gestion.sauvegardes.*') ? 'active' : '' }}" title="Sauvegardes">
-                        <i class="bi bi-cloud-arrow-up-fill"></i><span class="sidebar-label">Sauvegardes</span>
+                    {{--
+                        Sous-menu "Système" — regroupe Sauvegardes, Corbeilles,
+                        Mode maintenance et Mises à jour (demande explicite du
+                        client : "réorganiser le menu Administration dans un
+                        sous-menu Système plus clair", les quatre écrans
+                        existaient avant à plat ici) — même principe de
+                        collapse que $sectionParametresActive ci-dessous
+                        (sidebar-link-toggle + sidebar-sublink). Toute future
+                        page "Système" (ex. Fichiers temporaires & cache)
+                        n'a qu'à ajouter une entrée à $sectionSystemeActive et
+                        un <a> sidebar-sublink dans ce même bloc.
+                    --}}
+                    @php
+                        $sectionSystemeActive = request()->routeIs('gestion.sauvegardes.*')
+                            || request()->routeIs('gestion.corbeilles.*')
+                            || request()->routeIs('gestion.maintenance.*')
+                            || request()->routeIs('gestion.mises-a-jour.*')
+                            || request()->routeIs('gestion.fichiers-temporaires.*')
+                            || request()->routeIs('gestion.donnees-demo.*');
+                    @endphp
+                    <a href="#sidebarMenuSysteme" class="sidebar-link sidebar-link-toggle {{ $sectionSystemeActive ? 'active' : '' }}"
+                       data-bs-toggle="collapse" role="button"
+                       aria-expanded="{{ $sectionSystemeActive ? 'true' : 'false' }}" aria-controls="sidebarMenuSysteme"
+                       title="Système">
+                        <i class="bi bi-hdd-stack-fill"></i>
+                        <span class="sidebar-label">Système</span>
+                        <i class="bi bi-chevron-down sidebar-chevron"></i>
                     </a>
-                    <a href="{{ route('gestion.corbeilles.index') }}" class="sidebar-link {{ request()->routeIs('gestion.corbeilles.*') ? 'active' : '' }}" title="Corbeilles">
-                        <i class="bi bi-trash3-fill"></i><span class="sidebar-label">Corbeilles</span>
-                    </a>
+                    <div class="collapse {{ $sectionSystemeActive ? 'show' : '' }}" id="sidebarMenuSysteme">
+                        <a href="{{ route('gestion.sauvegardes.index') }}" class="sidebar-link sidebar-sublink {{ request()->routeIs('gestion.sauvegardes.*') ? 'active' : '' }}" title="Sauvegardes">
+                            <span class="sidebar-label">Sauvegardes</span>
+                        </a>
+                        <a href="{{ route('gestion.corbeilles.index') }}" class="sidebar-link sidebar-sublink {{ request()->routeIs('gestion.corbeilles.*') ? 'active' : '' }}" title="Corbeilles">
+                            <span class="sidebar-label">Corbeilles</span>
+                        </a>
+                        <a href="{{ route('gestion.maintenance.index') }}" class="sidebar-link sidebar-sublink {{ request()->routeIs('gestion.maintenance.*') ? 'active' : '' }}" title="Mode maintenance">
+                            <span class="sidebar-label">Mode maintenance</span>
+                        </a>
+                        <a href="{{ route('gestion.mises-a-jour.index') }}" class="sidebar-link sidebar-sublink {{ request()->routeIs('gestion.mises-a-jour.*') ? 'active' : '' }}" title="Mises à jour">
+                            <span class="sidebar-label">Mises à jour</span>
+                        </a>
+                        <a href="{{ route('gestion.fichiers-temporaires.index') }}" class="sidebar-link sidebar-sublink {{ request()->routeIs('gestion.fichiers-temporaires.*') ? 'active' : '' }}" title="Fichiers temporaires &amp; cache">
+                            <span class="sidebar-label">Fichiers temporaires &amp; cache</span>
+                        </a>
+                        <a href="{{ route('gestion.donnees-demo.index') }}" class="sidebar-link sidebar-sublink {{ request()->routeIs('gestion.donnees-demo.*') ? 'active' : '' }}" title="Données de démonstration">
+                            <span class="sidebar-label">Données de démonstration</span>
+                        </a>
+                    </div>
 
                     {{--
                         Sous-menu "Paramètres" — demande explicite du client

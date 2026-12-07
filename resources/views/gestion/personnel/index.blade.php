@@ -13,6 +13,9 @@
     @php
         $peutMettreCorbeille = \App\Support\ResourceAccess::can('personnel', 'delete');
         $peutSupprimerDefinitivement = \App\Support\ResourceAccess::can('personnel', 'delete_definitif');
+        // Sélection groupée (demande explicite du client) — même principe
+        // que gestion/referentiels/index.blade.php.
+        $peutSupprimerPersonnel = $peutMettreCorbeille || $peutSupprimerDefinitivement;
     @endphp
     <div class="d-flex gap-2">
         @if ($corbeille)
@@ -76,11 +79,51 @@
     </form>
 </div>
 
+@if ($peutSupprimerPersonnel)
+    <form id="formSelectionPersonnel" method="POST" class="d-none">
+        @csrf
+    </form>
+
+    <div id="barreActionsGroupeesPersonnel" class="alert alert-secondary d-none align-items-center justify-content-between gap-2 mb-3">
+        <span><strong id="compteurSelectionPersonnel">0</strong> élément(s) sélectionné(s)</span>
+        <div class="d-flex gap-2">
+            @if (! $corbeille)
+                @if ($peutMettreCorbeille)
+                    <button type="submit" form="formSelectionPersonnel" formaction="{{ route('gestion.personnel.corbeille-groupee') }}"
+                            class="btn btn-sm btn-outline-danger"
+                            onclick="return confirm('Mettre les éléments sélectionnés à la corbeille ?');">
+                        <i class="bi bi-trash3"></i> Mettre à la corbeille
+                    </button>
+                @endif
+            @else
+                @if ($peutMettreCorbeille)
+                    <button type="submit" form="formSelectionPersonnel" formaction="{{ route('gestion.personnel.corbeille.restaurer-groupe') }}"
+                            class="btn btn-sm btn-outline-success">
+                        <i class="bi bi-arrow-counterclockwise"></i> Restaurer la sélection
+                    </button>
+                @endif
+                @if ($peutSupprimerDefinitivement)
+                    <button type="submit" form="formSelectionPersonnel" formaction="{{ route('gestion.personnel.corbeille.force-destroy-groupe') }}"
+                            class="btn btn-sm btn-outline-danger"
+                            onclick="return confirm('Supprimer définitivement les éléments sélectionnés, y compris leur compte de connexion le cas échéant ? Cette action est irréversible.');">
+                        <i class="bi bi-x-circle"></i> Supprimer définitivement
+                    </button>
+                @endif
+            @endif
+        </div>
+    </div>
+@endif
+
 <div class="card shadow-sm">
     <div class="table-responsive">
         <table class="table table-hover align-middle mb-0">
             <thead>
                 <tr>
+                    @if ($peutSupprimerPersonnel)
+                        <th style="width: 2rem;">
+                            <input type="checkbox" class="form-check-input" id="selectionnerTousPersonnel" title="Tout sélectionner">
+                        </th>
+                    @endif
                     <x-th-triable cle="nom" libelle="Nom et prénoms" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.personnel.index" :parametres="$corbeille ? ['corbeille' => 1] : []" />
                     <x-th-triable cle="fonction" libelle="Fonction" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.personnel.index" :parametres="$corbeille ? ['corbeille' => 1] : []" />
                     <th>Email</th>
@@ -92,6 +135,12 @@
             <tbody>
                 @forelse ($personnels as $item)
                     <tr>
+                        @if ($peutSupprimerPersonnel)
+                            <td>
+                                <input type="checkbox" class="form-check-input case-selection-personnel"
+                                       name="ids[]" value="{{ $item->id }}" form="formSelectionPersonnel">
+                            </td>
+                        @endif
                         <td>{{ $item->nomComplet() }}</td>
                         <td>{{ $item->fonction ?? '—' }}</td>
                         <td>{{ $item->email }}</td>
@@ -155,7 +204,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="6">
+                        <td colspan="{{ $peutSupprimerPersonnel ? 7 : 6 }}">
                             <div class="empty-state text-center py-5">
                                 <i class="bi bi-person-badge fs-1 text-muted"></i>
                                 <p class="text-muted mb-0">
@@ -199,4 +248,45 @@
             }
         })();
     </script>
+    @if ($peutSupprimerPersonnel)
+        {{-- Sélection groupée — même principe que gestion/referentiels/index.blade.php. --}}
+        <script>
+            (function () {
+                const casesLigne = document.querySelectorAll('.case-selection-personnel');
+                if (! casesLigne.length) return;
+
+                const caseTout = document.getElementById('selectionnerTousPersonnel');
+                const barre = document.getElementById('barreActionsGroupeesPersonnel');
+                const compteur = document.getElementById('compteurSelectionPersonnel');
+
+                function casesCochees() {
+                    return Array.from(casesLigne).filter(function (c) { return c.checked; });
+                }
+
+                function actualiserBarre() {
+                    const nombre = casesCochees().length;
+                    barre.classList.toggle('d-none', nombre === 0);
+                    barre.classList.toggle('d-flex', nombre > 0);
+                    compteur.textContent = nombre;
+                    if (caseTout) {
+                        caseTout.checked = nombre > 0 && nombre === casesLigne.length;
+                        caseTout.indeterminate = nombre > 0 && nombre < casesLigne.length;
+                    }
+                }
+
+                casesLigne.forEach(function (c) {
+                    c.addEventListener('change', actualiserBarre);
+                });
+
+                if (caseTout) {
+                    caseTout.addEventListener('change', function () {
+                        casesLigne.forEach(function (c) { c.checked = caseTout.checked; });
+                        actualiserBarre();
+                    });
+                }
+
+                actualiserBarre();
+            })();
+        </script>
+    @endif
 @endsection

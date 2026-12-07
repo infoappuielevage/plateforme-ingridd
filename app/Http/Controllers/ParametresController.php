@@ -7,6 +7,7 @@ use App\Models\Document;
 use App\Models\Parametre;
 use App\Models\User;
 use App\Support\TypesFichiers;
+use App\Support\VerrouillageMenu;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -58,6 +59,11 @@ class ParametresController extends Controller
         'historique' => 'Historique (audit)',
         'corbeille' => 'Purge automatique des corbeilles',
         'verrouillage' => 'Verrouillage des documents',
+        // Verrouillage de menu (générique) — demande explicite du client,
+        // voir le docblock de App\Support\VerrouillageMenu. Placé juste
+        // après "verrouillage" (documents) ci-dessus : concept voisin mais
+        // distinct, jamais fusionné (voir ce docblock pour pourquoi).
+        'menus' => 'Verrouillage des menus',
         'sauvegardes' => 'Sauvegardes automatiques',
         'mail' => 'Configuration mail (SMTP)',
     ];
@@ -80,6 +86,9 @@ class ParametresController extends Controller
             // requêtes COUNT supplémentaires, inutiles sur les 6 autres
             // sections) — voir statistiquesVerrouillage() ci-dessous.
             'statistiquesVerrouillage' => $section === 'verrouillage' ? $this->statistiquesVerrouillage() : null,
+            // Uniquement utile à la section "menus" — voir le @case
+            // correspondant dans la vue.
+            'ressourcesVerrouillables' => $section === 'menus' ? VerrouillageMenu::ressourcesVerrouillables() : null,
             'section' => $section,
         ]);
     }
@@ -158,6 +167,7 @@ class ParametresController extends Controller
             'historique' => $this->enregistrerHistorique($request, $parametres),
             'corbeille' => $this->enregistrerCorbeille($request, $parametres),
             'verrouillage' => $this->enregistrerVerrouillage($request, $parametres),
+            'menus' => $this->enregistrerMenus($request, $parametres),
             'sauvegardes' => $this->enregistrerSauvegardes($request, $parametres),
             'mail' => $this->enregistrerMail($request, $parametres),
         };
@@ -279,12 +289,37 @@ class ParametresController extends Controller
         $parametres->fill($donnees)->save();
     }
 
+    /**
+     * Voir App\Support\VerrouillageMenu — liste à cocher plutôt libre
+     * (checkboxes), aucune case cochée par défaut n'est une erreur de
+     * validation (laisser la liste entièrement vide revient simplement à ne
+     * rien verrouiller) : le champ est donc "nullable", pas "required".
+     * `in:` restreint aux seules clés réellement verrouillables (voir
+     * VerrouillageMenu::ressourcesVerrouillables()) — une valeur inconnue
+     * glissée dans la requête (formulaire modifié à la main) est rejetée
+     * plutôt que silencieusement acceptée.
+     */
+    protected function enregistrerMenus(Request $request, Parametre $parametres): void
+    {
+        $clesValides = array_keys(VerrouillageMenu::ressourcesVerrouillables());
+
+        $donnees = $request->validate([
+            'menus_verrouilles' => ['nullable', 'array'],
+            'menus_verrouilles.*' => ['string', 'in:'.implode(',', $clesValides)],
+        ]);
+
+        $parametres->fill(['menus_verrouilles' => $donnees['menus_verrouilles'] ?? []])->save();
+    }
+
     protected function enregistrerSauvegardes(Request $request, Parametre $parametres): void
     {
         $donnees = $request->validate([
             'frequence_sauvegarde_auto' => ['required', 'string', 'in:quotidienne,hebdomadaire,mensuelle,annuelle'],
             'retention_sauvegardes_nombre' => ['required', 'integer', 'min:1'],
             'mysqldump_chemin' => ['nullable', 'string', 'max:255'],
+            // Refonte des sauvegardes (07/12/2026).
+            'frequence_sauvegarde_documents' => ['nullable', 'string', 'in:quotidienne,hebdomadaire,mensuelle,annuelle'],
+            'rappel_copie_externe_jours' => ['nullable', 'integer', 'min:0', 'max:365'],
         ]);
 
         $parametres->fill($donnees)->save();

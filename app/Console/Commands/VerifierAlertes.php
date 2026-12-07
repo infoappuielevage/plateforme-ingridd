@@ -38,6 +38,7 @@ class VerifierAlertes extends Command
     {
         $this->verifierSauvegarde();
         $this->verifierEspaceDisque();
+        $this->verifierCopieExterne();
 
         return self::SUCCESS;
     }
@@ -94,6 +95,20 @@ class VerifierAlertes extends Command
      * (sans ce garde-fou, une alerte non résolue serait renvoyée chaque
      * jour par la planification).
      */
+    /**
+     * Refonte des sauvegardes (07/12/2026) : rappel de télécharger une
+     * sauvegarde pour la garder hors du serveur (voir
+     * App\Support\Sauvegardes\SuiviCopiesExternes).
+     */
+    protected function verifierCopieExterne(): void
+    {
+        $rappel = \App\Support\Sauvegardes\SuiviCopiesExternes::rappel();
+
+        if ($rappel !== null) {
+            $this->notifierAdmins(\App\Notifications\AlerteCopieExterneNotification::class, $rappel);
+        }
+    }
+
     protected function notifierAdmins(string $classeNotification, string $description): void
     {
         User::query()->where('role', User::ROLE_ADMIN)->get()->each(function (User $admin) use ($classeNotification, $description) {

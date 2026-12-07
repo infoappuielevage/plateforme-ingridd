@@ -13,6 +13,9 @@
     @php
         $peutMettreCorbeille = \App\Support\ResourceAccess::can('sessions_soutenance', 'delete');
         $peutSupprimerDefinitivement = \App\Support\ResourceAccess::can('sessions_soutenance', 'delete_definitif');
+        // Sélection groupée (demande explicite du client) — même principe
+        // que gestion/referentiels/index.blade.php.
+        $peutSupprimerSessionSoutenance = $peutMettreCorbeille || $peutSupprimerDefinitivement;
     @endphp
     <div class="d-flex gap-2">
         @if ($corbeille)
@@ -90,11 +93,51 @@
     });
 </script>
 
+@if ($peutSupprimerSessionSoutenance)
+    <form id="formSelectionSessionSoutenance" method="POST" class="d-none">
+        @csrf
+    </form>
+
+    <div id="barreActionsGroupeesSessionSoutenance" class="alert alert-secondary d-none align-items-center justify-content-between gap-2 mb-3">
+        <span><strong id="compteurSelectionSessionSoutenance">0</strong> élément(s) sélectionné(s)</span>
+        <div class="d-flex gap-2">
+            @if (! $corbeille)
+                @if ($peutMettreCorbeille)
+                    <button type="submit" form="formSelectionSessionSoutenance" formaction="{{ route('gestion.sessions-soutenance.corbeille-groupee') }}"
+                            class="btn btn-sm btn-outline-danger"
+                            onclick="return confirm('Mettre les éléments sélectionnés à la corbeille ?');">
+                        <i class="bi bi-trash3"></i> Mettre à la corbeille
+                    </button>
+                @endif
+            @else
+                @if ($peutMettreCorbeille)
+                    <button type="submit" form="formSelectionSessionSoutenance" formaction="{{ route('gestion.sessions-soutenance.corbeille.restaurer-groupe') }}"
+                            class="btn btn-sm btn-outline-success">
+                        <i class="bi bi-arrow-counterclockwise"></i> Restaurer la sélection
+                    </button>
+                @endif
+                @if ($peutSupprimerDefinitivement)
+                    <button type="submit" form="formSelectionSessionSoutenance" formaction="{{ route('gestion.sessions-soutenance.corbeille.force-destroy-groupe') }}"
+                            class="btn btn-sm btn-outline-danger"
+                            onclick="return confirm('Supprimer définitivement les éléments sélectionnés ? Cette action est irréversible.');">
+                        <i class="bi bi-x-circle"></i> Supprimer définitivement
+                    </button>
+                @endif
+            @endif
+        </div>
+    </div>
+@endif
+
 <div class="card shadow-sm">
     <div class="table-responsive">
         <table class="table table-hover align-middle mb-0">
             <thead>
                 <tr>
+                    @if ($peutSupprimerSessionSoutenance)
+                        <th style="width: 2rem;">
+                            <input type="checkbox" class="form-check-input" id="selectionnerTousSessionSoutenance" title="Tout sélectionner">
+                        </th>
+                    @endif
                     <x-th-triable cle="type" libelle="Type" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.sessions-soutenance.index" />
                     <x-th-triable cle="date_debut" libelle="Début" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.sessions-soutenance.index" />
                     <x-th-triable cle="date_fin" libelle="Fin" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.sessions-soutenance.index" />
@@ -107,6 +150,12 @@
             <tbody>
                 @forelse ($sessions as $session)
                     <tr>
+                        @if ($peutSupprimerSessionSoutenance)
+                            <td>
+                                <input type="checkbox" class="form-check-input case-selection-session-soutenance"
+                                       name="ids[]" value="{{ $session->id }}" form="formSelectionSessionSoutenance">
+                            </td>
+                        @endif
                         <td>
                             <span class="badge {{ $session->type === \App\Models\SessionSoutenance::TYPE_SPECIALE ? 'text-bg-warning' : 'text-bg-primary' }}">
                                 {{ $session->typeLibelle() }}
@@ -169,7 +218,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="7">
+                        <td colspan="{{ $peutSupprimerSessionSoutenance ? 8 : 7 }}">
                             <div class="empty-state text-center py-5">
                                 <i class="bi bi-calendar2-range fs-1 text-muted"></i>
                                 <p class="text-muted mb-0">
@@ -190,3 +239,47 @@
     @endif
 </div>
 @endsection
+
+@if ($peutSupprimerSessionSoutenance)
+    @section('scripts')
+        {{-- Sélection groupée — même principe que gestion/referentiels/index.blade.php. --}}
+        <script>
+            (function () {
+                const casesLigne = document.querySelectorAll('.case-selection-session-soutenance');
+                if (! casesLigne.length) return;
+
+                const caseTout = document.getElementById('selectionnerTousSessionSoutenance');
+                const barre = document.getElementById('barreActionsGroupeesSessionSoutenance');
+                const compteur = document.getElementById('compteurSelectionSessionSoutenance');
+
+                function casesCochees() {
+                    return Array.from(casesLigne).filter(function (c) { return c.checked; });
+                }
+
+                function actualiserBarre() {
+                    const nombre = casesCochees().length;
+                    barre.classList.toggle('d-none', nombre === 0);
+                    barre.classList.toggle('d-flex', nombre > 0);
+                    compteur.textContent = nombre;
+                    if (caseTout) {
+                        caseTout.checked = nombre > 0 && nombre === casesLigne.length;
+                        caseTout.indeterminate = nombre > 0 && nombre < casesLigne.length;
+                    }
+                }
+
+                casesLigne.forEach(function (c) {
+                    c.addEventListener('change', actualiserBarre);
+                });
+
+                if (caseTout) {
+                    caseTout.addEventListener('change', function () {
+                        casesLigne.forEach(function (c) { c.checked = caseTout.checked; });
+                        actualiserBarre();
+                    });
+                }
+
+                actualiserBarre();
+            })();
+        </script>
+    @endsection
+@endif

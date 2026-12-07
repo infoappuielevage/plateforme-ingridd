@@ -189,6 +189,103 @@ class TypeDepenseController extends Controller
     }
 
     /**
+     * Mise à la corbeille groupée (sélection multiple sur la liste) —
+     * demande explicite du client, même modèle que App\Http\Controllers\
+     * ReferentielController::mettreCorbeilleGroupee() : une ligne encore
+     * utilisée (voir destroy() ci-dessus) est IGNORÉE en silence plutôt que
+     * de faire échouer toute la sélection.
+     */
+    public function mettreCorbeilleGroupee(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_depenses', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $types = TypeDepense::query()->whereIn('id', $donnees['ids'])->get();
+
+        $mis = 0;
+        $ignores = 0;
+        foreach ($types as $type) {
+            $utilisee = $type->depenses()
+                ->where(fn ($q) => $q->whereNotNull('bordereau_document_id')->orWhereNotNull('excel_document_id'))
+                ->exists();
+
+            if ($utilisee) {
+                $ignores++;
+
+                continue;
+            }
+
+            $type->delete();
+            $mis++;
+        }
+
+        return back()->with('succes', $this->messageGroupe($mis, 'mis(e)(s) à la corbeille', $ignores));
+    }
+
+    /** Restauration groupée — même synchro que restore() ci-dessus (profite aux années académiques déjà créées). */
+    public function restaurerGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_depenses', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $types = TypeDepense::onlyTrashed()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($types as $type) {
+            $type->restore();
+            $type->synchroniserCasesRetroactives();
+        }
+
+        return back()->with('succes', $this->messageGroupe($types->count(), 'restauré(e)(s)'));
+    }
+
+    /**
+     * Suppression définitive groupée — même cascade que forceDestroy()
+     * ci-dessus (lignes App\Models\Depense forcément vides à ce stade, voir
+     * son docblock) : aucun garde-fou nécessaire.
+     */
+    public function forceDestroyGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_depenses', 'delete_definitif'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $types = TypeDepense::onlyTrashed()->with('depenses')->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($types as $type) {
+            foreach ($type->depenses as $depense) {
+                $depense->forceDelete();
+            }
+
+            $type->forceDelete();
+        }
+
+        return back()->with('succes', $this->messageGroupe($types->count(), 'supprimé(e)(s) définitivement'));
+    }
+
+    /** Message de retour générique des trois actions groupées ci-dessus. */
+    protected function messageGroupe(int $traites, string $action, int $ignores = 0): string
+    {
+        $message = "{$traites} élément(s) {$action}.";
+
+        if ($ignores > 0) {
+            $message .= " {$ignores} ignoré(s) car encore utilisé(s) par au moins un document déposé.";
+        }
+
+        return $message;
+    }
+
+    /**
      * Pendant de viderCorbeille() ci-dessus pour App\Console\Commands\
      * PurgerCorbeilles (purge automatique) : MÊME cascade (dépenses
      * rattachées), limitée aux catégories mises à la corbeille depuis plus

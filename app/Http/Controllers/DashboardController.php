@@ -186,6 +186,16 @@ class DashboardController extends Controller
         $derniereSauvegarde = null;
 
         if (Auth::user()?->role === User::ROLE_ADMIN) {
+            // Refonte des sauvegardes (07/12/2026) : sans tâche cron sur
+            // l'hébergement, une sauvegarde automatique en retard est lancée
+            // ici, en arrière-plan (après l'affichage de cette page) — voir
+            // ServiceSauvegarde::rattraperSiNecessaire(). Jamais bloquant.
+            try {
+                app(\App\Support\Sauvegardes\ServiceSauvegarde::class)->rattraperSiNecessaire();
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+
             $derniereSauvegarde = $this->derniereSauvegarde();
         }
 
@@ -563,6 +573,26 @@ class DashboardController extends Controller
                 'label' => 'Sauvegarde en retard',
                 'description' => 'Dernière sauvegarde : '.$derniereSauvegarde['valeur'],
                 'icone' => 'bi-cloud-arrow-up',
+                'lien' => route('gestion.sauvegardes.index'),
+            ];
+        }
+
+        // Données de démonstration (07/12/2026) : un administrateur dont le
+        // mot de passe est encore celui de l'installation (« password »).
+        if ($derniereSauvegarde && \App\Support\DonneesDemo::administrateursAvecMotDePasseParDefaut()->isNotEmpty()) {
+            $alertes[] = [
+                'label' => 'Mot de passe administrateur par défaut',
+                'description' => "Un compte administrateur utilise encore le mot de passe d'installation : changez-le.",
+                'icone' => 'bi-shield-exclamation',
+                'lien' => route('gestion.donnees-demo.index'),
+            ];
+        }
+
+        if ($derniereSauvegarde && ($rappel = \App\Support\Sauvegardes\SuiviCopiesExternes::rappel())) {
+            $alertes[] = [
+                'label' => 'Copie hors serveur à faire',
+                'description' => $rappel,
+                'icone' => 'bi-cloud-arrow-down',
                 'lien' => route('gestion.sauvegardes.index'),
             ];
         }

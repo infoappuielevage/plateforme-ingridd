@@ -3,140 +3,171 @@
 namespace Tests\Feature;
 
 use App\Models\Parametre;
+use App\Support\Sauvegardes\ArchiveSauvegarde;
+use App\Support\SauvegardesVerrouillees;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
+use ZipArchive;
 
 /**
- * App\Console\Commands\CreerSauvegarde — porte les tests de l'ancien tests/
- * Feature/SauvegardesTest.php qui portaient sur la COMMANDE elle-même
- * (indépendants de Filament, retiré) : la commande `ingridd:sauvegarde`
- * existait déjà avant Filament et continue de fonctionner à l'identique.
- *
- * Les 2 tests de l'ancien fichier qui passaient par Livewire::test(Sauvegardes)
- * (accès à l'écran, contrôle d'accès admin) sont, eux, couverts par tests/
- * Feature/SauvegardeControllerTest.php — seuls ceux-ci, propres à la commande,
- * sont repris ici pour ne pas perdre leur couverture en supprimant l'ancien
- * fichier (indépendamment de l'écran qui l'appelle, voir
- * SauvegardeController::store()).
+ * Commande `ingridd:sauvegarde` — reconstruite le 07/12/2026 sur
+ * App\Support\Sauvegardes\ServiceSauvegarde (export de la base en PHP,
+ * trois types, rétention par type, verrou partagé avec l'écran).
  */
 class CreerSauvegardeTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_la_commande_cree_une_archive_zip(): void
+    protected function setUp(): void
     {
+        parent::setUp();
+
         Storage::fake('sauvegardes');
+        Storage::fake('documents');
+    }
+
+    /** @return array<int, string> */
+    protected function archives(): array
+    {
+        return collect(Storage::disk('sauvegardes')->files())
+            ->filter(fn (string $f) => str_ends_with($f, '.zip'))
+            ->values()
+            ->all();
+    }
+
+    public function test_la_commande_cree_une_archive_complete_avec_base_documents_et_manifeste(): void
+    {
+        Storage::disk('documents')->put('uploads/rapport.pdf', '%PDF-1.4 test');
 
         $this->artisan('ingridd:sauvegarde')->assertSuccessful();
 
-        $archives = collect(Storage::disk('sauvegardes')->files())
-            ->filter(fn (string $f) => str_ends_with($f, '.zip'));
-
+        $archives = $this->archives();
         $this->assertCount(1, $archives);
+        $this->assertStringStartsWith('sauvegarde-complete-', $archives[0]);
+
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open(Storage::disk('sauvegardes')->path($archives[0])));
+        $this->assertNotFalse($zip->locateName(ArchiveSauvegarde::ENTREE_DUMP));
+        $this->assertNotFalse($zip->locateName('documents/uploads/rapport.pdf'));
+        $manifeste = json_decode($zip->getFromName(ArchiveSauvegarde::ENTREE_MANIFESTE), true);
+        $dump = $zip->getFromName(ArchiveSauvegarde::ENTREE_DUMP);
+        $zip->close();
+
+        $this->assertSame('complete', $manifeste['type']);
+        $this->assertSame(1, $manifeste['documents']['nombre']);
+        $this->assertSame('php', $manifeste['base']['moteur']);
+        $this->assertStringContainsString('CREATE TABLE', $dump);
+        $this->assertStringContainsString('`users`', $dump);
     }
 
-    /**
-     * Revue de sécurité demandée par le client : les fichiers de travail
-     * (archive en cours, dump mysqldump) passent désormais par un dossier
-     * privé sous storage/app/ (voir CreerSauvegarde::dossierTemporaire())
-     * plutôt que le dossier temp système, partagé par toute la machine — et
-     * doivent être nettoyés après coup, pas laissés traîner là non plus.
-     */
-    public function test_le_dossier_temporaire_prive_ne_garde_aucun_fichier_apres_une_sauvegarde_reussie(): void
+    public function test_la_table_des_sessions_nest_jamais_sauvegardee(): void
     {
-        Storage::fake('sauvegardes');
+        $this->artisan('ingridd:sauvegarde', ['--type' => 'base'])->assertSuccessful();
 
+        $zip = new ZipArchive;
+        $zip->open(Storage::disk('sauvegardes')->path($this->archives()[0]));
+        $dump = $zip->getFromName(ArchiveSauvegarde::ENTREE_DUMP);
+        $zip->close();
+
+        $this->assertStringNotContainsString('`sessions`', $dump);
+        $this->assertStringNotContainsString('`cache`', $dump);
+    }
+
+    public function test_une_sauvegarde_de_la_base_ne_contient_pas_les_documents(): void
+    {
+        Storage::disk('documents')->put('uploads/rapport.pdf', '%PDF-1.4 test');
+
+        $this->artisan('ingridd:sauvegarde', ['--type' => 'base'])->assertSuccessful();
+
+        $archive = $this->archives()[0];
+        $this->assertStringStartsWith('sauvegarde-base-', $archive);
+
+        $zip = new ZipArchive;
+        $zip->open(Storage::disk('sauvegardes')->path($archive));
+        $this->assertFalse($zip->locateName('documents/uploads/rapport.pdf'));
+        $zip->close();
+    }
+
+    public function test_une_sauvegarde_des_documents_ne_contient_pas_la_base(): void
+    {
+        Storage::disk('documents')->put('uploads/rapport.pdf', '%PDF-1.4 test');
+
+        $this->artisan('ingridd:sauvegarde', ['--type' => 'documents'])->assertSuccessful();
+
+        $zip = new ZipArchive;
+        $zip->open(Storage::disk('sauvegardes')->path($this->archives()[0]));
+        $this->assertFalse($zip->locateName(ArchiveSauvegarde::ENTREE_DUMP));
+        $this->assertNotFalse($zip->locateName('documents/uploads/rapport.pdf'));
+        $zip->close();
+    }
+
+    public function test_aucun_fichier_de_travail_ne_reste_apres_une_sauvegarde(): void
+    {
         $this->artisan('ingridd:sauvegarde')->assertSuccessful();
 
-        $dossier = storage_path('app/sauvegardes-tmp');
-        $this->assertDirectoryExists($dossier);
-        $this->assertSame([], glob($dossier.DIRECTORY_SEPARATOR.'*'));
+        $restes = collect(glob(Storage::disk('sauvegardes')->path('').'{.travail-*,*.partiel}', GLOB_BRACE) ?: []);
+
+        $this->assertCount(0, $restes);
     }
 
-    /**
-     * Auto-guérison (voir CreerSauvegarde::nettoyerDebrisAnciens()) : un
-     * fichier de travail laissé par une exécution précédente interrompue
-     * (plantage, coupure de courant, redémarrage en plein milieu...) ne
-     * doit pas s'accumuler indéfiniment dans ce dossier — la sauvegarde
-     * SUIVANTE qui tourne doit le balayer d'elle-même au démarrage.
-     */
-    public function test_un_reliquat_dune_execution_precedente_est_balaye_au_demarrage(): void
+    public function test_un_type_inconnu_est_refuse(): void
     {
-        Storage::fake('sauvegardes');
+        $this->artisan('ingridd:sauvegarde', ['--type' => 'tout'])->assertFailed();
 
-        $dossier = storage_path('app/sauvegardes-tmp');
-        if (! is_dir($dossier)) {
-            mkdir($dossier, 0755, true);
+        $this->assertCount(0, $this->archives());
+    }
+
+    public function test_la_purge_garde_le_nombre_demande_par_type_et_epargne_les_verrouillees_et_importees(): void
+    {
+        $dossier = Storage::disk('sauvegardes')->path('');
+
+        foreach (['sauvegarde-base-2026-01-01-000000-aaaaaa.zip', 'sauvegarde-base-2026-01-02-000000-bbbbbb.zip', 'sauvegarde-base-importee-2026-01-03-000000-cccccc.zip', 'sauvegarde-documents-2026-01-01-000000-dddddd.zip'] as $i => $nom) {
+            Storage::disk('sauvegardes')->put($nom, 'x');
+            touch($dossier.$nom, strtotime('2026-01-01') + $i * 3600);
         }
-        file_put_contents($dossier.DIRECTORY_SEPARATOR.'ingridd-sauvegardeABCDEF.tmp', 'reliquat dune ancienne execution');
+        SauvegardesVerrouillees::verrouiller('sauvegarde-base-2026-01-01-000000-aaaaaa.zip');
 
-        $this->artisan('ingridd:sauvegarde')->assertSuccessful();
+        $this->artisan('ingridd:sauvegarde', ['--type' => 'base', '--conserver' => 1])->assertSuccessful();
 
-        $this->assertSame([], glob($dossier.DIRECTORY_SEPARATOR.'*'));
+        $restantes = $this->archives();
+        // Verrouillée, importée et documents épargnées ; parmi les autres "base", seule la nouvelle reste.
+        $this->assertContains('sauvegarde-base-2026-01-01-000000-aaaaaa.zip', $restantes);
+        $this->assertContains('sauvegarde-base-importee-2026-01-03-000000-cccccc.zip', $restantes);
+        $this->assertContains('sauvegarde-documents-2026-01-01-000000-dddddd.zip', $restantes);
+        $this->assertNotContains('sauvegarde-base-2026-01-02-000000-bbbbbb.zip', $restantes);
+        $this->assertCount(4, $restantes);
     }
 
-    public function test_la_commande_purge_les_sauvegardes_au_dela_du_nombre_a_conserver(): void
+    public function test_un_chemin_mysqldump_renseigne_nempeche_pas_la_sauvegarde(): void
     {
-        Storage::fake('sauvegardes');
+        Parametre::actuel()->fill(['mysqldump_chemin' => '/chemin/qui/nexiste/pas/mysqldump'])->save();
 
-        $this->artisan('ingridd:sauvegarde', ['--conserver' => 2])->assertSuccessful();
-        $this->artisan('ingridd:sauvegarde', ['--conserver' => 2])->assertSuccessful();
-        $this->artisan('ingridd:sauvegarde', ['--conserver' => 2])->assertSuccessful();
-
-        $archives = collect(Storage::disk('sauvegardes')->files())
-            ->filter(fn (string $f) => str_ends_with($f, '.zip'));
-
-        $this->assertCount(2, $archives);
-    }
-
-    /**
-     * Régression : au passage de SQLite à MySQL, cette commande ne savait
-     * sauvegarder qu'un fichier .sqlite — sur MySQL, elle continuait
-     * silencieusement sans la base, en rapportant quand même un succès. Elle
-     * doit échouer clairement (FAILURE) si la base n'a pas pu être incluse,
-     * plutôt que de produire une archive incomplète en laissant croire à une
-     * sauvegarde réussie.
-     *
-     * Un chemin `mysqldump` volontairement inexistant rend l'échec
-     * déterministe, sans dépendre d'un vrai serveur MySQL disponible dans
-     * l'environnement de test.
-     */
-    public function test_la_commande_echoue_clairement_si_mysqldump_est_introuvable(): void
-    {
-        Storage::fake('sauvegardes');
-
-        Parametre::actuel()->fill([
-            'mysqldump_chemin' => '/chemin/qui/nexiste/pas/mysqldump',
-        ])->save();
-
-        // La connexion par défaut passe à "mysql" (comme en production) pour
-        // déclencher la branche mysqldump de la commande. Pas de vrai
-        // serveur MySQL dans l'environnement de test : on réutilise la
-        // connexion sqlite de test SOUS le nom "mysql" pour les requêtes
-        // Eloquent incidentes (Parametre::actuel(), appelée par la commande
-        // elle-même) — seul mysqldump, un vrai processus externe lancé avec
-        // un chemin volontairement inexistant, doit échouer ici.
+        // Base "mysql" simulée par la connexion sqlite de test (voir l'ancien
+        // test équivalent) : mysqldump échoue, le moteur PHP prend le relais.
         app('db')->extend('mysql', fn () => app('db')->connection('sqlite'));
         config(['database.default' => 'mysql']);
 
-        $this->artisan('ingridd:sauvegarde')->assertFailed();
+        $this->artisan('ingridd:sauvegarde', ['--type' => 'base'])->assertSuccessful();
 
-        $archives = collect(Storage::disk('sauvegardes')->files())
-            ->filter(fn (string $f) => str_ends_with($f, '.zip'));
-
-        $this->assertCount(0, $archives);
+        $this->assertCount(1, $this->archives());
     }
 
-    /**
-     * Filet de sécurité (voir CreerSauvegarde::handle()) : une erreur
-     * complètement inattendue (ici, le disque `sauvegardes` lui-même qui
-     * lève une exception à l'écriture) ne doit jamais remonter telle quelle
-     * — appelée depuis une requête web (SauvegardeController::store()), une
-     * exception non rattrapée y deviendrait une page d'erreur invisible pour
-     * l'utilisateur plutôt qu'un message clair.
-     */
-    public function test_une_exception_inattendue_est_rattrapee_et_journalisee(): void
+    public function test_une_operation_deja_en_cours_bloque_une_seconde_sauvegarde(): void
+    {
+        $etat = app(\App\Support\Sauvegardes\ServiceSauvegarde::class)->etat();
+        $etat->demarrer('sauvegarde', 'Test', null);
+
+        try {
+            $this->artisan('ingridd:sauvegarde', ['--type' => 'base'])->assertFailed();
+        } finally {
+            $etat->liberer();
+        }
+
+        $this->assertCount(0, $this->archives());
+    }
+
+    public function test_une_exception_inattendue_est_rattrapee(): void
     {
         Storage::shouldReceive('disk')
             ->with('sauvegardes')

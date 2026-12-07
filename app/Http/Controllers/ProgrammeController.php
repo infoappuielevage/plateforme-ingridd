@@ -207,6 +207,86 @@ class ProgrammeController extends Controller
             ->with('succes', $programmes->count().' programme(s) supprimé(s) définitivement.');
     }
 
+    /**
+     * Mise à la corbeille groupée (sélection multiple sur la liste) —
+     * demande explicite du client, même modèle que App\Http\Controllers\
+     * ReferentielController::mettreCorbeilleGroupee(). AUCUNE garde "encore
+     * utilisé" ici : même comportement que destroy() ci-dessus (cascade sur
+     * le curriculum et tous les modules/syllabus).
+     */
+    public function mettreCorbeilleGroupee(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('curricula', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $programmes = Programme::query()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($programmes as $programme) {
+            $programme->delete();
+            $this->mettreFichiersALaCorbeille($programme);
+        }
+
+        return redirect()->route('gestion.curricula.index')->with('succes', $this->messageGroupe($programmes->count(), 'mis(e)(s) à la corbeille'));
+    }
+
+    /** Restauration groupée — pendant de mettreCorbeilleGroupee() ci-dessus pour la corbeille. */
+    public function restaurerGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('curricula', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $programmes = Programme::onlyTrashed()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($programmes as $programme) {
+            $programme->restore();
+            $this->restaurerFichiers($programme);
+        }
+
+        return back()->with('succes', $this->messageGroupe($programmes->count(), 'restauré(e)(s)'));
+    }
+
+    /** Suppression définitive groupée — même cascade que forceDestroy()/viderCorbeille() ci-dessus. */
+    public function forceDestroyGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('curricula', 'delete_definitif'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $programmes = Programme::onlyTrashed()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($programmes as $programme) {
+            $this->supprimerFichiers($programme);
+            $programme->forceDelete();
+        }
+
+        return redirect()
+            ->route('gestion.curricula.index', ['corbeille' => 1])
+            ->with('succes', $this->messageGroupe($programmes->count(), 'supprimé(e)(s) définitivement'));
+    }
+
+    /** Message de retour générique des trois actions groupées ci-dessus — même principe que TypeContratController::messageGroupe(). */
+    protected function messageGroupe(int $traites, string $action, int $ignores = 0): string
+    {
+        $message = "{$traites} élément(s) {$action}.";
+
+        if ($ignores > 0) {
+            $message .= " {$ignores} ignoré(s).";
+        }
+
+        return $message;
+    }
+
     /** Pendant de viderCorbeille() pour App\Console\Commands\PurgerCorbeilles. */
     public function purgerAnciennes(int $jours): array
     {
@@ -235,14 +315,13 @@ class ProgrammeController extends Controller
 
         $parametres = \App\Models\Parametre::actuel();
         $tailleMaxKo = $parametres->taille_max_document_mo * 1024;
-        $mimesAutorises = TypesFichiers::mimesPour($parametres->types_fichiers_autorises);
 
         $donnees = $request->validate([
             'fichier' => [
                 'required',
                 'file',
                 'max:'.$tailleMaxKo,
-                Rule::when(! empty($mimesAutorises), ['mimetypes:'.implode(',', $mimesAutorises)]),
+                \App\Support\TypesFichiers::regle($parametres->types_fichiers_autorises),
             ],
         ]);
 

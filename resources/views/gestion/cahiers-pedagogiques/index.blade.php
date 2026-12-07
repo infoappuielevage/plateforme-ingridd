@@ -13,6 +13,9 @@
     @php
         $peutMettreCorbeille = \App\Support\ResourceAccess::can('cahiers_pedagogiques', 'delete');
         $peutSupprimerDefinitivement = \App\Support\ResourceAccess::can('cahiers_pedagogiques', 'delete_definitif');
+        // Sélection groupée (demande explicite du client) — même principe
+        // que gestion/referentiels/index.blade.php.
+        $peutSupprimerCahierPedagogique = $peutMettreCorbeille || $peutSupprimerDefinitivement;
     @endphp
     <div class="d-flex gap-2">
         @if ($corbeille)
@@ -48,11 +51,51 @@
     $peutModifier = \App\Support\ResourceAccess::can('cahiers_pedagogiques', 'edit');
 @endphp
 
+@if ($peutSupprimerCahierPedagogique)
+    <form id="formSelectionCahierPedagogique" method="POST" class="d-none">
+        @csrf
+    </form>
+
+    <div id="barreActionsGroupeesCahierPedagogique" class="alert alert-secondary d-none align-items-center justify-content-between gap-2 mb-3">
+        <span><strong id="compteurSelectionCahierPedagogique">0</strong> élément(s) sélectionné(s)</span>
+        <div class="d-flex gap-2">
+            @if (! $corbeille)
+                @if ($peutMettreCorbeille)
+                    <button type="submit" form="formSelectionCahierPedagogique" formaction="{{ route('gestion.cahiers-pedagogiques.corbeille-groupee') }}"
+                            class="btn btn-sm btn-outline-danger"
+                            onclick="return confirm('Mettre les éléments sélectionnés à la corbeille ?');">
+                        <i class="bi bi-trash3"></i> Mettre à la corbeille
+                    </button>
+                @endif
+            @else
+                @if ($peutMettreCorbeille)
+                    <button type="submit" form="formSelectionCahierPedagogique" formaction="{{ route('gestion.cahiers-pedagogiques.corbeille.restaurer-groupe') }}"
+                            class="btn btn-sm btn-outline-success">
+                        <i class="bi bi-arrow-counterclockwise"></i> Restaurer la sélection
+                    </button>
+                @endif
+                @if ($peutSupprimerDefinitivement)
+                    <button type="submit" form="formSelectionCahierPedagogique" formaction="{{ route('gestion.cahiers-pedagogiques.corbeille.force-destroy-groupe') }}"
+                            class="btn btn-sm btn-outline-danger"
+                            onclick="return confirm('Supprimer définitivement les éléments sélectionnés ? Cette action est irréversible.');">
+                        <i class="bi bi-x-circle"></i> Supprimer définitivement
+                    </button>
+                @endif
+            @endif
+        </div>
+    </div>
+@endif
+
 <div class="card shadow-sm">
     <div class="table-responsive">
         <table class="table table-hover align-middle mb-0">
             <thead>
                 <tr>
+                    @if ($peutSupprimerCahierPedagogique)
+                        <th style="width: 2rem;">
+                            <input type="checkbox" class="form-check-input" id="selectionnerTousCahierPedagogique" title="Tout sélectionner">
+                        </th>
+                    @endif
                     <x-th-triable cle="annee_academique" libelle="Année académique" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.cahiers-pedagogiques.index" />
                     <x-th-triable cle="niveau" libelle="Niveau" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.cahiers-pedagogiques.index" />
                     <x-th-triable cle="filiere" libelle="Filière" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.cahiers-pedagogiques.index" />
@@ -65,6 +108,12 @@
             <tbody>
                 @forelse ($cahiers as $cahier)
                     <tr>
+                        @if ($peutSupprimerCahierPedagogique)
+                            <td>
+                                <input type="checkbox" class="form-check-input case-selection-cahier-pedagogique"
+                                       name="ids[]" value="{{ $cahier->id }}" form="formSelectionCahierPedagogique">
+                            </td>
+                        @endif
                         <td>{{ $cahier->anneeAcademique?->libelle }}</td>
                         <td>{{ $cahier->niveau?->libelle }}</td>
                         <td>{{ $cahier->filiere?->libelle }}</td>
@@ -133,7 +182,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="7">
+                        <td colspan="{{ $peutSupprimerCahierPedagogique ? 8 : 7 }}">
                             <div class="empty-state text-center py-5">
                                 <i class="bi bi-journal-bookmark fs-1 text-muted"></i>
                                 <p class="text-muted mb-0">
@@ -154,3 +203,47 @@
     @endif
 </div>
 @endsection
+
+@if ($peutSupprimerCahierPedagogique)
+    @section('scripts')
+        {{-- Sélection groupée — même principe que gestion/referentiels/index.blade.php. --}}
+        <script>
+            (function () {
+                const casesLigne = document.querySelectorAll('.case-selection-cahier-pedagogique');
+                if (! casesLigne.length) return;
+
+                const caseTout = document.getElementById('selectionnerTousCahierPedagogique');
+                const barre = document.getElementById('barreActionsGroupeesCahierPedagogique');
+                const compteur = document.getElementById('compteurSelectionCahierPedagogique');
+
+                function casesCochees() {
+                    return Array.from(casesLigne).filter(function (c) { return c.checked; });
+                }
+
+                function actualiserBarre() {
+                    const nombre = casesCochees().length;
+                    barre.classList.toggle('d-none', nombre === 0);
+                    barre.classList.toggle('d-flex', nombre > 0);
+                    compteur.textContent = nombre;
+                    if (caseTout) {
+                        caseTout.checked = nombre > 0 && nombre === casesLigne.length;
+                        caseTout.indeterminate = nombre > 0 && nombre < casesLigne.length;
+                    }
+                }
+
+                casesLigne.forEach(function (c) {
+                    c.addEventListener('change', actualiserBarre);
+                });
+
+                if (caseTout) {
+                    caseTout.addEventListener('change', function () {
+                        casesLigne.forEach(function (c) { c.checked = caseTout.checked; });
+                        actualiserBarre();
+                    });
+                }
+
+                actualiserBarre();
+            })();
+        </script>
+    @endsection
+@endif

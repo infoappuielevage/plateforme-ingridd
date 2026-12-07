@@ -23,7 +23,17 @@
             <div class="row g-3">
                 <div class="col-md-6">
                     <label class="form-label">Année <span class="text-danger">*</span></label>
-                    <input type="number" name="annee" class="form-control" min="2000" max="{{ now()->year }}" value="{{ $v('annee') }}" required>
+                    {{--
+                        type="text" + inputmode/pattern plutôt que type="number"
+                        — demande explicite du client : les flèches natives
+                        d'incrément/décrément d'un champ number prêtaient à
+                        confusion sur une année (et il est impossible, en HTML
+                        natif, de retirer seulement la flèche "−" en gardant
+                        la "+"). La validation réelle (bornes 2000..année
+                        courante, format entier) reste entièrement côté
+                        serveur dans VisaPubliciteController, inchangée.
+                    --}}
+                    <input type="text" inputmode="numeric" pattern="[0-9]*" name="annee" class="form-control" maxlength="4" value="{{ $v('annee') }}" required>
                     <div class="form-text">Année civile (ex. 2023), pas une année académique — jusqu'à {{ now()->year }} inclus.</div>
                 </div>
                 <div class="col-12">

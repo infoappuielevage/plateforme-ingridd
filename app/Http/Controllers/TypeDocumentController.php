@@ -207,6 +207,95 @@ class TypeDocumentController extends Controller
     }
 
     /**
+     * Mise à la corbeille groupée (sélection multiple sur la liste) —
+     * demande explicite du client ("permettre de faire des sélections pour
+     * des actions sur les tableaux différents"), même modèle que
+     * App\Http\Controllers\ReferentielController::mettreCorbeilleGroupee() :
+     * une ligne encore utilisée (voir destroy() ci-dessus) est IGNORÉE en
+     * silence plutôt que de faire échouer toute la sélection.
+     */
+    public function mettreCorbeilleGroupee(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_documents', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $types = TypeDocument::query()->whereIn('id', $donnees['ids'])->get();
+
+        $mis = 0;
+        $ignores = 0;
+        foreach ($types as $type) {
+            if ($type->documents()->withTrashed()->exists()) {
+                $ignores++;
+
+                continue;
+            }
+
+            $type->delete();
+            $mis++;
+        }
+
+        return back()->with('succes', $this->messageGroupe($mis, 'mis(e)(s) à la corbeille', $ignores));
+    }
+
+    /** Restauration groupée — pendant de mettreCorbeilleGroupee() ci-dessus pour la corbeille. */
+    public function restaurerGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_documents', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $types = TypeDocument::onlyTrashed()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($types as $type) {
+            $type->restore();
+        }
+
+        return back()->with('succes', $this->messageGroupe($types->count(), 'restauré(e)(s)'));
+    }
+
+    /**
+     * Suppression définitive groupée — même raisonnement que forceDestroy()
+     * ci-dessus (aucun garde-fou : un type de document corbeillé n'est plus
+     * proposé à la saisie, voir le docblock de la classe).
+     */
+    public function forceDestroyGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('types_documents', 'delete_definitif'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $types = TypeDocument::onlyTrashed()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($types as $type) {
+            $type->forceDelete();
+        }
+
+        return back()->with('succes', $this->messageGroupe($types->count(), 'supprimé(e)(s) définitivement'));
+    }
+
+    /** Message de retour générique des trois actions groupées ci-dessus — "élément(s)" plutôt que "type(s)" pour rester correct même à zéro. */
+    protected function messageGroupe(int $traites, string $action, int $ignores = 0): string
+    {
+        $message = "{$traites} élément(s) {$action}.";
+
+        if ($ignores > 0) {
+            $message .= " {$ignores} ignoré(s) car encore utilisé(s) par au moins un document.";
+        }
+
+        return $message;
+    }
+
+    /**
      * Pendant de viderCorbeille() ci-dessus pour App\Console\Commands\
      * PurgerCorbeilles (purge automatique) : limitée aux types mis à la
      * corbeille depuis plus de $jours jours. Appelée depuis la console

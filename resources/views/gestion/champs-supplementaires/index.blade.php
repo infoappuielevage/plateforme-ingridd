@@ -20,6 +20,9 @@
         // QUE purger, sans jamais mettre lui-même à la corbeille.
         $peutMettreCorbeille = \App\Support\ResourceAccess::can('champs_supplementaires', 'delete');
         $peutSupprimerDefinitivement = \App\Support\ResourceAccess::can('champs_supplementaires', 'delete_definitif');
+        // Sélection groupée (demande explicite du client) — même principe
+        // que gestion/referentiels/index.blade.php.
+        $peutSupprimerChampSupplementaire = $peutMettreCorbeille || $peutSupprimerDefinitivement;
     @endphp
     <div class="d-flex gap-2">
         @if ($corbeille)
@@ -51,11 +54,51 @@
     </div>
 </div>
 
+@if ($peutSupprimerChampSupplementaire)
+    <form id="formSelectionChampSupplementaire" method="POST" class="d-none">
+        @csrf
+    </form>
+
+    <div id="barreActionsGroupeesChampSupplementaire" class="alert alert-secondary d-none align-items-center justify-content-between gap-2 mb-3">
+        <span><strong id="compteurSelectionChampSupplementaire">0</strong> élément(s) sélectionné(s)</span>
+        <div class="d-flex gap-2">
+            @if (! $corbeille)
+                @if ($peutMettreCorbeille)
+                    <button type="submit" form="formSelectionChampSupplementaire" formaction="{{ route('gestion.champs-supplementaires.corbeille-groupee') }}"
+                            class="btn btn-sm btn-outline-danger"
+                            onclick="return confirm('Mettre les éléments sélectionnés à la corbeille ?');">
+                        <i class="bi bi-trash3"></i> Mettre à la corbeille
+                    </button>
+                @endif
+            @else
+                @if ($peutMettreCorbeille)
+                    <button type="submit" form="formSelectionChampSupplementaire" formaction="{{ route('gestion.champs-supplementaires.corbeille.restaurer-groupe') }}"
+                            class="btn btn-sm btn-outline-success">
+                        <i class="bi bi-arrow-counterclockwise"></i> Restaurer la sélection
+                    </button>
+                @endif
+                @if ($peutSupprimerDefinitivement)
+                    <button type="submit" form="formSelectionChampSupplementaire" formaction="{{ route('gestion.champs-supplementaires.corbeille.force-destroy-groupe') }}"
+                            class="btn btn-sm btn-outline-danger"
+                            onclick="return confirm('Supprimer définitivement les éléments sélectionnés ? Cette action est irréversible.');">
+                        <i class="bi bi-x-circle"></i> Supprimer définitivement
+                    </button>
+                @endif
+            @endif
+        </div>
+    </div>
+@endif
+
 <div class="card shadow-sm">
     <div class="table-responsive">
         <table class="table table-hover align-middle mb-0">
             <thead>
                 <tr>
+                    @if ($peutSupprimerChampSupplementaire)
+                        <th style="width: 2rem;">
+                            <input type="checkbox" class="form-check-input" id="selectionnerTousChampSupplementaire" title="Tout sélectionner">
+                        </th>
+                    @endif
                     <x-th-triable cle="libelle" libelle="Libellé" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.champs-supplementaires.index" />
                     <x-th-triable cle="ordre" libelle="Ordre" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.champs-supplementaires.index" />
                     <x-th-triable cle="actif" libelle="Actif" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.champs-supplementaires.index" />
@@ -69,6 +112,12 @@
             <tbody>
                 @forelse ($champs as $champ)
                     <tr>
+                        @if ($peutSupprimerChampSupplementaire)
+                            <td>
+                                <input type="checkbox" class="form-check-input case-selection-champ-supplementaire"
+                                       name="ids[]" value="{{ $champ->id }}" form="formSelectionChampSupplementaire">
+                            </td>
+                        @endif
                         <td>{{ $champ->libelle }}</td>
                         <td class="text-muted small">{{ $champ->ordre }}</td>
                         <td>
@@ -125,7 +174,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="8">
+                        <td colspan="{{ $peutSupprimerChampSupplementaire ? 9 : 8 }}">
                             <div class="empty-state text-center py-5">
                                 <i class="bi bi-file-earmark-plus fs-1 text-muted"></i>
                                 <p class="text-muted mb-0">
@@ -146,3 +195,47 @@
     @endif
 </div>
 @endsection
+
+@if ($peutSupprimerChampSupplementaire)
+    @section('scripts')
+        {{-- Sélection groupée — même principe que gestion/referentiels/index.blade.php. --}}
+        <script>
+            (function () {
+                const casesLigne = document.querySelectorAll('.case-selection-champ-supplementaire');
+                if (! casesLigne.length) return;
+
+                const caseTout = document.getElementById('selectionnerTousChampSupplementaire');
+                const barre = document.getElementById('barreActionsGroupeesChampSupplementaire');
+                const compteur = document.getElementById('compteurSelectionChampSupplementaire');
+
+                function casesCochees() {
+                    return Array.from(casesLigne).filter(function (c) { return c.checked; });
+                }
+
+                function actualiserBarre() {
+                    const nombre = casesCochees().length;
+                    barre.classList.toggle('d-none', nombre === 0);
+                    barre.classList.toggle('d-flex', nombre > 0);
+                    compteur.textContent = nombre;
+                    if (caseTout) {
+                        caseTout.checked = nombre > 0 && nombre === casesLigne.length;
+                        caseTout.indeterminate = nombre > 0 && nombre < casesLigne.length;
+                    }
+                }
+
+                casesLigne.forEach(function (c) {
+                    c.addEventListener('change', actualiserBarre);
+                });
+
+                if (caseTout) {
+                    caseTout.addEventListener('change', function () {
+                        casesLigne.forEach(function (c) { c.checked = caseTout.checked; });
+                        actualiserBarre();
+                    });
+                }
+
+                actualiserBarre();
+            })();
+        </script>
+    @endsection
+@endif

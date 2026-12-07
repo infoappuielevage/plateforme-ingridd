@@ -1,0 +1,11 @@
+{
+    "operation": "sauvegarde",
+    "libelle": "Sauvegarde automatique (Base de données) — rattrapage",
+    "statut": "reussi",
+    "etape": null,
+    "debut": "2026-12-07T11:17:04+00:00",
+    "fin": "2026-12-07T11:17:07+00:00",
+    "message": "Sauvegarde automatique créée : sauvegarde-base-2026-12-07-111706-e8d121.zip.",
+    "fichier": "sauvegarde-base-2026-12-07-111706-e8d121.zip",
+    "par": "Automatique"
+}

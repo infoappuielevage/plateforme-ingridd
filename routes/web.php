@@ -26,8 +26,13 @@ use App\Http\Controllers\EnseignantController;
 use App\Http\Controllers\EtatFinancierController;
 use App\Http\Controllers\EtudiantController;
 use App\Http\Controllers\FicheRenseignementController;
+use App\Http\Controllers\FichiersTemporairesController;
+use App\Http\Controllers\DonneesDemoController;
 use App\Http\Controllers\ListeEtudiantController;
+use App\Http\Controllers\ImpotDocumentController;
 use App\Http\Controllers\ListeFinanceEtudiantController;
+use App\Http\Controllers\MaintenanceController;
+use App\Http\Controllers\MiseAJourController;
 use App\Http\Controllers\NoteInformationController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OstController;
@@ -41,6 +46,7 @@ use App\Http\Controllers\RapportIngriddController;
 use App\Http\Controllers\RecetteDossierController;
 use App\Http\Controllers\RecetteScolariteController;
 use App\Http\Controllers\ReferentielController;
+use App\Http\Controllers\ReleveBancaireController;
 use App\Http\Controllers\ReunionController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\SauvegardeController;
@@ -321,6 +327,10 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::delete('/{session}', [SessionSoutenanceController::class, 'destroy'])->name('destroy');
         Route::post('/{session}/restaurer', [SessionSoutenanceController::class, 'restore'])->name('restore');
         Route::delete('/{session}/definitivement', [SessionSoutenanceController::class, 'forceDestroy'])->name('force-destroy');
+        // Actions groupées — MÊME PRINCIPE que types-contrats.corbeille-groupee ci-dessus.
+        Route::post('/corbeille-groupee', [SessionSoutenanceController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [SessionSoutenanceController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [SessionSoutenanceController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
         Route::post('/{session}/programme', [SessionSoutenanceController::class, 'uploaderProgramme'])->name('programme.store');
         Route::delete('/{session}/programme', [SessionSoutenanceController::class, 'supprimerProgramme'])->name('programme.destroy');
         Route::post('/{session}/liste-attestations', [SessionSoutenanceController::class, 'uploaderListeAttestations'])->name('liste-attestations.store');
@@ -432,6 +442,12 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::delete('/{personnel}', [PersonnelController::class, 'destroy'])->name('destroy');
         Route::post('/{personnel}/restaurer', [PersonnelController::class, 'restore'])->name('restore');
         Route::delete('/{personnel}/definitivement', [PersonnelController::class, 'forceDestroy'])->name('force-destroy');
+        // Actions groupées — MÊME PRINCIPE que types-contrats.corbeille-groupee
+        // ci-dessous (sélection multiple sur la liste, demande explicite du
+        // client).
+        Route::post('/corbeille-groupee', [PersonnelController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [PersonnelController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [PersonnelController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
         Route::post('/{personnel}/renvoyer-invitation', [PersonnelController::class, 'renvoyerInvitation'])->name('renvoyer-invitation');
         Route::post('/{personnel}/fichiers/{fichier}', [PersonnelController::class, 'uploaderFichier'])->name('fichiers.store');
         Route::delete('/{personnel}/fichiers/{fichier}', [PersonnelController::class, 'supprimerFichier'])->name('fichiers.destroy');
@@ -457,6 +473,10 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::delete('/{enseignant}', [EnseignantController::class, 'destroy'])->name('destroy');
         Route::post('/{enseignant}/restaurer', [EnseignantController::class, 'restore'])->name('restore');
         Route::delete('/{enseignant}/definitivement', [EnseignantController::class, 'forceDestroy'])->name('force-destroy');
+        // Actions groupées — MIROIR du groupe "personnel" ci-dessus.
+        Route::post('/corbeille-groupee', [EnseignantController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [EnseignantController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [EnseignantController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
         Route::post('/{enseignant}/fichiers/{fichier}', [EnseignantController::class, 'uploaderFichier'])->name('fichiers.store');
         Route::delete('/{enseignant}/fichiers/{fichier}', [EnseignantController::class, 'supprimerFichier'])->name('fichiers.destroy');
         // MIROIR du groupe "personnel" ci-dessus — voir EnseignantController::valider().
@@ -477,6 +497,13 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::delete('/{typePiecePersonnel}', [TypePiecePersonnelController::class, 'destroy'])->name('destroy');
         Route::post('/{id}/restaurer', [TypePiecePersonnelController::class, 'restore'])->name('restore');
         Route::delete('/{id}/definitivement', [TypePiecePersonnelController::class, 'forceDestroy'])->name('force-destroy');
+        // Actions groupées (sélection multiple) — MÊME PRINCIPE que
+        // documents.corbeille-groupee et consorts (voir plus haut) : demande
+        // explicite du client ("permettre de faire des sélections pour des
+        // actions sur les tableaux différents"), étendue à ce référentiel.
+        Route::post('/corbeille-groupee', [TypePiecePersonnelController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [TypePiecePersonnelController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [TypePiecePersonnelController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
     });
 
     Route::prefix('types-pieces-enseignant')->name('types-pieces-enseignant.')->group(function () {
@@ -489,6 +516,10 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::delete('/{typePieceEnseignant}', [TypePieceEnseignantController::class, 'destroy'])->name('destroy');
         Route::post('/{id}/restaurer', [TypePieceEnseignantController::class, 'restore'])->name('restore');
         Route::delete('/{id}/definitivement', [TypePieceEnseignantController::class, 'forceDestroy'])->name('force-destroy');
+        // Actions groupées — MÊME PRINCIPE que types-pieces-personnel.corbeille-groupee ci-dessus.
+        Route::post('/corbeille-groupee', [TypePieceEnseignantController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [TypePieceEnseignantController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [TypePieceEnseignantController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
     });
 
     // Référentiel des types de fiche de renseignement — voir le docblock de
@@ -505,6 +536,10 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::delete('/{typeFicheRenseignement}', [TypeFicheRenseignementController::class, 'destroy'])->name('destroy');
         Route::post('/{id}/restaurer', [TypeFicheRenseignementController::class, 'restore'])->name('restore');
         Route::delete('/{id}/definitivement', [TypeFicheRenseignementController::class, 'forceDestroy'])->name('force-destroy');
+        // Actions groupées — MÊME PRINCIPE que types-pieces-personnel.corbeille-groupee ci-dessus.
+        Route::post('/corbeille-groupee', [TypeFicheRenseignementController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [TypeFicheRenseignementController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [TypeFicheRenseignementController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
     });
 
     // Référentiel des types de document divers — voir le docblock de
@@ -522,6 +557,10 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::delete('/{typeAutreDocument}', [TypeAutreDocumentController::class, 'destroy'])->name('destroy');
         Route::post('/{id}/restaurer', [TypeAutreDocumentController::class, 'restore'])->name('restore');
         Route::delete('/{id}/definitivement', [TypeAutreDocumentController::class, 'forceDestroy'])->name('force-destroy');
+        // Actions groupées — MÊME PRINCIPE que types-pieces-personnel.corbeille-groupee ci-dessus.
+        Route::post('/corbeille-groupee', [TypeAutreDocumentController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [TypeAutreDocumentController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [TypeAutreDocumentController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
     });
 
     // "Document INGRIDD" (demande explicite du client, "comme pour les PV de
@@ -564,6 +603,10 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::delete('/{programme}', [ProgrammeController::class, 'destroy'])->name('destroy');
         Route::post('/{programme}/restaurer', [ProgrammeController::class, 'restore'])->name('restore');
         Route::delete('/{programme}/definitivement', [ProgrammeController::class, 'forceDestroy'])->name('force-destroy');
+        // Actions groupées — MÊME PRINCIPE que types-contrats.corbeille-groupee ci-dessus.
+        Route::post('/corbeille-groupee', [ProgrammeController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [ProgrammeController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [ProgrammeController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
         Route::post('/{programme}/curriculum', [ProgrammeController::class, 'uploaderCurriculum'])->name('curriculum.store');
         Route::delete('/{programme}/curriculum', [ProgrammeController::class, 'supprimerCurriculum'])->name('curriculum.destroy');
     });
@@ -580,6 +623,12 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::post('/{programme}/modules/{module}/restaurer', [SyllabusController::class, 'restore'])->name('modules.restore');
         Route::delete('/{programme}/modules/{module}/definitivement', [SyllabusController::class, 'forceDestroy'])->name('modules.force-destroy');
         Route::delete('/{programme}/corbeille/vider', [SyllabusController::class, 'viderCorbeille'])->name('corbeille.vider');
+        // Actions groupées — MÊME PRINCIPE que types-contrats.corbeille-groupee
+        // ci-dessus, bornées à CE programme (voir le docblock de
+        // SyllabusController::mettreCorbeilleGroupee()).
+        Route::post('/{programme}/modules-corbeille-groupee', [SyllabusController::class, 'mettreCorbeilleGroupee'])->name('modules.corbeille-groupee');
+        Route::post('/{programme}/modules-corbeille/restaurer-groupe', [SyllabusController::class, 'restaurerGroupe'])->name('modules.corbeille.restaurer-groupe');
+        Route::post('/{programme}/modules-corbeille/definitivement-groupe', [SyllabusController::class, 'forceDestroyGroupe'])->name('modules.corbeille.force-destroy-groupe');
         Route::post('/{programme}/modules/{module}/fichier', [SyllabusController::class, 'uploaderFichier'])->name('modules.fichier.store');
         Route::delete('/{programme}/modules/{module}/fichier', [SyllabusController::class, 'supprimerFichier'])->name('modules.fichier.destroy');
     });
@@ -687,6 +736,10 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::delete('/{cahierPedagogique}', [CahierPedagogiqueController::class, 'destroy'])->name('destroy');
         Route::post('/{cahierPedagogique}/restaurer', [CahierPedagogiqueController::class, 'restore'])->name('restore');
         Route::delete('/{cahierPedagogique}/definitivement', [CahierPedagogiqueController::class, 'forceDestroy'])->name('force-destroy');
+        // Actions groupées — MÊME PRINCIPE que types-contrats.corbeille-groupee ci-dessus.
+        Route::post('/corbeille-groupee', [CahierPedagogiqueController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [CahierPedagogiqueController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [CahierPedagogiqueController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
         Route::post('/{cahierPedagogique}/fichier', [CahierPedagogiqueController::class, 'uploaderFichier'])->name('fichier.store');
         Route::delete('/{cahierPedagogique}/fichier', [CahierPedagogiqueController::class, 'supprimerFichier'])->name('fichier.destroy');
     });
@@ -1115,8 +1168,55 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::delete('/{listeFinanceEtudiant}', [ListeFinanceEtudiantController::class, 'destroy'])->name('destroy');
         Route::post('/{listeFinanceEtudiant}/restaurer', [ListeFinanceEtudiantController::class, 'restore'])->name('restore');
         Route::delete('/{listeFinanceEtudiant}/definitivement', [ListeFinanceEtudiantController::class, 'forceDestroy'])->name('force-destroy');
+        // Actions groupées — MÊME PRINCIPE que types-contrats.corbeille-groupee ci-dessus.
+        Route::post('/corbeille-groupee', [ListeFinanceEtudiantController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [ListeFinanceEtudiantController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [ListeFinanceEtudiantController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
         Route::post('/{listeFinanceEtudiant}/fichiers', [ListeFinanceEtudiantController::class, 'ajouterFichier'])->name('fichiers.store');
         Route::delete('/{listeFinanceEtudiant}/fichiers/{fichier}', [ListeFinanceEtudiantController::class, 'supprimerFichier'])->name('fichiers.destroy');
+    });
+
+    // Finances > Relevés bancaires (07/12/2026) — par année civile,
+    // plusieurs relevés possibles par année. Voir ReleveBancaireController.
+    // Routes "corbeille" déclarées AVANT "/{releve}" (même principe que
+    // "sortie-etude" plus bas).
+    Route::prefix('releves-bancaires')->name('releves-bancaires.')->group(function () {
+        Route::get('/', [ReleveBancaireController::class, 'index'])->name('index');
+        Route::get('/creer', [ReleveBancaireController::class, 'create'])->name('create');
+        Route::post('/', [ReleveBancaireController::class, 'store'])->name('store');
+        Route::post('/corbeille-groupee', [ReleveBancaireController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [ReleveBancaireController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [ReleveBancaireController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
+        Route::delete('/corbeille/vider', [ReleveBancaireController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{releve}', [ReleveBancaireController::class, 'show'])->name('show');
+        Route::get('/{releve}/modifier', [ReleveBancaireController::class, 'edit'])->name('edit');
+        Route::put('/{releve}', [ReleveBancaireController::class, 'update'])->name('update');
+        Route::delete('/{releve}', [ReleveBancaireController::class, 'destroy'])->name('destroy');
+        Route::post('/{releve}/restaurer', [ReleveBancaireController::class, 'restore'])->name('restore');
+        Route::delete('/{releve}/definitivement', [ReleveBancaireController::class, 'forceDestroy'])->name('force-destroy');
+        Route::post('/{releve}/fichier', [ReleveBancaireController::class, 'uploaderFichier'])->name('fichier.store');
+        Route::delete('/{releve}/fichier', [ReleveBancaireController::class, 'supprimerFichier'])->name('fichier.destroy');
+    });
+
+    // Finances > Dossier impôts (07/12/2026) — deux volets, attestations et
+    // correspondances, par année civile. Voir ImpotDocumentController.
+    Route::get('/impots', fn () => redirect()->route('gestion.impots.index', ['volet' => 'attestations']))->name('impots');
+    Route::prefix('impots/{volet}')->name('impots.')->where(['volet' => 'attestations|correspondances'])->group(function () {
+        Route::get('/', [ImpotDocumentController::class, 'index'])->name('index');
+        Route::get('/creer', [ImpotDocumentController::class, 'create'])->name('create');
+        Route::post('/', [ImpotDocumentController::class, 'store'])->name('store');
+        Route::post('/corbeille-groupee', [ImpotDocumentController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [ImpotDocumentController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [ImpotDocumentController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
+        Route::delete('/corbeille/vider', [ImpotDocumentController::class, 'viderCorbeille'])->name('corbeille.vider');
+        Route::get('/{impot}', [ImpotDocumentController::class, 'show'])->name('show');
+        Route::get('/{impot}/modifier', [ImpotDocumentController::class, 'edit'])->name('edit');
+        Route::put('/{impot}', [ImpotDocumentController::class, 'update'])->name('update');
+        Route::delete('/{impot}', [ImpotDocumentController::class, 'destroy'])->name('destroy');
+        Route::post('/{impot}/restaurer', [ImpotDocumentController::class, 'restore'])->name('restore');
+        Route::delete('/{impot}/definitivement', [ImpotDocumentController::class, 'forceDestroy'])->name('force-destroy');
+        Route::post('/{impot}/fichier', [ImpotDocumentController::class, 'uploaderFichier'])->name('fichier.store');
+        Route::delete('/{impot}/fichier', [ImpotDocumentController::class, 'supprimerFichier'])->name('fichier.destroy');
     });
 
     // Référentiel des pièces attendues dans un dossier étudiant — voir le
@@ -1134,6 +1234,10 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::delete('/{typePieceEtudiant}', [TypePieceEtudiantController::class, 'destroy'])->name('destroy');
         Route::post('/{id}/restaurer', [TypePieceEtudiantController::class, 'restore'])->name('restore');
         Route::delete('/{id}/definitivement', [TypePieceEtudiantController::class, 'forceDestroy'])->name('force-destroy');
+        // Actions groupées — MÊME PRINCIPE que types-pieces-personnel.corbeille-groupee ci-dessus.
+        Route::post('/corbeille-groupee', [TypePieceEtudiantController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [TypePieceEtudiantController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [TypePieceEtudiantController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
     });
 
     // Référentiel des catégories de dépenses — voir le docblock de
@@ -1151,6 +1255,10 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::delete('/{typeDepense}', [TypeDepenseController::class, 'destroy'])->name('destroy');
         Route::post('/{id}/restaurer', [TypeDepenseController::class, 'restore'])->name('restore');
         Route::delete('/{id}/definitivement', [TypeDepenseController::class, 'forceDestroy'])->name('force-destroy');
+        // Actions groupées — MÊME PRINCIPE que types-pieces-personnel.corbeille-groupee ci-dessus.
+        Route::post('/corbeille-groupee', [TypeDepenseController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [TypeDepenseController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [TypeDepenseController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
     });
 
     // Gestion des congés — demande explicite du client ("FAIT un autre
@@ -1279,6 +1387,10 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::delete('/{typeContrat}', [TypeContratController::class, 'destroy'])->name('destroy');
         Route::post('/{id}/restaurer', [TypeContratController::class, 'restore'])->name('restore');
         Route::delete('/{id}/definitivement', [TypeContratController::class, 'forceDestroy'])->name('force-destroy');
+        // Actions groupées — MÊME PRINCIPE que types-pieces-personnel.corbeille-groupee ci-dessus.
+        Route::post('/corbeille-groupee', [TypeContratController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [TypeContratController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [TypeContratController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
     });
 
     // Une page par type de document "épinglé" (voir
@@ -1344,6 +1456,10 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         // implicite exclut les enregistrements corbeillés par défaut.
         Route::post('/{id}/restaurer', [TypeDocumentController::class, 'restore'])->name('restore');
         Route::delete('/{id}/definitivement', [TypeDocumentController::class, 'forceDestroy'])->name('force-destroy');
+        // Actions groupées — MÊME PRINCIPE que types-pieces-personnel.corbeille-groupee ci-dessus.
+        Route::post('/corbeille-groupee', [TypeDocumentController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [TypeDocumentController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [TypeDocumentController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
 
         // Sous-types — gérés directement sur la page de modification du type
         // parent (voir gestion/types-documents/form.blade.php), pas de liste
@@ -1374,6 +1490,10 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::delete('/{champSupplementaire}', [ChampSupplementaireController::class, 'destroy'])->name('destroy');
         Route::post('/{id}/restaurer', [ChampSupplementaireController::class, 'restore'])->name('restore');
         Route::delete('/{id}/definitivement', [ChampSupplementaireController::class, 'forceDestroy'])->name('force-destroy');
+        // Actions groupées — MÊME PRINCIPE que types-contrats.corbeille-groupee ci-dessus.
+        Route::post('/corbeille-groupee', [ChampSupplementaireController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/corbeille/restaurer-groupe', [ChampSupplementaireController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
+        Route::post('/corbeille/definitivement-groupe', [ChampSupplementaireController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
     });
 
     // Réglages de la plateforme — une seule ligne en base, réservée en dur au
@@ -1397,13 +1517,73 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         // SauvegardeController::storeProjet() et de App\Console\Commands\
         // CreerSauvegardeProjet.
         Route::post('/projet', [SauvegardeController::class, 'storeProjet'])->name('store-projet');
+        // Refonte du 07/12/2026 : suivi de l'opération en arrière-plan,
+        // import d'une sauvegarde depuis l'ordinateur, vérification d'une
+        // archive (voir le docblock de SauvegardeController).
+        Route::get('/etat', [SauvegardeController::class, 'etat'])->name('etat');
+        Route::post('/importer', [SauvegardeController::class, 'importer'])->name('importer');
+        Route::post('/{nom}/verifier', [SauvegardeController::class, 'verifier'])->name('verifier');
         Route::delete('/{nom}', [SauvegardeController::class, 'destroy'])->name('destroy');
+        // Restauration (base de données UNIQUEMENT, jamais les documents —
+        // voir le docblock de SauvegardeController::restaurer()) et
+        // verrouillage contre la suppression (voir App\Support\
+        // SauvegardesVerrouillees) — demandes explicites du client.
+        Route::post('/{nom}/restaurer', [SauvegardeController::class, 'restaurer'])->name('restaurer');
+        Route::post('/{nom}/verrouiller', [SauvegardeController::class, 'verrouiller'])->name('verrouiller');
+        Route::post('/{nom}/deverrouiller', [SauvegardeController::class, 'deverrouiller'])->name('deverrouiller');
     });
 
     // Corbeilles — vue d'ensemble de toutes les corbeilles de l'application
     // (voir le docblock de App\Http\Controllers\CorbeilleGlobaleController).
     Route::prefix('corbeilles')->name('corbeilles.')->group(function () {
         Route::get('/', [CorbeilleGlobaleController::class, 'index'])->name('index');
+        // Actions groupées multi-écrans — demande explicite du client, voir
+        // le docblock de CorbeilleGlobaleController::viderSelection()/
+        // restaurerSelection().
+        Route::post('/vider-selection', [CorbeilleGlobaleController::class, 'viderSelection'])->name('vider-selection');
+        Route::post('/restaurer-selection', [CorbeilleGlobaleController::class, 'restaurerSelection'])->name('restaurer-selection');
+    });
+
+    // Mode maintenance — demande explicite du client ("également une
+    // option maintenance"), à activer avant une mise à jour de
+    // l'application (voir Administration > Mises à jour, ci-dessous) ou
+    // toute autre intervention technique — réservé en dur au rôle admin,
+    // comme Sauvegardes/Corbeilles ci-dessus (voir le docblock de
+    // App\Http\Controllers\MaintenanceController).
+    Route::prefix('maintenance')->name('maintenance.')->group(function () {
+        Route::get('/', [MaintenanceController::class, 'index'])->name('index');
+        Route::post('/activer', [MaintenanceController::class, 'activer'])->name('activer');
+        Route::post('/desactiver', [MaintenanceController::class, 'desactiver'])->name('desactiver');
+    });
+
+    // Mises à jour de l'application — demande explicite du client
+    // ("mise à jour de l'application elle-même"), réservé en dur au
+    // rôle admin, comme Sauvegardes/Corbeilles/Mode maintenance
+    // ci-dessus (voir le docblock de App\Http\Controllers\
+    // MiseAJourController).
+    Route::prefix('mises-a-jour')->name('mises-a-jour.')->group(function () {
+        Route::get('/', [MiseAJourController::class, 'index'])->name('index');
+        Route::post('/', [MiseAJourController::class, 'appliquer'])->name('appliquer');
+    });
+
+    // Fichiers temporaires & cache — demande explicite du client ("intégrer
+    // la gestion des fichiers temporaires, le nettoyage du cache"), réservé
+    // en dur au rôle admin, comme Sauvegardes/Corbeilles/Mode maintenance/
+    // Mises à jour ci-dessus (voir le docblock de App\Http\Controllers\
+    // FichiersTemporairesController).
+    Route::prefix('fichiers-temporaires')->name('fichiers-temporaires.')->group(function () {
+        Route::get('/', [FichiersTemporairesController::class, 'index'])->name('index');
+        Route::post('/vider-cache', [FichiersTemporairesController::class, 'viderCache'])->name('vider-cache');
+        Route::post('/nettoyer', [FichiersTemporairesController::class, 'nettoyerFichiersTemporaires'])->name('nettoyer');
+    });
+
+    // Données de démonstration — repérage et nettoyage, réservé en dur au
+    // rôle admin (voir le docblock de App\Http\Controllers\DonneesDemoController).
+    Route::prefix('donnees-demo')->name('donnees-demo.')->group(function () {
+        Route::get('/', [DonneesDemoController::class, 'index'])->name('index');
+        Route::post('/contenus', [DonneesDemoController::class, 'supprimerContenus'])->name('contenus');
+        Route::post('/comptes', [DonneesDemoController::class, 'neutraliserComptes'])->name('comptes');
+        Route::post('/sauvegardes', [DonneesDemoController::class, 'supprimerSauvegardes'])->name('sauvegardes');
     });
 
     // Rôles & permissions — réservé en dur au rôle admin (voir le docblock de
@@ -1415,6 +1595,10 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::get('/{role}/modifier', [RoleController::class, 'edit'])->name('edit');
         Route::put('/{role}', [RoleController::class, 'update'])->name('update');
         Route::delete('/{role}', [RoleController::class, 'destroy'])->name('destroy');
+        // Suppression groupée — demande explicite du client, même principe
+        // que les actions groupées des autres écrans (pas de corbeille ici,
+        // voir le docblock de RoleController::supprimerGroupe()).
+        Route::post('/supprimer-groupe', [RoleController::class, 'supprimerGroupe'])->name('supprimer-groupe');
     });
 
     // Utilisateurs — réservé en dur au rôle admin (voir le docblock de
@@ -1431,6 +1615,10 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         // basculerBlocage() et reinitialiserMotDePasse().
         Route::post('/{utilisateur}/bloquer', [UserController::class, 'basculerBlocage'])->name('bloquer');
         Route::post('/{utilisateur}/reinitialiser-mot-de-passe', [UserController::class, 'reinitialiserMotDePasse'])->name('reinitialiser-mot-de-passe');
+        // Suppression groupée — demande explicite du client, même principe
+        // que les actions groupées des autres écrans (pas de corbeille ici,
+        // voir le docblock de UserController::supprimerGroupe()).
+        Route::post('/supprimer-groupe', [UserController::class, 'supprimerGroupe'])->name('supprimer-groupe');
     });
 });
 
@@ -1554,16 +1742,9 @@ Route::middleware(['web', 'auth'])
 | contient l'intégralité de la base de données et de tous les documents.
 */
 Route::middleware(['web', 'auth'])
-    ->get('/sauvegardes/{nom}/telecharger', function (string $nom): StreamedResponse {
-        abort_unless(Auth::user()?->role === User::ROLE_ADMIN, 403);
-
-        // `$nom` vient de l'URL : jamais de confiance avant de le passer à
-        // Storage — un chemin contenant "/" ou "\" ne peut être qu'une
-        // tentative de sortir du disque `sauvegardes`.
-        abort_if(str_contains($nom, '/') || str_contains($nom, '\\'), 403);
-
-        abort_unless(Storage::disk('sauvegardes')->exists($nom), 404);
-
-        return Storage::disk('sauvegardes')->download($nom);
-    })
+    // Refonte du 07/12/2026 : passe par SauvegardeController::telecharger(),
+    // qui note la date du téléchargement (rappel « copie hors serveur », voir
+    // App\Support\Sauvegardes\SuiviCopiesExternes) en plus des mêmes
+    // contrôles qu'avant (admin uniquement, nom sans chemin).
+    ->get('/sauvegardes/{nom}/telecharger', [SauvegardeController::class, 'telecharger'])
     ->name('sauvegardes.telecharger');

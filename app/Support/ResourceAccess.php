@@ -165,6 +165,11 @@ class ResourceAccess
         // 'types_depenses').
         'conges' => 'Gestion des congés',
         'types_conges' => 'Catégories de congés',
+        // Comptabilité (07/12/2026) — Relevés bancaires et Dossier impôts
+        // (attestations + correspondances), voir ReleveBancaireController et
+        // ImpotDocumentController.
+        'releves_bancaires' => 'Relevés bancaires',
+        'dossier_impots' => 'Dossier impôts',
         // Historique : toujours en lecture seule pour tout le monde, même
         // "admin" — seul le droit "Voir" a un effet ici (voir AuditLogResource).
         'audit_logs' => 'Historique (audit)',
@@ -271,6 +276,8 @@ class ResourceAccess
         'attestations' => 'bi-patch-check-fill',
         'listes_etudiants' => 'bi-people-fill',
         'conges' => 'bi-calendar2-x',
+        'releves_bancaires' => 'bi-bank',
+        'dossier_impots' => 'bi-receipt',
         'types_conges' => 'bi-calendar2-x',
         'audit_logs' => 'bi-clock-history',
         'verrouillage_documents' => 'bi-lock',

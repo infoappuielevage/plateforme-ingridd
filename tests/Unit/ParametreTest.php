@@ -109,4 +109,28 @@ class ParametreTest extends TestCase
 
         $this->assertSame($configOrigine, config('mail'));
     }
+
+    /** Refonte des sauvegardes (07/12/2026) : rythme propre aux documents, hebdomadaire par défaut. */
+    public function test_les_documents_sont_sauvegardes_le_lundi_par_defaut(): void
+    {
+        $parametre = new Parametre(['frequence_sauvegarde_documents' => null]);
+        $this->assertSame('hebdomadaire', $parametre->frequenceSauvegardeDocumentsEffective());
+
+        Carbon::setTestNow(Carbon::parse('2026-12-07')); // lundi
+        $this->assertTrue($parametre->doitSauvegarderDocumentsAujourdhui());
+
+        Carbon::setTestNow(Carbon::parse('2026-12-08'));
+        $this->assertFalse($parametre->doitSauvegarderDocumentsAujourdhui());
+
+        $parametre->frequence_sauvegarde_documents = 'quotidienne';
+        $this->assertTrue($parametre->doitSauvegarderDocumentsAujourdhui());
+
+        Carbon::setTestNow();
+    }
+
+    public function test_le_rappel_de_copie_externe_vaut_sept_jours_par_defaut(): void
+    {
+        $this->assertSame(7, (new Parametre(['rappel_copie_externe_jours' => null]))->rappelCopieExterneJoursEffectif());
+        $this->assertSame(0, (new Parametre(['rappel_copie_externe_jours' => 0]))->rappelCopieExterneJoursEffectif());
+    }
 }

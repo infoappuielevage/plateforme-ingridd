@@ -13,6 +13,9 @@
     @php
         $peutMettreCorbeille = \App\Support\ResourceAccess::can('types_fiches_renseignement', 'delete');
         $peutSupprimerDefinitivement = \App\Support\ResourceAccess::can('types_fiches_renseignement', 'delete_definitif');
+        // Sélection groupée (demande explicite du client) — même principe
+        // que gestion/referentiels/index.blade.php.
+        $peutSupprimerTypeFicheRenseignement = $peutMettreCorbeille || $peutSupprimerDefinitivement;
     @endphp
     <div class="d-flex gap-2">
         @if ($corbeille)
@@ -49,11 +52,51 @@
     </div>
 </div>
 
+@if ($peutSupprimerTypeFicheRenseignement)
+    <form id="formSelectionTypeFicheRenseignement" method="POST" class="d-none">
+        @csrf
+    </form>
+
+    <div id="barreActionsGroupeesTypeFicheRenseignement" class="alert alert-secondary d-none align-items-center justify-content-between gap-2 mb-3">
+        <span><strong id="compteurSelectionTypeFicheRenseignement">0</strong> élément(s) sélectionné(s)</span>
+        <div class="d-flex gap-2">
+            @if (! $corbeille)
+                @if ($peutMettreCorbeille)
+                    <button type="submit" form="formSelectionTypeFicheRenseignement" formaction="{{ route('gestion.types-fiche-renseignement.corbeille-groupee') }}"
+                            class="btn btn-sm btn-outline-danger"
+                            onclick="return confirm('Mettre les éléments sélectionnés à la corbeille ?');">
+                        <i class="bi bi-trash3"></i> Mettre à la corbeille
+                    </button>
+                @endif
+            @else
+                @if ($peutMettreCorbeille)
+                    <button type="submit" form="formSelectionTypeFicheRenseignement" formaction="{{ route('gestion.types-fiche-renseignement.corbeille.restaurer-groupe') }}"
+                            class="btn btn-sm btn-outline-success">
+                        <i class="bi bi-arrow-counterclockwise"></i> Restaurer la sélection
+                    </button>
+                @endif
+                @if ($peutSupprimerDefinitivement)
+                    <button type="submit" form="formSelectionTypeFicheRenseignement" formaction="{{ route('gestion.types-fiche-renseignement.corbeille.force-destroy-groupe') }}"
+                            class="btn btn-sm btn-outline-danger"
+                            onclick="return confirm('Supprimer définitivement les éléments sélectionnés ? Cette action est irréversible.');">
+                        <i class="bi bi-x-circle"></i> Supprimer définitivement
+                    </button>
+                @endif
+            @endif
+        </div>
+    </div>
+@endif
+
 <div class="card shadow-sm">
     <div class="table-responsive">
         <table class="table table-hover align-middle mb-0">
             <thead>
                 <tr>
+                    @if ($peutSupprimerTypeFicheRenseignement)
+                        <th style="width: 2rem;">
+                            <input type="checkbox" class="form-check-input" id="selectionnerTousTypeFicheRenseignement" title="Tout sélectionner">
+                        </th>
+                    @endif
                     <x-th-triable cle="code" libelle="Code" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.types-fiche-renseignement.index" />
                     <x-th-triable cle="libelle" libelle="Libellé" :tri-actuel="$triActuel" :direction-actuelle="$directionActuelle" route="gestion.types-fiche-renseignement.index" />
                     <th>Par filière</th>
@@ -65,6 +108,12 @@
             <tbody>
                 @forelse ($types as $type)
                     <tr>
+                        @if ($peutSupprimerTypeFicheRenseignement)
+                            <td>
+                                <input type="checkbox" class="form-check-input case-selection-type-fiche-renseignement"
+                                       name="ids[]" value="{{ $type->id }}" form="formSelectionTypeFicheRenseignement">
+                            </td>
+                        @endif
                         <td class="text-muted small">{{ $type->code }}</td>
                         <td>{{ $type->libelle }}</td>
                         <td>
@@ -125,7 +174,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="6">
+                        <td colspan="{{ $peutSupprimerTypeFicheRenseignement ? 7 : 6 }}">
                             <div class="empty-state text-center py-5">
                                 <i class="bi bi-folder2-open fs-1 text-muted"></i>
                                 <p class="text-muted mb-0">
@@ -146,3 +195,46 @@
     @endif
 </div>
 @endsection
+
+@if ($peutSupprimerTypeFicheRenseignement)
+    @section('scripts')
+        <script>
+            (function () {
+                const casesLigne = document.querySelectorAll('.case-selection-type-fiche-renseignement');
+                if (! casesLigne.length) return;
+
+                const caseTout = document.getElementById('selectionnerTousTypeFicheRenseignement');
+                const barre = document.getElementById('barreActionsGroupeesTypeFicheRenseignement');
+                const compteur = document.getElementById('compteurSelectionTypeFicheRenseignement');
+
+                function casesCochees() {
+                    return Array.from(casesLigne).filter(function (c) { return c.checked; });
+                }
+
+                function actualiserBarre() {
+                    const nombre = casesCochees().length;
+                    barre.classList.toggle('d-none', nombre === 0);
+                    barre.classList.toggle('d-flex', nombre > 0);
+                    compteur.textContent = nombre;
+                    if (caseTout) {
+                        caseTout.checked = nombre > 0 && nombre === casesLigne.length;
+                        caseTout.indeterminate = nombre > 0 && nombre < casesLigne.length;
+                    }
+                }
+
+                casesLigne.forEach(function (c) {
+                    c.addEventListener('change', actualiserBarre);
+                });
+
+                if (caseTout) {
+                    caseTout.addEventListener('change', function () {
+                        casesLigne.forEach(function (c) { c.checked = caseTout.checked; });
+                        actualiserBarre();
+                    });
+                }
+
+                actualiserBarre();
+            })();
+        </script>
+    @endsection
+@endif

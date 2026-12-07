@@ -200,6 +200,98 @@ class ChampSupplementaireController extends Controller
     }
 
     /**
+     * Mise à la corbeille groupée (sélection multiple sur la liste) —
+     * demande explicite du client, même modèle que App\Http\Controllers\
+     * ReferentielController::mettreCorbeilleGroupee() : un champ encore
+     * utilisé (voir destroy() ci-dessus) est IGNORÉ en silence plutôt que de
+     * faire échouer toute la sélection.
+     */
+    public function mettreCorbeilleGroupee(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('champs_supplementaires', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $champs = ChampSupplementaire::query()->whereIn('id', $donnees['ids'])->get();
+
+        $mis = 0;
+        $ignores = 0;
+        foreach ($champs as $champ) {
+            $encoreUtilise = $champ->fichiersPv()->whereNotNull('document_id')->exists()
+                || $champ->fichiersReleve()->whereNotNull('document_id')->exists()
+                || $champ->fichiersSoutenance()->whereNotNull('document_id')->exists();
+
+            if ($encoreUtilise) {
+                $ignores++;
+
+                continue;
+            }
+
+            $champ->delete();
+            $mis++;
+        }
+
+        return back()->with('succes', $this->messageGroupe($mis, 'mis(e)(s) à la corbeille', $ignores));
+    }
+
+    /** Restauration groupée — pendant de mettreCorbeilleGroupee() ci-dessus pour la corbeille, même resynchronisation que restore() ci-dessus. */
+    public function restaurerGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('champs_supplementaires', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $champs = ChampSupplementaire::onlyTrashed()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($champs as $champ) {
+            $champ->restore();
+            $this->synchroniserCasesRetroactives($champ);
+        }
+
+        return back()->with('succes', $this->messageGroupe($champs->count(), 'restauré(e)(s)'));
+    }
+
+    /**
+     * Suppression définitive groupée — AUCUN garde-fou, même raisonnement
+     * que forceDestroy()/viderCorbeille() ci-dessus.
+     */
+    public function forceDestroyGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('champs_supplementaires', 'delete_definitif'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $champs = ChampSupplementaire::onlyTrashed()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($champs as $champ) {
+            $champ->forceDelete();
+        }
+
+        return back()->with('succes', $this->messageGroupe($champs->count(), 'supprimé(e)(s) définitivement'));
+    }
+
+    /** Message de retour générique des trois actions groupées ci-dessus — même principe que TypeContratController::messageGroupe(). */
+    protected function messageGroupe(int $traites, string $action, int $ignores = 0): string
+    {
+        $message = "{$traites} élément(s) {$action}.";
+
+        if ($ignores > 0) {
+            $message .= " {$ignores} ignoré(s) car encore utilisé(s) par au moins un document déposé.";
+        }
+
+        return $message;
+    }
+
+    /**
      * Pendant de viderCorbeille() ci-dessus pour App\Console\Commands\
      * PurgerCorbeilles (purge automatique) : limitée aux champs mis à la
      * corbeille depuis plus de $jours jours. Appelée depuis la console

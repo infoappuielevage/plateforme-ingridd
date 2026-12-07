@@ -63,6 +63,9 @@ class PersonnelControllerTest extends TestCase
             'nom' => 'Sawadogo',
             'prenoms' => 'Awa',
             'email' => 'awa.sawadogo@ingridd.test',
+            // "aucun" est devenu le choix par défaut (demande du client) :
+            // ce test vise le cas "créer un compte en même temps".
+            'mode_compte' => 'nouveau',
             'role' => $roleGestionnaire->slug,
         ]);
 

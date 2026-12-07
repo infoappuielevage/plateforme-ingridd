@@ -230,6 +230,85 @@ class SessionSoutenanceController extends Controller
             ->with('succes', $sessions->count().' session(s) de soutenance supprimée(s) définitivement.');
     }
 
+    /**
+     * Mise à la corbeille groupée (sélection multiple sur la liste) —
+     * demande explicite du client, même modèle que App\Http\Controllers\
+     * ReferentielController::mettreCorbeilleGroupee(). AUCUNE garde "encore
+     * utilisé" ici : même comportement que destroy() ci-dessus.
+     */
+    public function mettreCorbeilleGroupee(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('sessions_soutenance', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $sessions = SessionSoutenance::query()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($sessions as $session) {
+            $session->delete();
+            $this->mettreFichiersALaCorbeille($session);
+        }
+
+        return redirect()->route('gestion.sessions-soutenance.index')->with('succes', $this->messageGroupe($sessions->count(), 'mise(s) à la corbeille'));
+    }
+
+    /** Restauration groupée — pendant de mettreCorbeilleGroupee() ci-dessus pour la corbeille. */
+    public function restaurerGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('sessions_soutenance', 'delete'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $sessions = SessionSoutenance::onlyTrashed()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($sessions as $session) {
+            $session->restore();
+            $this->restaurerFichiers($session);
+        }
+
+        return back()->with('succes', $this->messageGroupe($sessions->count(), 'restaurée(s)'));
+    }
+
+    /** Suppression définitive groupée — même cascade que forceDestroy()/viderCorbeille() ci-dessus. */
+    public function forceDestroyGroupe(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('sessions_soutenance', 'delete_definitif'), 403);
+
+        $donnees = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $sessions = SessionSoutenance::onlyTrashed()->whereIn('id', $donnees['ids'])->get();
+
+        foreach ($sessions as $session) {
+            $this->supprimerFichiersDefinitivement($session);
+            $session->forceDelete();
+        }
+
+        return redirect()
+            ->route('gestion.sessions-soutenance.index', ['corbeille' => 1])
+            ->with('succes', $this->messageGroupe($sessions->count(), 'supprimée(s) définitivement'));
+    }
+
+    /** Message de retour générique des trois actions groupées ci-dessus — même principe que TypeContratController::messageGroupe(). */
+    protected function messageGroupe(int $traites, string $action, int $ignores = 0): string
+    {
+        $message = "{$traites} élément(s) {$action}.";
+
+        if ($ignores > 0) {
+            $message .= " {$ignores} ignoré(s).";
+        }
+
+        return $message;
+    }
+
     /** Pendant de viderCorbeille() pour App\Console\Commands\PurgerCorbeilles — MÊME cascade, limitée aux sessions corbeillées depuis plus de $jours jours. */
     public function purgerAnciennes(int $jours): array
     {
@@ -317,14 +396,13 @@ class SessionSoutenanceController extends Controller
 
         $parametres = Parametre::actuel();
         $tailleMaxKo = $parametres->taille_max_document_mo * 1024;
-        $mimesAutorises = TypesFichiers::mimesPour($parametres->types_fichiers_autorises);
 
         $donnees = $request->validate([
             'fichier' => [
                 'required',
                 'file',
                 'max:'.$tailleMaxKo,
-                Rule::when(! empty($mimesAutorises), ['mimetypes:'.implode(',', $mimesAutorises)]),
+                \App\Support\TypesFichiers::regle($parametres->types_fichiers_autorises),
             ],
         ]);
 
