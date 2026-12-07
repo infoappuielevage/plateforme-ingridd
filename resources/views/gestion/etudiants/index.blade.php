@@ -1,11 +1,11 @@
 @extends('layouts.gestion')
 
-@section('title', 'Dossier étudiant')
+@section('title', 'Dossiers étudiants')
 
 @section('content')
 <div class="page-header-hero d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <div>
-        <h1 class="h3 mb-0">Dossier étudiant</h1>
+        <h1 class="h3 mb-0">Dossiers étudiants</h1>
         <p class="text-muted small mb-0">
             Un enregistrement par étudiant{{ $corbeille ? ' — corbeille' : '' }}.
         </p>

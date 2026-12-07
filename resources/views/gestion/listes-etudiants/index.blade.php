@@ -1,11 +1,11 @@
 @extends('layouts.gestion')
 
-@section('title', 'Liste des étudiants')
+@section('title', 'Listes de classe')
 
 @section('content')
 <div class="page-header-hero d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <div>
-        <h1 class="h3 mb-0">Liste des étudiants</h1>
+        <h1 class="h3 mb-0">Listes de classe</h1>
         <p class="text-muted small mb-0">Dépôt des listes, par filière et niveau, pour l'année académique choisie.</p>
     </div>
 </div>

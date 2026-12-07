@@ -179,7 +179,7 @@ class ParametresControllerTest extends TestCase
             ->put(route('gestion.parametres.update', ['section' => 'doctorat']), [
                 'nombre_annees_these_doctorat' => 4,
             ])
-            ->assertRedirect(route('gestion.parametres.index', ['section' => 'doctorat']));
+            ->assertRedirect(route('gestion.parametres.index', ['section' => 'scolarite']));
 
         $this->assertSame(4, Parametre::actuel()->nombre_annees_these_doctorat);
     }
@@ -194,7 +194,7 @@ class ParametresControllerTest extends TestCase
             ->put(route('gestion.parametres.update', ['section' => 'historique']), [
                 'retention_audit_jours' => 365,
             ])
-            ->assertRedirect(route('gestion.parametres.index', ['section' => 'historique']));
+            ->assertRedirect(route('gestion.parametres.index', ['section' => 'messagerie']));
 
         $this->assertSame(365, Parametre::actuel()->retention_audit_jours);
     }
@@ -252,7 +252,7 @@ class ParametresControllerTest extends TestCase
         // Récent, au-dessus des deux seuils : pas verrouillé du tout.
         Document::factory()->create(['annee_academique_id' => $recente->id]);
 
-        $reponse = $this->actingAs($admin)->get(route('gestion.parametres.index', ['section' => 'verrouillage']));
+        $reponse = $this->actingAs($admin)->get(route('gestion.parametres.index', ['section' => 'verrouillages']));
 
         $reponse->assertOk();
         $reponse->assertViewHas('statistiquesVerrouillage', [
@@ -270,7 +270,7 @@ class ParametresControllerTest extends TestCase
 
         Document::factory()->count(3)->create();
 
-        $reponse = $this->actingAs($admin)->get(route('gestion.parametres.index', ['section' => 'verrouillage']));
+        $reponse = $this->actingAs($admin)->get(route('gestion.parametres.index', ['section' => 'verrouillages']));
 
         $reponse->assertViewHas('statistiquesVerrouillage', [
             'total' => 3,
@@ -303,7 +303,7 @@ class ParametresControllerTest extends TestCase
                 'retention_sauvegardes_nombre' => 5,
                 'mysqldump_chemin' => 'C:\\laragon\\bin\\mysql\\mysql-8.0\\bin\\mysqldump.exe',
             ])
-            ->assertRedirect(route('gestion.parametres.index', ['section' => 'sauvegardes']));
+            ->assertRedirect(route('gestion.sauvegardes.index'));
 
         $this->assertSame('hebdomadaire', Parametre::actuel()->frequence_sauvegarde_auto);
     }
@@ -318,7 +318,7 @@ class ParametresControllerTest extends TestCase
                 'frequence_sauvegarde_auto' => 'annuelle',
                 'retention_sauvegardes_nombre' => 5,
             ])
-            ->assertRedirect(route('gestion.parametres.index', ['section' => 'sauvegardes']))
+            ->assertRedirect(route('gestion.sauvegardes.index'))
             ->assertSessionHasNoErrors();
 
         $this->assertSame('annuelle', Parametre::actuel()->frequence_sauvegarde_auto);
@@ -359,7 +359,7 @@ class ParametresControllerTest extends TestCase
                 'mail_from_address' => 'contact@ingridd.bf',
                 'mail_from_name' => 'INGRIDD Gestion Archives',
             ])
-            ->assertRedirect(route('gestion.parametres.index', ['section' => 'mail']))
+            ->assertRedirect(route('gestion.parametres.index', ['section' => 'messagerie']))
             ->assertSessionHasNoErrors();
 
         $parametres = Parametre::actuel();
@@ -396,7 +396,7 @@ class ParametresControllerTest extends TestCase
                 'mail_port' => 587,
                 // 'mail_password' volontairement absent.
             ])
-            ->assertRedirect(route('gestion.parametres.index', ['section' => 'mail']));
+            ->assertRedirect(route('gestion.parametres.index', ['section' => 'messagerie']));
 
         $this->assertSame('ancien-mot-de-passe', Parametre::actuel()->mail_password);
     }
@@ -411,5 +411,34 @@ class ParametresControllerTest extends TestCase
                 'mail_encryption' => 'starttls-exotique',
             ])
             ->assertSessionHasErrors('mail_encryption');
+    }
+
+    /** Réorganisation du 07/12/2026 : les anciennes adresses mènent à la page qui contient désormais leur formulaire. */
+    public function test_les_anciennes_adresses_de_sections_redirigent(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin)->get(route('gestion.parametres.index', ['section' => 'doctorat']))
+            ->assertRedirect(route('gestion.parametres.index', ['section' => 'scolarite']));
+        $this->actingAs($admin)->get(route('gestion.parametres.index', ['section' => 'menus']))
+            ->assertRedirect(route('gestion.parametres.index', ['section' => 'verrouillages']));
+        $this->actingAs($admin)->get(route('gestion.parametres.index', ['section' => 'sauvegardes']))
+            ->assertRedirect(route('gestion.sauvegardes.index'));
+        $this->actingAs($admin)->get(route('gestion.parametres.index', ['section' => 'corbeille']))
+            ->assertRedirect(route('gestion.corbeilles.index'));
+    }
+
+    public function test_les_reglages_des_sauvegardes_et_de_la_purge_saffichent_sur_leurs_ecrans(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('sauvegardes');
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin)->get(route('gestion.sauvegardes.index'))
+            ->assertOk()
+            ->assertSee('name="frequence_sauvegarde_documents"', false);
+
+        $this->actingAs($admin)->get(route('gestion.corbeilles.index'))
+            ->assertOk()
+            ->assertSee('name="purge_corbeille_jours"', false);
     }
 }

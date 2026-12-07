@@ -89,7 +89,7 @@ class ListeEtudiant extends Model
     {
         return collect([$this->filiere?->libelle, $this->niveau?->libelle, $this->anneeAcademique?->libelle])
             ->filter()
-            ->implode(' — ') ?: 'Liste des étudiants';
+            ->implode(' — ') ?: 'Liste de classe';
     }
 
     /**

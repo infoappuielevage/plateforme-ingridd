@@ -95,7 +95,7 @@ class PurgerCorbeilles extends Command
 {
     protected $signature = 'ingridd:purger-corbeilles';
 
-    protected $description = 'Supprime définitivement les éléments de la corbeille plus anciens que le réglage "Purge automatique" (Administration > Paramètres > Corbeilles)';
+    protected $description = 'Supprime définitivement les éléments de la corbeille plus anciens que le réglage "Purge automatique" (Administration > Système > Corbeilles (bouton Purge automatique))';
 
     public function handle(): int
     {
@@ -108,7 +108,7 @@ class PurgerCorbeilles extends Command
         // évite déjà ce cas via ->when(), mais cette commande reste prudente
         // même lancée manuellement (`php artisan ingridd:purger-corbeilles`).
         if ($jours === null) {
-            $this->info('Purge automatique désactivée : aucun nombre de jours n\'est renseigné dans Administration > Paramètres > Corbeilles.');
+            $this->info('Purge automatique désactivée : aucun nombre de jours n\'est renseigné dans Administration > Système > Corbeilles (bouton Purge automatique).');
 
             return self::SUCCESS;
         }
@@ -229,6 +229,10 @@ class PurgerCorbeilles extends Command
             // Comptabilité (07/12/2026).
             'Relevés bancaires' => fn () => app(ReleveBancaireController::class)->purgerAnciennes($jours),
             'Dossier impôts' => fn () => app(ImpotDocumentController::class)->purgerAnciennes($jours),
+            // Ajouts du 07/12/2026 (vérification complète des corbeilles).
+            'Dossiers personnel' => fn () => app(\App\Http\Controllers\PersonnelController::class)->purgerAnciennes($jours),
+            'Dossiers enseignants' => fn () => app(\App\Http\Controllers\EnseignantController::class)->purgerAnciennes($jours),
+            'Grades' => fn () => app(ReferentielController::class)->purgerAnciennes('grades', $jours),
         ];
 
         $supprimesTotal = 0;

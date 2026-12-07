@@ -89,11 +89,21 @@ class FichiersTemporairesController extends Controller
     {
         abort_unless(Auth::user()?->role === User::ROLE_ADMIN, 403);
 
-        $dossier = storage_path('app/sauvegardes-tmp');
+        // Jamais pendant une sauvegarde ou une restauration : ses fichiers
+        // de travail sont peut-être en cours d'utilisation.
+        if (app(\App\Support\Sauvegardes\ServiceSauvegarde::class)->etat()->operationEnCours()) {
+            return back()->withErrors([
+                'fichiers_temporaires' => 'Une sauvegarde ou une restauration est en cours : réessayez une fois terminée.',
+            ]);
+        }
+
         $nombreSupprimes = 0;
 
-        foreach (glob($dossier.DIRECTORY_SEPARATOR.'*') ?: [] as $chemin) {
-            if (is_file($chemin) && @unlink($chemin)) {
+        foreach ($this->fichiersTemporaires() as $chemin) {
+            if (is_dir($chemin)) {
+                \App\Support\Sauvegardes\ArchiveSauvegarde::supprimerDossier($chemin);
+                $nombreSupprimes += is_dir($chemin) ? 0 : 1;
+            } elseif (is_file($chemin) && @unlink($chemin)) {
                 $nombreSupprimes++;
             }
         }
@@ -122,18 +132,43 @@ class FichiersTemporairesController extends Controller
     /** @return array{nombre: int, taille: string} */
     protected function resumeFichiersTemporaires(): array
     {
-        $dossier = storage_path('app/sauvegardes-tmp');
         $nombre = 0;
         $octets = 0;
 
-        foreach (glob($dossier.DIRECTORY_SEPARATOR.'*') ?: [] as $chemin) {
-            if (is_file($chemin)) {
-                $nombre++;
-                $octets += filesize($chemin) ?: 0;
-            }
+        foreach ($this->fichiersTemporaires() as $chemin) {
+            $nombre++;
+            $octets += is_dir($chemin) ? $this->tailleDossier($chemin) : ((int) @filesize($chemin));
         }
 
         return ['nombre' => $nombre, 'taille' => Formatage::octets($octets)];
+    }
+
+    /**
+     * Restes d'opérations interrompues (refonte des sauvegardes, 07/12/2026) :
+     *  - storage/app/sauvegardes-tmp/* : ancien dossier de travail (encore
+     *    utilisé par la sauvegarde du projet) ;
+     *  - storage/app/sauvegardes/.travail-* et *.partiel : export de la base
+     *    et archive inachevés ;
+     *  - documents.restauration-* / documents.avant-restauration-* : dossiers
+     *    laissés par une restauration des documents interrompue.
+     *
+     * @return array<int, string> chemins (fichiers ou dossiers)
+     */
+    protected function fichiersTemporaires(): array
+    {
+        $service = app(\App\Support\Sauvegardes\ServiceSauvegarde::class);
+        $dossierSauvegardes = $service->dossier();
+        $documents = $service->dossierDocuments();
+
+        $chemins = array_merge(
+            array_filter(glob(storage_path('app/sauvegardes-tmp').DIRECTORY_SEPARATOR.'*') ?: [], 'is_file'),
+            glob($dossierSauvegardes.DIRECTORY_SEPARATOR.'.travail-*') ?: [],
+            glob($dossierSauvegardes.DIRECTORY_SEPARATOR.'*.partiel') ?: [],
+            array_filter(glob($documents.'.restauration-*') ?: [], 'is_dir'),
+            array_filter(glob($documents.'.avant-restauration-*') ?: [], 'is_dir'),
+        );
+
+        return array_values(array_unique($chemins));
     }
 
     protected function tailleDossier(string $dossier): int

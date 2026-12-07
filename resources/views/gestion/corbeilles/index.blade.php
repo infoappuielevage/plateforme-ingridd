@@ -25,17 +25,25 @@
 @section('content')
 <div class="page-header-hero d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <h1 class="h3 mb-0">Corbeilles</h1>
-    <span class="badge {{ $total > 0 ? 'text-bg-warning' : 'text-bg-success' }} fs-6">
-        {{ $total }} élément{{ $total > 1 ? 's' : '' }} au total
-    </span>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <span class="badge {{ $total > 0 ? 'text-bg-warning' : 'text-bg-success' }} fs-6">
+            {{ $total }} élément{{ $total > 1 ? 's' : '' }} au total
+        </span>
+        <x-bouton-aide cible="aideCorbeilles" />
+        <button type="button" class="btn btn-light btn-sm border" data-bs-toggle="collapse" data-bs-target="#reglagesCorbeilles">
+            <i class="bi bi-gear"></i> Purge automatique :
+            {{ $parametres->purge_corbeille_jours ? 'après '.$parametres->purge_corbeille_jours.' jours' : 'désactivée' }}
+        </button>
+    </div>
 </div>
 
-<div class="alert alert-info">
-    <i class="bi bi-info-circle"></i>
-    Cette page rassemble, pour chaque écran de l'application, ce qui se trouve actuellement à sa corbeille.
-    Cliquez sur une ligne pour ouvrir l'écran concerné, en mode corbeille, et restaurer ou supprimer définitivement.
-    Vous pouvez aussi cocher plusieurs écrans ci-dessous pour les vider ou les restaurer en une seule fois.
+<div class="collapse {{ $errors->has('purge_corbeille_jours') ? 'show' : '' }} mb-3" id="reglagesCorbeilles" style="max-width: 760px;">
+    @include('gestion.parametres._corbeille')
 </div>
+
+<x-aide-ecran id="aideCorbeilles">
+    <p class="mb-0">Cette page rassemble ce qui se trouve à la corbeille de chaque écran. Cliquez sur une ligne pour ouvrir l'écran concerné en mode corbeille (restaurer ou supprimer définitivement un élément), ou cochez plusieurs écrans pour les vider ou les restaurer en une fois. La <strong>purge automatique</strong> (bouton en haut) supprime définitivement, chaque jour, ce qui est à la corbeille depuis plus longtemps que le délai choisi.</p>
+</x-aide-ecran>
 
 <form id="formSelectionCorbeilles" method="POST" action="{{ route('gestion.corbeilles.vider-selection') }}">
     @csrf

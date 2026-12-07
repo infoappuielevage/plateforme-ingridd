@@ -138,6 +138,41 @@ h1.h3::after {
 .app-sidebar.is-collapsed .sidebar-sublink,
 .app-sidebar.is-collapsed .sidebar-link-toggle .sidebar-chevron { display: none; }
 
+/* Menu réorganisé par métier (07/12/2026) : groupes repliables, sous-liens
+   avec icône, filet vertical pour montrer l'appartenance au groupe, un
+   seul surlignage fort (la page ouverte) — le groupe qui la contient est
+   juste teinté. Libellés trop longs coupés avec « ... » (plus de barre de
+   défilement horizontale dans le menu). */
+.sidebar-nav { overflow-x: hidden; }
+.sidebar-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sidebar-link-toggle.active {
+    background: rgba(var(--bs-primary-rgb), 0.1);
+    color: var(--bs-primary);
+    box-shadow: none;
+}
+[data-bs-theme="dark"] .sidebar-link-toggle.active { color: #9cc3ea; }
+.sidebar-nav > .collapse,
+.sidebar-nav > .collapsing {
+    margin: 0 0 .35rem 1.05rem;
+    padding-left: .4rem;
+    border-left: 1px solid rgba(var(--bs-primary-rgb), 0.15);
+}
+.sidebar-nav > .collapse .sidebar-sublink,
+.sidebar-nav > .collapsing .sidebar-sublink { padding-left: .75rem; }
+.sidebar-sublink-icone { gap: .6rem; }
+.sidebar-sublink-icone i { font-size: .9rem; opacity: .8; }
+.sidebar-sublink.active i { opacity: 1; }
+.app-sidebar.is-collapsed .sidebar-nav > .collapse { margin: 0; padding: 0; border: 0; }
+
+.sidebar-filtre { position: relative; margin: .35rem 0 .2rem; }
+.sidebar-filtre > i {
+    position: absolute; left: .7rem; top: 50%; transform: translateY(-50%);
+    font-size: .8rem; color: #98a2b3; pointer-events: none;
+}
+.sidebar-filtre input { padding-left: 1.9rem; border-radius: 10px; font-size: .84rem; }
+.app-sidebar.is-collapsed .sidebar-filtre { display: none; }
+.sidebar-nav .filtre-cache { display: none !important; }
+
 /* Badge "messages non lus" sur le lien Messagerie de la sidebar (voir
    layouts/gestion.blade.php) — même principe que .notif-dot de la cloche de
    notifications, mais en ligne (margin-left: auto) plutôt qu'en position

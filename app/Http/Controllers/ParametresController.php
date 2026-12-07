@@ -55,22 +55,42 @@ class ParametresController extends Controller
     public const SECTIONS = [
         'identite' => "Identité de l'application",
         'fichiers' => 'Fichiers & uploads',
-        'doctorat' => 'Doctorat',
-        'historique' => 'Historique (audit)',
-        'corbeille' => 'Purge automatique des corbeilles',
-        'verrouillage' => 'Verrouillage des documents',
-        // Verrouillage de menu (générique) — demande explicite du client,
-        // voir le docblock de App\Support\VerrouillageMenu. Placé juste
-        // après "verrouillage" (documents) ci-dessus : concept voisin mais
-        // distinct, jamais fusionné (voir ce docblock pour pourquoi).
-        'menus' => 'Verrouillage des menus',
-        'sauvegardes' => 'Sauvegardes automatiques',
-        'mail' => 'Configuration mail (SMTP)',
+        // Réorganisation du 07/12/2026 (demande du client) : 5 pages au lieu
+        // de 9 — « Doctorat » devient « Scolarité » (prête pour les futurs
+        // réglages du suivi des étudiants), les deux verrouillages sont
+        // réunis, le serveur mail et la conservation de l'historique aussi.
+        'scolarite' => 'Scolarité',
+        'verrouillages' => 'Verrouillages',
+        'messagerie' => 'Messagerie & historique',
     ];
 
-    public function index(?string $section = null): View
+    /**
+     * Formulaires enregistrables (clé de update()) => où revenir après
+     * l'enregistrement : une page de SECTIONS, ou une route (réglages
+     * affichés sur l'écran qu'ils concernent : Sauvegardes, Corbeilles).
+     * Les anciennes adresses (…/parametres/doctorat, /menus…) redirigent
+     * vers la page qui contient désormais leur formulaire.
+     */
+    public const FORMULAIRES = [
+        'identite' => 'identite',
+        'fichiers' => 'fichiers',
+        'doctorat' => 'scolarite',
+        'verrouillage' => 'verrouillages',
+        'menus' => 'verrouillages',
+        'mail' => 'messagerie',
+        'historique' => 'messagerie',
+        'sauvegardes' => 'route:gestion.sauvegardes.index',
+        'corbeille' => 'route:gestion.corbeilles.index',
+    ];
+
+    public function index(?string $section = null): View|RedirectResponse
     {
         abort_unless(Auth::user()?->role === User::ROLE_ADMIN, 403);
+
+        // Ancienne adresse d'un formulaire déplacé : redirection vers sa page.
+        if ($section !== null && ! array_key_exists($section, self::SECTIONS) && array_key_exists($section, self::FORMULAIRES)) {
+            return redirect($this->destination($section));
+        }
 
         $section = $this->sectionValide($section);
 
@@ -85,10 +105,10 @@ class ParametresController extends Controller
             // Idem : uniquement calculé pour la section "verrouillage" (4
             // requêtes COUNT supplémentaires, inutiles sur les 6 autres
             // sections) — voir statistiquesVerrouillage() ci-dessous.
-            'statistiquesVerrouillage' => $section === 'verrouillage' ? $this->statistiquesVerrouillage() : null,
+            'statistiquesVerrouillage' => $section === 'verrouillages' ? $this->statistiquesVerrouillage() : null,
             // Uniquement utile à la section "menus" — voir le @case
             // correspondant dans la vue.
-            'ressourcesVerrouillables' => $section === 'menus' ? VerrouillageMenu::ressourcesVerrouillables() : null,
+            'ressourcesVerrouillables' => $section === 'verrouillages' ? VerrouillageMenu::ressourcesVerrouillables() : null,
             'section' => $section,
         ]);
     }
@@ -157,7 +177,7 @@ class ParametresController extends Controller
     {
         abort_unless(Auth::user()?->role === User::ROLE_ADMIN, 403);
 
-        $section = $this->sectionValide($section);
+        abort_unless(array_key_exists($section, self::FORMULAIRES), 404);
         $parametres = Parametre::actuel();
 
         match ($section) {
@@ -174,7 +194,7 @@ class ParametresController extends Controller
 
         Parametre::oublierCache();
 
-        return redirect()->route('gestion.parametres.index', ['section' => $section])
+        return redirect($this->destination($section))
             ->with('succes', 'Paramètres enregistrés.');
     }
 
@@ -184,6 +204,16 @@ class ParametresController extends Controller
      * première section plutôt que de lever une 404 — même tolérance que
      * Parametre::actuel() ailleurs sur cet écran.
      */
+    /** Adresse de la page (ou de l'écran) qui affiche le formulaire $formulaire. */
+    protected function destination(string $formulaire): string
+    {
+        $cible = self::FORMULAIRES[$formulaire] ?? array_key_first(self::SECTIONS);
+
+        return str_starts_with($cible, 'route:')
+            ? route(substr($cible, 6))
+            : route('gestion.parametres.index', ['section' => $cible]);
+    }
+
     protected function sectionValide(?string $section): string
     {
         return array_key_exists($section, self::SECTIONS) ? $section : array_key_first(self::SECTIONS);

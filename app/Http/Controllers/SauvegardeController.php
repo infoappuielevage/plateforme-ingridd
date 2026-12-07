@@ -75,6 +75,9 @@ class SauvegardeController extends Controller
             'limiteEnvoi' => self::limiteEnvoi(),
             'frequenceBase' => (string) $parametres->frequence_sauvegarde_auto,
             'frequenceDocuments' => $parametres->frequenceSauvegardeDocumentsEffective(),
+            // Réglages des sauvegardes, affichés sur cet écran depuis le
+            // 07/12/2026 (auparavant dans Paramètres).
+            'parametres' => $parametres,
         ]);
     }
 

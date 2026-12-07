@@ -96,4 +96,44 @@ class PurgerCorbeillesTest extends TestCase
         $this->assertDatabaseMissing('types_contrats', ['id' => $typePurgeable->id]);
         $this->assertDatabaseHas('types_contrats', ['id' => $typeEncoreUtilise->id]);
     }
+
+    /**
+     * Ajout du 07/12/2026 (choix validé par le client) : la purge supprime la
+     * fiche personnel et ses pièces, mais ne fait que BLOQUER son compte de
+     * connexion — jamais d'effacement automatique d'un compte.
+     */
+    public function test_la_purge_du_personnel_bloque_le_compte_sans_le_supprimer(): void
+    {
+        Storage::fake('documents');
+        Parametre::actuel()->fill(['purge_corbeille_jours' => 30])->save();
+
+        $compte = User::factory()->create(['email' => 'agent@exemple.test']);
+        $personnel = \App\Models\Personnel::factory()->create(['user_id' => $compte->id, 'compte_cree_automatiquement' => true]);
+        $personnel->delete();
+        $personnel->forceFill(['deleted_at' => now()->subDays(60)])->saveQuietly();
+
+        $this->artisan('ingridd:purger-corbeilles')->assertSuccessful();
+
+        $this->assertDatabaseMissing('personnels', ['id' => $personnel->id]);
+        $compte->refresh();
+        $this->assertTrue($compte->estBloque());
+        $this->assertFalse(\Illuminate\Support\Facades\Hash::check('password', $compte->password));
+    }
+
+    public function test_un_enseignant_ancien_en_corbeille_est_purge(): void
+    {
+        Storage::fake('documents');
+        Parametre::actuel()->fill(['purge_corbeille_jours' => 30])->save();
+
+        $ancien = \App\Models\Enseignant::factory()->create();
+        $ancien->delete();
+        $ancien->forceFill(['deleted_at' => now()->subDays(60)])->saveQuietly();
+        $recent = \App\Models\Enseignant::factory()->create();
+        $recent->delete();
+
+        $this->artisan('ingridd:purger-corbeilles')->assertSuccessful();
+
+        $this->assertDatabaseMissing('enseignants', ['id' => $ancien->id]);
+        $this->assertSoftDeleted($recent);
+    }
 }

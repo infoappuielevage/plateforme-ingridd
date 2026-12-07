@@ -12,13 +12,14 @@
             <span class="badge text-bg-success">Inactif</span>
         @endif
     </h1>
+    <x-bouton-aide cible="aideMaintenance" />
 </div>
 
-<div class="alert alert-info">
-    <i class="bi bi-info-circle"></i>
-    Pendant que le mode maintenance est <strong>actif</strong>, toute personne qui tente d'ouvrir la plateforme (y compris en étant déjà connectée) voit une page d'attente au lieu de l'application.
-    Activez-le avant une mise à jour (voir <a href="{{ route('gestion.mises-a-jour.index') }}">Administration &gt; Mises à jour</a>) ou toute autre intervention technique, puis désactivez-le une fois terminé.
-</div>
+<x-aide-ecran id="aideMaintenance">
+    <p class="mb-2">Tant que la maintenance est <strong>active</strong>, toute personne qui ouvre la plateforme (même déjà connectée) voit une page d'attente. Activez-la avant une intervention technique, puis désactivez-la une fois terminé. Les <a href="{{ route('gestion.mises-a-jour.index') }}">mises à jour</a> et les restaurations de <a href="{{ route('gestion.sauvegardes.index') }}">sauvegardes</a> l'activent et la désactivent d'elles-mêmes.</p>
+    <p class="mb-0"><i class="bi bi-life-preserver"></i> <strong>En cas de blocage</strong> (lien de contournement perdu, page qui ne revient plus) : supprimez le fichier <code>storage/framework/down</code> — sur l'hébergement avec le Gestionnaire de fichiers de cPanel, sur un ordinateur avec l'explorateur de fichiers — ou lancez <code>php artisan up</code> à la racine du projet. La plateforme redevient aussitôt accessible.</p>
+</x-aide-ecran>
+
 
 @if ($actif)
     <div class="card shadow-sm mb-3">
@@ -35,10 +36,7 @@
 
             @if ($lienContournement)
                 <label class="form-label fw-semibold">Lien de contournement</label>
-                <p class="text-muted small">
-                    Ce lien permet d'ouvrir la plateforme malgré la maintenance (c'est celui qui vous a automatiquement ramené ici tout à l'heure).
-                    Gardez-le pour vous, et transmettez-le à un autre administrateur si besoin qu'il accède à la plateforme pendant que la maintenance est active.
-                </p>
+                <p class="text-muted small">Ouvre la plateforme malgré la maintenance. À ne transmettre qu'à un autre administrateur.</p>
                 <div class="input-group mb-3" style="max-width: 640px;">
                     <input type="text" class="form-control font-monospace small" value="{{ $lienContournement }}" readonly id="lienContournement">
                     <button type="button" class="btn btn-outline-secondary" onclick="navigator.clipboard.writeText(document.getElementById('lienContournement').value)" title="Copier">
@@ -71,8 +69,4 @@
     </div>
 @endif
 
-<div class="alert alert-secondary">
-    <i class="bi bi-life-preserver"></i>
-    <strong>En cas de blocage</strong> (lien de contournement perdu, page qui ne revient plus) : un administrateur ayant un accès direct à l'ordinateur qui héberge la plateforme peut supprimer le dossier <code>storage/framework/down</code> depuis l'explorateur de fichiers Windows, ou exécuter <code>php artisan up</code> dans une invite de commandes placée à la racine du projet — la plateforme redevient alors immédiatement accessible.
-</div>
 @endsection

@@ -5,18 +5,25 @@
 @section('content')
 <div class="page-header-hero d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <h1 class="h3 mb-0">Mises à jour de l'application</h1>
-    <span class="badge text-bg-secondary fs-6">
-        Version actuelle : {{ $version ?? 'non renseignée' }}
-    </span>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <span class="badge text-bg-light border fs-6 fw-normal">
+            Version actuelle : <strong>{{ $version ?? 'non renseignée' }}</strong>
+        </span>
+        <x-bouton-aide cible="aideMisesAJour" />
+    </div>
 </div>
 
-<div class="alert alert-info">
-    <i class="bi bi-info-circle"></i>
-    Déposez ici le paquet <strong>.zip</strong> de mise à jour transmis par le développeur. La plateforme se charge automatiquement, dans l'ordre :
-    une sauvegarde de sécurité du code actuel, l'activation du mode maintenance, l'installation du paquet, puis la désactivation de la maintenance.
-    En cas d'échec à une étape, la maintenance reste activée et le détail de l'erreur apparaît dans le journal ci-dessous — voir
-    <a href="{{ route('gestion.maintenance.index') }}">Administration &gt; Mode maintenance</a> pour la désactiver une fois le problème résolu.
-</div>
+<x-aide-ecran id="aideMisesAJour">
+    <p class="mb-2">Déposez le paquet <strong>.zip</strong> transmis par le développeur. La plateforme enchaîne alors automatiquement :</p>
+    <ol class="mb-2">
+        <li>une sauvegarde de sécurité du code actuel <strong>et de la base de données</strong> ;</li>
+        <li>l'activation du mode maintenance ;</li>
+        <li>l'installation du paquet et la mise à niveau de la base ;</li>
+        <li>la désactivation de la maintenance.</li>
+    </ol>
+    <p class="mb-0">En cas d'échec, la maintenance reste activée et le détail apparaît dans le journal ci-dessous. Pour la désactiver une fois le problème résolu : <a href="{{ route('gestion.maintenance.index') }}">Mode maintenance</a>. Les sauvegardes de sécurité sont dans <a href="{{ route('gestion.sauvegardes.index') }}">Sauvegardes</a>.</p>
+</x-aide-ecran>
+
 
 @error('miseAJour')
     <div class="alert alert-danger">
@@ -80,11 +87,14 @@
                             @endif
                         </span>
                     </div>
-                    <ul class="small text-muted mb-0 ps-3">
-                        @foreach ($entree['etapes'] ?? [] as $etape)
-                            <li>{{ $etape }}</li>
-                        @endforeach
-                    </ul>
+                    <details class="small" @if (! ($entree['succes'] ?? false)) open @endif>
+                        <summary class="text-muted">Détail des étapes ({{ count($entree['etapes'] ?? []) }})</summary>
+                        <ul class="text-muted mb-0 ps-3 mt-1">
+                            @foreach ($entree['etapes'] ?? [] as $etape)
+                                <li>{{ $etape }}</li>
+                            @endforeach
+                        </ul>
+                    </details>
                 </div>
             </div>
         @endforeach

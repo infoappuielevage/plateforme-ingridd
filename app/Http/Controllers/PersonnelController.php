@@ -452,6 +452,42 @@ class PersonnelController extends Controller
         return redirect()->route('gestion.personnel.index', ['corbeille' => 1])->with('succes', 'Fiche personnel supprimée définitivement.');
     }
 
+    /**
+     * Purge automatique de la corbeille (07/12/2026, voir App\Console\
+     * Commands\PurgerCorbeilles). Choix validé par le client : la fiche et
+     * ses pièces sont supprimées, mais le compte de connexion n'est JAMAIS
+     * effacé automatiquement — il est seulement BLOQUÉ (mot de passe
+     * aléatoire) : l'historique garde son auteur, et aucun compte ne
+     * disparaît sans action humaine. Pour effacer aussi le compte, passer
+     * par la suppression définitive manuelle.
+     *
+     * @return array{supprimes: int, ignores: int}
+     */
+    public function purgerAnciennes(int $jours): array
+    {
+        $personnels = Personnel::onlyTrashed()->with('fichiers')->where('deleted_at', '<', now()->subDays($jours))->get();
+
+        foreach ($personnels as $personnel) {
+            foreach ($personnel->fichiers as $fichier) {
+                if ($fichier->document_id) {
+                    Document::query()->find($fichier->document_id)?->delete();
+                }
+            }
+
+            $compte = $personnel->user_id ? User::query()->find($personnel->user_id) : null;
+            $personnel->forceDelete();
+
+            if ($compte && $compte->role !== User::ROLE_ADMIN) {
+                $compte->forceFill([
+                    'password' => Hash::make(Str::random(40)),
+                    'bloque_at' => $compte->bloque_at ?? now(),
+                ])->save();
+            }
+        }
+
+        return ['supprimes' => $personnels->count(), 'ignores' => 0];
+    }
+
     public function viderCorbeille(): RedirectResponse
     {
         abort_unless(ResourceAccess::can('personnel', 'delete_definitif'), 403);

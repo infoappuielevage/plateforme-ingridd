@@ -36,7 +36,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="{{ asset('css/style.css') }}">
+    {{-- ?v= : force le navigateur à recharger la feuille de style après chaque mise à jour. --}}
+    <link rel="stylesheet" href="{{ asset('css/style.css') }}?v={{ is_file(public_path('css/style.css')) ? filemtime(public_path('css/style.css')) : 1 }}">
     @stack('styles')
 </head>
 <body>
@@ -211,506 +212,219 @@
             <button type="button" class="btn-close d-lg-none ms-auto" data-bs-dismiss="offcanvas" data-bs-target="#appSidebar"></button>
         </div>
 
-        <nav class="sidebar-nav">
-            <div class="sidebar-group-label">Général</div>
+        <nav class="sidebar-nav" id="sidebarNav">
+            {{--
+                Menu réorganisé par MÉTIER (07/12/2026, demande explicite du
+                client : « réorganise le menu », après la maquette « avant /
+                après »). Chaque groupe se replie ; seul celui de la page
+                ouverte est déplié. Un groupe n'apparaît que s'il contient au
+                moins un écran autorisé (ResourceAccess) — mêmes droits, mêmes
+                liens et mêmes conditions « actif » qu'avant, seule la
+                disposition et quelques libellés changent :
+                  « Liste des étudiants » (Document INGRIDD) → « Listes de classe »,
+                  « Liste des étudiants (finances) » → « Situation financière des étudiants »,
+                  « Dossier étudiant » → « Dossiers étudiants ».
+            --}}
+            @php
+                $peut = fn (string $ressource) => \App\Support\ResourceAccess::can($ressource, 'view');
+                $actifSur = fn (string $routes, ?string $ressource = null) => request()->routeIs(...explode('|', $routes))
+                    || ($ressource !== null && $ressourceDocumentPrevisualise === $ressource);
+                $lien = fn (bool $visible, \Closure $url, bool $actif, string $icone, string $libelle) => $visible
+                    ? ['url' => $url(), 'actif' => $actif, 'icone' => $icone, 'libelle' => $libelle]
+                    : null;
+
+                $groupesMetiers = [
+                    ['cle' => 'etudiants', 'libelle' => 'Étudiants', 'icone' => 'bi-mortarboard-fill', 'liens' => [
+                        $lien($peut('etudiants'), fn () => route('gestion.etudiants.index'), $actifSur('gestion.etudiants.*', 'etudiants'), 'bi-person-vcard-fill', 'Dossiers étudiants'),
+                        $lien($peut('listes_etudiants'), fn () => route('gestion.listes-etudiants.index'), $actifSur('gestion.listes-etudiants.*', 'listes_etudiants'), 'bi-people-fill', 'Listes de classe'),
+                        $lien($peut('sessions_deliberation'), fn () => route('gestion.sessions-deliberation.index'), $actifSur('gestion.sessions-deliberation.*', 'sessions_deliberation'), 'bi-clipboard2-check-fill', 'PV de délibération'),
+                        $lien($peut('sessions_releves'), fn () => route('gestion.sessions-releves.index'), $actifSur('gestion.sessions-releves.*', 'sessions_releves'), 'bi-journal-text', 'Relevés de notes'),
+                        $lien($peut('sessions_soutenance'), fn () => route('gestion.sessions-soutenance.index'), $actifSur('gestion.sessions-soutenance.*', 'sessions_soutenance'), 'bi-calendar2-range-fill', 'Sessions de soutenance'),
+                        $lien($peut('pv_soutenances'), fn () => route('gestion.pv-soutenances.index'), $actifSur('gestion.pv-soutenances.*', 'pv_soutenances'), 'bi-mortarboard', 'PV de soutenance'),
+                        $lien($peut('attestations'), fn () => route('gestion.attestations.index'), $actifSur('gestion.attestations.*', 'attestations'), 'bi-patch-check-fill', 'Attestations'),
+                        $lien($peut('sorties_etude'), fn () => route('gestion.sortie-etude.index'), $actifSur('gestion.sortie-etude.*', 'sorties_etude'), 'bi-signpost-2-fill', "Sorties d'étude"),
+                        $lien($peut('candidats_bts'), fn () => route('gestion.candidats-bts.index'), $actifSur('gestion.candidats-bts.*', 'candidats_bts'), 'bi-person-badge', 'Candidats BTS'),
+                    ]],
+                    ['cle' => 'pedagogie', 'libelle' => 'Pédagogie', 'icone' => 'bi-book-half', 'liens' => [
+                        $lien($peut('curricula'), fn () => route('gestion.curricula.index'), $actifSur('gestion.curricula.*', 'curricula'), 'bi-signpost-split-fill', 'Curricula'),
+                        $lien($peut('syllabus'), fn () => route('gestion.syllabus.index'), $actifSur('gestion.syllabus.*', 'syllabus'), 'bi-book', 'Syllabus'),
+                        $lien($peut('cahiers_pedagogiques'), fn () => route('gestion.cahiers-pedagogiques.index'), $actifSur('gestion.cahiers-pedagogiques.*', 'cahiers_pedagogiques'), 'bi-journal-bookmark-fill', 'Cahier pédagogique'),
+                        $lien($peut('canevas_memoires'), fn () => route('gestion.canevas-memoire.show'), $actifSur('gestion.canevas-memoire.*', 'canevas_memoires'), 'bi-journal-richtext', 'Canevas des mémoires'),
+                        $lien($peut('bilans_cours_soir'), fn () => route('gestion.bilan-cours-soir.index'), $actifSur('gestion.bilan-cours-soir.*', 'bilans_cours_soir'), 'bi-moon-stars-fill', 'Bilan des cours du soir'),
+                        $lien($peut('conseil_scientifique'), fn () => route('gestion.conseils.index', ['typeConseil' => 'scientifique']), (request()->routeIs('gestion.conseils.*') && request()->route('typeConseil') === 'scientifique') || $ressourceDocumentPrevisualise === 'conseil_scientifique', 'bi-flask-fill', 'Conseil scientifique'),
+                    ]],
+                    ['cle' => 'secretariat', 'libelle' => 'Secrétariat & courrier', 'icone' => 'bi-envelope-paper-fill', 'liens' => array_merge([
+                        $lien($peut('courriers_arrivee'), fn () => route('gestion.courriers-arrivee.index'), $actifSur('gestion.courriers-arrivee.*'), 'bi-inbox-fill', 'Courrier — Arrivée'),
+                        $lien($peut('courriers_depart'), fn () => route('gestion.courriers-depart.index'), $actifSur('gestion.courriers-depart.*'), 'bi-send-fill', 'Courrier — Départ'),
+                        $lien($peut('notes_information'), fn () => route('gestion.notes-information.index'), $actifSur('gestion.notes-information.*'), 'bi-info-circle-fill', "Notes d'information"),
+                        $lien($peut('reunions'), fn () => route('gestion.reunions.index'), $actifSur('gestion.reunions.*', 'reunions'), 'bi-people-fill', 'PV de réunion'),
+                        $lien($peut('conseil_etablissement'), fn () => route('gestion.conseils.index', ['typeConseil' => 'etablissement']), (request()->routeIs('gestion.conseils.*') && request()->route('typeConseil') === 'etablissement') || $ressourceDocumentPrevisualise === 'conseil_etablissement', 'bi-bank2', "Conseil d'établissement"),
+                        $lien($peut('fiches_renseignement'), fn () => route('gestion.fiches-renseignement.index'), $actifSur('gestion.fiches-renseignement.*', 'fiches_renseignement'), 'bi-file-earmark-text', 'Fiches de renseignement'),
+                    ], $elementsSecretariat->map(fn (array $element) => [
+                        'url' => $element['url'], 'actif' => $element['actif'], 'icone' => 'bi-journal-bookmark', 'libelle' => $element['libelle'],
+                    ])->all())],
+                    ['cle' => 'finances', 'libelle' => 'Finances & comptabilité', 'icone' => 'bi-cash-stack', 'liens' => [
+                        $lien($peut('etats_financiers'), fn () => route('gestion.etats-financiers.index'), $actifSur('gestion.etats-financiers.*', 'etats_financiers'), 'bi-bar-chart-line-fill', 'États financiers'),
+                        $lien($peut('recettes'), fn () => route('gestion.recettes.scolarite.index'), $actifSur('gestion.recettes.*', 'recettes'), 'bi-cash-coin', 'Recettes'),
+                        $lien((bool) $premiereCategorieDepense, fn () => route('gestion.depenses.index', ['typeDepense' => $premiereCategorieDepense->code]), $actifSur('gestion.depenses.*', 'depenses'), 'bi-credit-card-2-front-fill', 'Dépenses'),
+                        $lien($peut('listes_finances_etudiants'), fn () => route('gestion.listes-finances-etudiants.index'), $actifSur('gestion.listes-finances-etudiants.*', 'listes_finances_etudiants'), 'bi-person-lines-fill', 'Situation financière des étudiants'),
+                        $lien($peut('releves_bancaires'), fn () => route('gestion.releves-bancaires.index'), $actifSur('gestion.releves-bancaires.*', 'releves_bancaires'), 'bi-bank', 'Relevés bancaires'),
+                        $lien($peut('dossier_impots'), fn () => route('gestion.impots.index', ['volet' => 'attestations']), $actifSur('gestion.impots|gestion.impots.*', 'dossier_impots'), 'bi-receipt', 'Dossier impôts'),
+                        $lien($peutVoirContrats, fn () => route('gestion.contrats.tous'), $actifSur('gestion.contrats.*', 'contrats'), 'bi-vector-pen', 'Contrats'),
+                    ]],
+                    ['cle' => 'conformite', 'libelle' => 'Conformité', 'icone' => 'bi-shield-check', 'liens' => [
+                        $lien($peut('classement_mesri'), fn () => route('gestion.classement-mesri.index'), $actifSur('gestion.classement-mesri.*', 'classement_mesri'), 'bi-list-ol', 'Classement du MESRI'),
+                        $lien($peut('certificats_salubrite'), fn () => route('gestion.certificats-salubrite.index'), $actifSur('gestion.certificats-salubrite.*', 'certificats_salubrite'), 'bi-droplet-fill', 'Certificat de salubrité'),
+                        $lien($peut('visas_publicite'), fn () => route('gestion.visas-publicite.index'), $actifSur('gestion.visas-publicite.*', 'visas_publicite'), 'bi-megaphone-fill', 'Visa de publicité'),
+                        $lien($peut('assurances'), fn () => route('gestion.assurances.index'), $actifSur('gestion.assurances.*', 'assurances'), 'bi-umbrella-fill', 'Assurances'),
+                        $lien($peut('ost'), fn () => route('gestion.ost.index'), $actifSur('gestion.ost.*', 'ost'), 'bi-heart-pulse-fill', 'OST'),
+                    ]],
+                    ['cle' => 'rh', 'libelle' => 'Ressources humaines', 'icone' => 'bi-person-workspace', 'liens' => [
+                        $lien($peut('personnel'), fn () => route('gestion.personnel.index'), $actifSur('gestion.personnel.*', 'personnel'), 'bi-person-badge-fill', 'Personnel'),
+                        $lien($peut('enseignants'), fn () => route('gestion.enseignants.index'), $actifSur('gestion.enseignants.*', 'enseignants'), 'bi-easel2-fill', 'Enseignants'),
+                        $lien((bool) $premiereCategorieConge, fn () => route('gestion.conges.index', ['typeConge' => $premiereCategorieConge->code]), $actifSur('gestion.conges.*', 'conges'), 'bi-calendar2-x', 'Congés'),
+                    ]],
+                    ['cle' => 'institution', 'libelle' => 'Institution INGRIDD', 'icone' => 'bi-building-fill', 'liens' => [
+                        $lien($peut('dossier_ingridd'), fn () => route('gestion.dossier-ingridd.index'), $actifSur('gestion.dossier-ingridd.*', 'dossier_ingridd'), 'bi-archive-fill', 'Dossier INGRIDD'),
+                        $lien($peut('statistiques_ingridd'), fn () => route('gestion.statistiques-ingridd.index'), $actifSur('gestion.statistiques-ingridd.*', 'statistiques_ingridd'), 'bi-graph-up-arrow', 'Statistiques INGRIDD'),
+                        $lien($peut('rapports_ingridd'), fn () => route('gestion.rapports-ingridd.index'), $actifSur('gestion.rapports-ingridd.*', 'rapports_ingridd'), 'bi-file-earmark-bar-graph-fill', "Rapports de rentrée/fin d'année"),
+                        $lien($peut('autres_documents'), fn () => route('gestion.autres-documents.index'), $actifSur('gestion.autres-documents.*', 'autres_documents'), 'bi-files', 'Autres documents'),
+                    ]],
+                ];
+
+                // Groupes vides (aucun droit) retirés ; chaque groupe sait s'il contient la page ouverte.
+                $groupesMetiers = collect($groupesMetiers)
+                    ->map(function (array $groupe) {
+                        $groupe['liens'] = array_values(array_filter($groupe['liens']));
+                        $groupe['actif'] = collect($groupe['liens'])->contains('actif', true);
+
+                        return $groupe;
+                    })
+                    ->filter(fn (array $groupe) => $groupe['liens'] !== [])
+                    ->values();
+
+                $estAdmin = $utilisateurConnecte->role === \App\Models\User::ROLE_ADMIN;
+                $peutHistorique = \App\Support\ResourceAccess::can('audit_logs', 'view');
+                $sectionComptesActive = request()->routeIs('gestion.utilisateurs.*', 'gestion.roles.*', 'gestion.historique.*');
+                $sectionReferentielsActive = $elementsReferentiels->contains('actif', true);
+            @endphp
+
             <a href="{{ route('gestion.dashboard') }}" class="sidebar-link {{ request()->routeIs('gestion.dashboard') ? 'active' : '' }}" title="Tableau de bord">
                 <i class="bi bi-grid-1x2-fill"></i><span class="sidebar-label">Tableau de bord</span>
             </a>
 
+            <div class="sidebar-filtre">
+                <label for="filtreMenu" class="visually-hidden">Filtrer le menu</label>
+                <i class="bi bi-search" aria-hidden="true"></i>
+                <input type="search" id="filtreMenu" class="form-control form-control-sm" placeholder="Filtrer le menu..." autocomplete="off">
+            </div>
+
+            @if ($groupesMetiers->isNotEmpty())
+                <div class="sidebar-group-label">Métiers</div>
+
+                @foreach ($groupesMetiers as $groupe)
+                    <a href="#sidebarMenu{{ $groupe['cle'] }}" class="sidebar-link sidebar-link-toggle {{ $groupe['actif'] ? 'active' : '' }}"
+                       data-bs-toggle="collapse" role="button" data-groupe-menu
+                       aria-expanded="{{ $groupe['actif'] ? 'true' : 'false' }}" aria-controls="sidebarMenu{{ $groupe['cle'] }}"
+                       title="{{ $groupe['libelle'] }}">
+                        <i class="bi {{ $groupe['icone'] }}"></i>
+                        <span class="sidebar-label">{{ $groupe['libelle'] }}</span>
+                        <i class="bi bi-chevron-down sidebar-chevron"></i>
+                    </a>
+                    <div class="collapse {{ $groupe['actif'] ? 'show' : '' }}" id="sidebarMenu{{ $groupe['cle'] }}" data-bs-parent="#sidebarNav">
+                        @foreach ($groupe['liens'] as $lienMenu)
+                            <a href="{{ $lienMenu['url'] }}" class="sidebar-link sidebar-sublink sidebar-sublink-icone {{ $lienMenu['actif'] ? 'active' : '' }}" title="{{ $lienMenu['libelle'] }}">
+                                <i class="bi {{ $lienMenu['icone'] }}"></i><span class="sidebar-label">{{ $lienMenu['libelle'] }}</span>
+                            </a>
+                        @endforeach
+                    </div>
+                @endforeach
+            @endif
+
             @if (\App\Support\ResourceAccess::can('documents', 'view'))
                 <div class="sidebar-group-label">Documents</div>
-                {{--
-                    `documents.voir`/`documents.telecharger` (voir routes/web.php)
-                    vivent HORS du préfixe "gestion." (accessibles depuis
-                    n'importe quel module) — sans ce `orWhere`, ouvrir l'aperçu
-                    d'un fichier ne laissait plus AUCUNE entrée active dans ce
-                    menu, perte de repère signalée par le client ("on ne sait
-                    plus sur quel menu on se trouve"). "Tous les documents" ne
-                    sert de repère QUE pour un document réellement générique
-                    (voir $ressourceDocumentPrevisualise ci-dessus) — un
-                    document d'un écran dédié (Recettes, Contrats...) active
-                    plutôt SON propre lien ci-dessous.
-                --}}
                 <a href="{{ route('gestion.documents.index') }}" class="sidebar-link {{ (request()->routeIs('gestion.documents.*') && ! request()->boolean('corbeille')) || (request()->routeIs('documents.voir') && ! $ressourceDocumentPrevisualise) ? 'active' : '' }}" title="Tous les documents">
                     <i class="bi bi-file-earmark-text-fill"></i><span class="sidebar-label">Tous les documents</span>
                 </a>
-            @endif
 
-            @if (\App\Support\ResourceAccess::can('documents', 'delete'))
-                <a href="{{ route('gestion.documents.index', ['corbeille' => 1]) }}" class="sidebar-link {{ request()->routeIs('gestion.documents.*') && request()->boolean('corbeille') ? 'active' : '' }}" title="Corbeille">
-                    <i class="bi bi-trash3-fill"></i><span class="sidebar-label">Corbeille</span>
-                </a>
-            @endif
-
-            @if (\App\Support\ResourceAccess::can('sessions_deliberation', 'view'))
-                <a href="{{ route('gestion.sessions-deliberation.index') }}" class="sidebar-link {{ request()->routeIs('gestion.sessions-deliberation.*') || $ressourceDocumentPrevisualise === 'sessions_deliberation' ? 'active' : '' }}" title="PV de délibération">
-                    <i class="bi bi-clipboard2-check-fill"></i><span class="sidebar-label">PV de délibération</span>
-                </a>
-            @endif
-
-            @if (\App\Support\ResourceAccess::can('sessions_releves', 'view'))
-                <a href="{{ route('gestion.sessions-releves.index') }}" class="sidebar-link {{ request()->routeIs('gestion.sessions-releves.*') || $ressourceDocumentPrevisualise === 'sessions_releves' ? 'active' : '' }}" title="Relevés de notes">
-                    <i class="bi bi-journal-text"></i><span class="sidebar-label">Relevés de notes</span>
-                </a>
-            @endif
-
-            @if (\App\Support\ResourceAccess::can('pv_soutenances', 'view'))
-                <a href="{{ route('gestion.pv-soutenances.index') }}" class="sidebar-link {{ request()->routeIs('gestion.pv-soutenances.*') || $ressourceDocumentPrevisualise === 'pv_soutenances' ? 'active' : '' }}" title="PV de soutenance">
-                    <i class="bi bi-mortarboard-fill"></i><span class="sidebar-label">PV de soutenance</span>
-                </a>
-            @endif
-
-            {{-- "Sessions de soutenance" — demande explicite du client, lien
-                 SÉPARÉ juste après "PV de soutenance" (question posée avant
-                 implémentation, réponse explicite du client : "Nouveau
-                 lien, juste après 'PV de soutenance' (Recommandé)"), voir le
-                 docblock de App\Http\Controllers\SessionSoutenanceController. --}}
-            @if (\App\Support\ResourceAccess::can('sessions_soutenance', 'view'))
-                <a href="{{ route('gestion.sessions-soutenance.index') }}" class="sidebar-link {{ request()->routeIs('gestion.sessions-soutenance.*') || $ressourceDocumentPrevisualise === 'sessions_soutenance' ? 'active' : '' }}" title="Sessions de soutenance">
-                    <i class="bi bi-calendar2-range-fill"></i><span class="sidebar-label">Sessions de soutenance</span>
-                </a>
-            @endif
-
-            @if (\App\Support\ResourceAccess::can('reunions', 'view'))
-                <a href="{{ route('gestion.reunions.index') }}" class="sidebar-link {{ request()->routeIs('gestion.reunions.*') || $ressourceDocumentPrevisualise === 'reunions' ? 'active' : '' }}" title="PV de réunion">
-                    <i class="bi bi-people-fill"></i><span class="sidebar-label">PV de réunion</span>
-                </a>
-            @endif
-
-            @if (\App\Support\ResourceAccess::can('etudiants', 'view'))
-                <a href="{{ route('gestion.etudiants.index') }}" class="sidebar-link {{ request()->routeIs('gestion.etudiants.*') || $ressourceDocumentPrevisualise === 'etudiants' ? 'active' : '' }}" title="Dossier étudiant">
-                    <i class="bi bi-person-vcard-fill"></i><span class="sidebar-label">Dossier étudiant</span>
-                </a>
-            @endif
-
-            {{-- Gestion des contrats — demande explicite du client
-                 ("intègre à présent la gestion des contrat"), voir le
-                 docblock de App\Http\Controllers\ContratController. Lien
-                 direct vers "Tous les contrats" (voir $peutVoirContrats
-                 ci-dessus pour pourquoi, plutôt qu'une catégorie précise) —
-                 masqué si l'utilisateur n'a pas le droit de voir les
-                 contrats. --}}
-            @if ($peutVoirContrats)
-                <a href="{{ route('gestion.contrats.tous') }}" class="sidebar-link {{ request()->routeIs('gestion.contrats.*') || $ressourceDocumentPrevisualise === 'contrats' ? 'active' : '' }}" title="Gestion des contrats">
-                    <i class="bi bi-vector-pen"></i><span class="sidebar-label">Gestion des contrats</span>
-                </a>
-            @endif
-
-            {{-- "Courrier & notes" — gestion des courriers (arrivée/départ)
-                 et des notes d'information, demande explicite du client
-                 ("pour la gestion des couriers je ne veux pas que sa soit
-                 relier au document de meme que pour les notes
-                 d'information"). Nouveau groupe dédié plutôt que
-                 "Secrétariat" (qui ne montre que des types de document
-                 épinglés avec dépôt de fichier, voir son commentaire
-                 ci-dessus) : ces trois écrans n'ont justement AUCUN document,
-                 donc ne peuvent plus y figurer — REMPLACE l'ancien
-                 fonctionnement "épinglé Secrétariat" des codes TypeDocument
-                 COURRIER/NOTE_INFORMATION (voir database/migrations/
-                 2026_11_03_000001_retirer_courrier_note_information_du_secretariat.php). --}}
-            @if (\App\Support\ResourceAccess::can('courriers_arrivee', 'view') || \App\Support\ResourceAccess::can('courriers_depart', 'view') || \App\Support\ResourceAccess::can('notes_information', 'view'))
-                <div class="sidebar-group-label">Courrier &amp; notes</div>
-
-                @if (\App\Support\ResourceAccess::can('courriers_arrivee', 'view'))
-                    <a href="{{ route('gestion.courriers-arrivee.index') }}" class="sidebar-link {{ request()->routeIs('gestion.courriers-arrivee.*') ? 'active' : '' }}" title="Courrier — Arrivée">
-                        <i class="bi bi-inbox-fill"></i><span class="sidebar-label">Courrier — Arrivée</span>
+                @if (\App\Support\ResourceAccess::can('documents', 'delete'))
+                    <a href="{{ route('gestion.documents.index', ['corbeille' => 1]) }}" class="sidebar-link {{ request()->routeIs('gestion.documents.*') && request()->boolean('corbeille') ? 'active' : '' }}" title="Corbeille des documents">
+                        <i class="bi bi-trash3-fill"></i><span class="sidebar-label">Corbeille des documents</span>
                     </a>
                 @endif
 
-                @if (\App\Support\ResourceAccess::can('courriers_depart', 'view'))
-                    <a href="{{ route('gestion.courriers-depart.index') }}" class="sidebar-link {{ request()->routeIs('gestion.courriers-depart.*') ? 'active' : '' }}" title="Courrier — Départ">
-                        <i class="bi bi-send-fill"></i><span class="sidebar-label">Courrier — Départ</span>
+                @foreach ($menuTypesDocuments as $groupe)
+                    <a href="#sidebarMenu{{ $groupe['cle'] }}" class="sidebar-link sidebar-link-toggle {{ $groupe['actifType'] ? 'active' : '' }}"
+                       data-bs-toggle="collapse" role="button" data-groupe-menu
+                       aria-expanded="{{ $groupe['actifType'] ? 'true' : 'false' }}" aria-controls="sidebarMenu{{ $groupe['cle'] }}"
+                       title="{{ $groupe['libelle'] }}">
+                        <i class="bi {{ $groupe['icone'] }}"></i>
+                        <span class="sidebar-label">{{ $groupe['libelle'] }}</span>
+                        <i class="bi bi-chevron-down sidebar-chevron"></i>
                     </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('notes_information', 'view'))
-                    <a href="{{ route('gestion.notes-information.index') }}" class="sidebar-link {{ request()->routeIs('gestion.notes-information.*') ? 'active' : '' }}" title="Notes d'information">
-                        <i class="bi bi-info-circle-fill"></i><span class="sidebar-label">Notes d'information</span>
-                    </a>
-                @endif
-            @endif
-
-            @foreach ($menuTypesDocuments as $groupe)
-                <a href="#sidebarMenu{{ $groupe['cle'] }}" class="sidebar-link sidebar-link-toggle {{ $groupe['actifType'] ? 'active' : '' }}"
-                   data-bs-toggle="collapse" role="button"
-                   aria-expanded="{{ $groupe['actifType'] ? 'true' : 'false' }}" aria-controls="sidebarMenu{{ $groupe['cle'] }}"
-                   title="{{ $groupe['libelle'] }}">
-                    <i class="bi {{ $groupe['icone'] }}"></i>
-                    <span class="sidebar-label">{{ $groupe['libelle'] }}</span>
-                    <i class="bi bi-chevron-down sidebar-chevron"></i>
-                </a>
-                <div class="collapse {{ $groupe['actifType'] ? 'show' : '' }}" id="sidebarMenu{{ $groupe['cle'] }}">
-                    @if ($groupe['urlType'])
-                        <a href="{{ $groupe['urlType'] }}" class="sidebar-link sidebar-sublink {{ $groupe['actifType'] && ! request()->filled('sous_type_document_id') ? 'active' : '' }}" title="Tous — {{ $groupe['libelle'] }}">
-                            <span class="sidebar-label">Tous</span>
-                        </a>
-                    @endif
-                    @foreach ($groupe['enfants'] as $enfant)
-                        <a href="{{ $enfant['url'] }}" class="sidebar-link sidebar-sublink {{ $enfant['actif'] ? 'active' : '' }}" title="{{ $enfant['libelle'] }}">
-                            <span class="sidebar-label">{{ $enfant['libelle'] }}</span>
-                        </a>
-                    @endforeach
-                </div>
-            @endforeach
-
-            @if ($elementsSecretariat->isNotEmpty())
-                <div class="sidebar-group-label">Secrétariat</div>
-                @foreach ($elementsSecretariat as $element)
-                    <a href="{{ $element['url'] }}" class="sidebar-link {{ $element['actif'] ? 'active' : '' }}" title="{{ $element['libelle'] }}">
-                        <i class="bi bi-journal-bookmark-fill"></i><span class="sidebar-label">{{ $element['libelle'] }}</span>
-                    </a>
+                    <div class="collapse {{ $groupe['actifType'] ? 'show' : '' }}" id="sidebarMenu{{ $groupe['cle'] }}" data-bs-parent="#sidebarNav">
+                        @if ($groupe['urlType'])
+                            <a href="{{ $groupe['urlType'] }}" class="sidebar-link sidebar-sublink {{ $groupe['actifType'] && ! request()->filled('sous_type_document_id') ? 'active' : '' }}" title="Tous — {{ $groupe['libelle'] }}">
+                                <span class="sidebar-label">Tous</span>
+                            </a>
+                        @endif
+                        @foreach ($groupe['enfants'] as $enfant)
+                            <a href="{{ $enfant['url'] }}" class="sidebar-link sidebar-sublink {{ $enfant['actif'] ? 'active' : '' }}" title="{{ $enfant['libelle'] }}">
+                                <span class="sidebar-label">{{ $enfant['libelle'] }}</span>
+                            </a>
+                        @endforeach
+                    </div>
                 @endforeach
             @endif
 
-            {{-- Finances — États financiers (demande explicite du client,
-                 "intègre la gestion des États financières"), Gestion des
-                 Recettes ("intègre la Gestion des Recette"), Gestion des
-                 Dépenses ("intègre la GESTION des DEPENSES") et Liste des
-                 étudiants (finances) ("intègre également la GESTION de la
-                 listes des etudiant... dans la partie Finance"), voir
-                 App\Http\Controllers\EtatFinancierController/
-                 RecetteScolariteController/RecetteDossierController/
-                 DepenseController/ListeFinanceEtudiantController. Les liens
-                 "Gestion des recettes"/"Gestion des dépenses" mènent
-                 directement au premier onglet plutôt qu'à leur route
-                 d'accueil respective (simple redirection) — évite un
-                 aller-retour HTTP inutile pour le visiteur qui clique depuis
-                 la sidebar. --}}
-            @if (\App\Support\ResourceAccess::can('etats_financiers', 'view') || \App\Support\ResourceAccess::can('recettes', 'view') || $premiereCategorieDepense || \App\Support\ResourceAccess::can('listes_finances_etudiants', 'view') || \App\Support\ResourceAccess::can('releves_bancaires', 'view') || \App\Support\ResourceAccess::can('dossier_impots', 'view'))
-                <div class="sidebar-group-label">Finances</div>
-
-                @if (\App\Support\ResourceAccess::can('etats_financiers', 'view'))
-                    <a href="{{ route('gestion.etats-financiers.index') }}" class="sidebar-link {{ request()->routeIs('gestion.etats-financiers.*') || $ressourceDocumentPrevisualise === 'etats_financiers' ? 'active' : '' }}" title="États financiers">
-                        <i class="bi bi-bar-chart-line-fill"></i><span class="sidebar-label">États financiers</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('recettes', 'view'))
-                    <a href="{{ route('gestion.recettes.scolarite.index') }}" class="sidebar-link {{ request()->routeIs('gestion.recettes.*') || $ressourceDocumentPrevisualise === 'recettes' ? 'active' : '' }}" title="Gestion des recettes">
-                        <i class="bi bi-cash-coin"></i><span class="sidebar-label">Gestion des recettes</span>
-                    </a>
-                @endif
-
-                @if ($premiereCategorieDepense)
-                    <a href="{{ route('gestion.depenses.index', ['typeDepense' => $premiereCategorieDepense->code]) }}" class="sidebar-link {{ request()->routeIs('gestion.depenses.*') || $ressourceDocumentPrevisualise === 'depenses' ? 'active' : '' }}" title="Gestion des dépenses">
-                        <i class="bi bi-credit-card-2-front-fill"></i><span class="sidebar-label">Gestion des dépenses</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('listes_finances_etudiants', 'view'))
-                    <a href="{{ route('gestion.listes-finances-etudiants.index') }}" class="sidebar-link {{ request()->routeIs('gestion.listes-finances-etudiants.*') || $ressourceDocumentPrevisualise === 'listes_finances_etudiants' ? 'active' : '' }}" title="Liste des étudiants (finances)">
-                        <i class="bi bi-people-fill"></i><span class="sidebar-label">Liste des étudiants (finances)</span>
-                    </a>
-                @endif
-
-                {{-- Comptabilité (07/12/2026) — Relevés bancaires et Dossier
-                     impôts (attestations + correspondances), voir
-                     ReleveBancaireController / ImpotDocumentController. --}}
-                @if (\App\Support\ResourceAccess::can('releves_bancaires', 'view'))
-                    <a href="{{ route('gestion.releves-bancaires.index') }}" class="sidebar-link {{ request()->routeIs('gestion.releves-bancaires.*') || $ressourceDocumentPrevisualise === 'releves_bancaires' ? 'active' : '' }}" title="Relevés bancaires">
-                        <i class="bi bi-bank"></i><span class="sidebar-label">Relevés bancaires</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('dossier_impots', 'view'))
-                    <a href="{{ route('gestion.impots.index', ['volet' => 'attestations']) }}" class="sidebar-link {{ request()->routeIs('gestion.impots', 'gestion.impots.*') || $ressourceDocumentPrevisualise === 'dossier_impots' ? 'active' : '' }}" title="Dossier impôts">
-                        <i class="bi bi-receipt"></i><span class="sidebar-label">Dossier impôts</span>
-                    </a>
-                @endif
-            @endif
-
-            {{-- "Conformité réglementaire" — cinq menus "annuels" façon
-                 "États financiers" ci-dessus (demande explicite du client,
-                 "comme pour la gestion des états financiers, j'ai besoin
-                 d'un menu pour la Gestion Classement du MESRI... Gestion
-                 Certificat de Salubrité... Gestion Visa de Publicité...
-                 Gestion des Assurances... Gestion OST"), chacun avec son
-                 propre droit App\Support\ResourceAccess — même principe de
-                 regroupement visuel que "Finances"/"Ressources humaines".
-                 Regroupés ici plutôt que dans "Finances" : ce sont des
-                 pièces réglementaires/administratives, pas financières. --}}
-            @if (\App\Support\ResourceAccess::can('classement_mesri', 'view') || \App\Support\ResourceAccess::can('certificats_salubrite', 'view') || \App\Support\ResourceAccess::can('visas_publicite', 'view') || \App\Support\ResourceAccess::can('assurances', 'view') || \App\Support\ResourceAccess::can('ost', 'view'))
-                <div class="sidebar-group-label">Conformité réglementaire</div>
-
-                @if (\App\Support\ResourceAccess::can('classement_mesri', 'view'))
-                    <a href="{{ route('gestion.classement-mesri.index') }}" class="sidebar-link {{ request()->routeIs('gestion.classement-mesri.*') || $ressourceDocumentPrevisualise === 'classement_mesri' ? 'active' : '' }}" title="Classement du MESRI">
-                        <i class="bi bi-list-ol"></i><span class="sidebar-label">Classement du MESRI</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('certificats_salubrite', 'view'))
-                    <a href="{{ route('gestion.certificats-salubrite.index') }}" class="sidebar-link {{ request()->routeIs('gestion.certificats-salubrite.*') || $ressourceDocumentPrevisualise === 'certificats_salubrite' ? 'active' : '' }}" title="Certificat de salubrité">
-                        <i class="bi bi-droplet-fill"></i><span class="sidebar-label">Certificat de salubrité</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('visas_publicite', 'view'))
-                    <a href="{{ route('gestion.visas-publicite.index') }}" class="sidebar-link {{ request()->routeIs('gestion.visas-publicite.*') || $ressourceDocumentPrevisualise === 'visas_publicite' ? 'active' : '' }}" title="Visa de publicité">
-                        <i class="bi bi-megaphone-fill"></i><span class="sidebar-label">Visa de publicité</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('assurances', 'view'))
-                    <a href="{{ route('gestion.assurances.index') }}" class="sidebar-link {{ request()->routeIs('gestion.assurances.*') || $ressourceDocumentPrevisualise === 'assurances' ? 'active' : '' }}" title="Assurances">
-                        <i class="bi bi-shield-check"></i><span class="sidebar-label">Assurances</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('ost', 'view'))
-                    <a href="{{ route('gestion.ost.index') }}" class="sidebar-link {{ request()->routeIs('gestion.ost.*') || $ressourceDocumentPrevisualise === 'ost' ? 'active' : '' }}" title="OST">
-                        <i class="bi bi-heart-pulse-fill"></i><span class="sidebar-label">OST</span>
-                    </a>
-                @endif
-            @endif
-
-            {{-- "Sortie d'étude" — demande explicite du client ("ajoute un
-                 menu pour les sorties d'étude"), promu depuis l'ancien
-                 fonctionnement "épinglé Secrétariat" (voir le docblock
-                 d'App\Http\Controllers\SortieEtudeController), EXACT MIROIR
-                 structurel du groupe "Conformité réglementaire" ci-dessus
-                 (choix explicite du client, "registre annuel simple") — un
-                 groupe à part plutôt qu'ajouté à "Conformité réglementaire" :
-                 une sortie d'étude n'est pas une pièce réglementaire. --}}
-            @if (\App\Support\ResourceAccess::can('sorties_etude', 'view'))
-                <div class="sidebar-group-label">Sortie d'étude</div>
-
-                <a href="{{ route('gestion.sortie-etude.index') }}" class="sidebar-link {{ request()->routeIs('gestion.sortie-etude.*') || $ressourceDocumentPrevisualise === 'sorties_etude' ? 'active' : '' }}" title="Sortie d'étude">
-                    <i class="bi bi-signpost-2-fill"></i><span class="sidebar-label">Sortie d'étude</span>
-                </a>
-            @endif
-
-            {{-- "Bilan des cours en ligne" / "Candidats BTS" / "Attestations"
-                 — trouvés sans écran dédié lors de l'audit du menu "Tous les
-                 documents" (demande explicite du client, "verifiont le MENU
-                 tous les document pour les types qui n'on pas d'ecran sur le
-                 menue creons en comme comme pour les autres"), confirmés
-                 vraiment nouveaux par le client — un groupe à part, regroupés
-                 ensemble car décidés dans le même lot plutôt que rattachés
-                 chacun à un groupe existant qui ne leur correspond pas
-                 sémantiquement. EXACT MIROIR structurel du groupe
-                 "Sortie d'étude" ci-dessus. "Bilan des cours en ligne"
-                 renommé "Bilan des cours du soir" (demande explicite du
-                 client) lors de sa restructuration. "Attestations" a rejoint
-                 ce groupe plus tard (demande explicite du client, "peut tu
-                 creer un ecran dedier uniquement pour les attestations a
-                 part"), à l'exception du sous-type "Succès" — voir le
-                 docblock d'App\Http\Controllers\AttestationController. --}}
-            @if (\App\Support\ResourceAccess::can('bilans_cours_soir', 'view') || \App\Support\ResourceAccess::can('candidats_bts', 'view') || \App\Support\ResourceAccess::can('attestations', 'view'))
-                <div class="sidebar-group-label">Autres registres</div>
-
-                @if (\App\Support\ResourceAccess::can('bilans_cours_soir', 'view'))
-                    <a href="{{ route('gestion.bilan-cours-soir.index') }}" class="sidebar-link {{ request()->routeIs('gestion.bilan-cours-soir.*') || $ressourceDocumentPrevisualise === 'bilans_cours_soir' ? 'active' : '' }}" title="Bilan des cours du soir">
-                        <i class="bi bi-moon-stars-fill"></i><span class="sidebar-label">Bilan des cours du soir</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('candidats_bts', 'view'))
-                    <a href="{{ route('gestion.candidats-bts.index') }}" class="sidebar-link {{ request()->routeIs('gestion.candidats-bts.*') || $ressourceDocumentPrevisualise === 'candidats_bts' ? 'active' : '' }}" title="Candidats BTS">
-                        <i class="bi bi-person-badge-fill"></i><span class="sidebar-label">Candidats BTS</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('attestations', 'view'))
-                    <a href="{{ route('gestion.attestations.index') }}" class="sidebar-link {{ request()->routeIs('gestion.attestations.*') || $ressourceDocumentPrevisualise === 'attestations' ? 'active' : '' }}" title="Attestations">
-                        <i class="bi bi-patch-check-fill"></i><span class="sidebar-label">Attestations</span>
-                    </a>
-                @endif
-            @endif
-
-            {{-- "Ressources humaines" — demande explicite du client ("créer
-                 une gestion des ressources humaines"), voir le docblock de
-                 App\Http\Controllers\PersonnelController/EnseignantController.
-                 Deux sous-menus pour deux modules séparés (choix explicite
-                 du client), même principe de regroupement visuel que
-                 "Finances" ci-dessus. --}}
-            @if (\App\Support\ResourceAccess::can('personnel', 'view') || \App\Support\ResourceAccess::can('enseignants', 'view') || $premiereCategorieConge)
-                <div class="sidebar-group-label">Ressources humaines</div>
-
-                @if (\App\Support\ResourceAccess::can('personnel', 'view'))
-                    <a href="{{ route('gestion.personnel.index') }}" class="sidebar-link {{ request()->routeIs('gestion.personnel.*') || $ressourceDocumentPrevisualise === 'personnel' ? 'active' : '' }}" title="Personnel">
-                        <i class="bi bi-person-badge-fill"></i><span class="sidebar-label">Personnel</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('enseignants', 'view'))
-                    <a href="{{ route('gestion.enseignants.index') }}" class="sidebar-link {{ request()->routeIs('gestion.enseignants.*') || $ressourceDocumentPrevisualise === 'enseignants' ? 'active' : '' }}" title="Enseignants">
-                        <i class="bi bi-easel2-fill"></i><span class="sidebar-label">Enseignants</span>
-                    </a>
-                @endif
-
-                {{-- "Gestion des congés" (demande explicite du client, "FAIT
-                     un autre ecrran pour les AUTORISATION DE congés et
-                     reprise comme pour la gestion des depenses") — rattachée
-                     ici à "Ressources humaines" plutôt qu'à "Finances" (où
-                     vit Dépenses, dont elle reprend pourtant l'architecture) :
-                     un congé relève du personnel, pas des finances. Lien
-                     direct vers $premiereCategorieConge, EXACT MIROIR du lien
-                     "Gestion des dépenses" ci-dessus ; masqué si aucune
-                     catégorie active n'existe encore (base pas encore seedée
-                     — contrairement aux dépenses, les congés ne sont pas
-                     seedés par défaut). --}}
-                @if ($premiereCategorieConge)
-                    <a href="{{ route('gestion.conges.index', ['typeConge' => $premiereCategorieConge->code]) }}" class="sidebar-link {{ request()->routeIs('gestion.conges.*') || $ressourceDocumentPrevisualise === 'conges' ? 'active' : '' }}" title="Gestion des congés">
-                        <i class="bi bi-calendar2-x"></i><span class="sidebar-label">Gestion des congés</span>
-                    </a>
-                @endif
-            @endif
-
-            {{-- "Document INGRIDD" (demande explicite du client, "comme pour
-                 les PV de soutenance, je veux un menu pour Document
-                 INGRIDD") — DIX liens indépendants désormais (pattern
-                 "plat", comme "Référentiels"/"Finances"/"Ressources
-                 humaines" ci-dessus, plutôt qu'un sous-menu dépliable) :
-                 chacun son propre droit App\Support\ResourceAccess (décision
-                 explicite du client, "un droit séparé par sous-section"),
-                 voir le docblock de App\Http\Controllers\
-                 StatistiqueIngriddController et consorts. Conseil
-                 scientifique/Conseil d'établissement (demande explicite du
-                 client, "on a la gestion du conseil scientifique et la
-                 gestion du conseil d'établissement") ont été ajoutés en
-                 sixième/septième position, voir le docblock de
-                 App\Http\Controllers\ConseilController. Fiches de
-                 renseignement/Dossier INGRIDD/Cahier pédagogique (demande
-                 explicite du client, "la gestion des fiche de
-                 renseignement... la gestion des dossier INGRIDD... Gestion
-                 Cahier Pédagogique") ont rejoint le groupe à leur tour en
-                 huitième/neuvième/dixième position — voir le docblock de
-                 App\Support\TypesEcranDedie. Liste des étudiants (demande
-                 explicite du client, "COMME POUR LES FICHES DE
-                 RENSEIGNEMENTS... FAIT DE MEME POUR LA GESTION DE LA LISTE
-                 DES ETUDIANTS DANS UN ECRAN A PART") a rejoint le groupe à
-                 son tour juste après "Fiches de renseignement", dont elle
-                 est le MIROIR structurel. --}}
-            @if (\App\Support\ResourceAccess::can('statistiques_ingridd', 'view')
-                || \App\Support\ResourceAccess::can('rapports_ingridd', 'view')
-                || \App\Support\ResourceAccess::can('canevas_memoires', 'view')
-                || \App\Support\ResourceAccess::can('curricula', 'view')
-                || \App\Support\ResourceAccess::can('syllabus', 'view')
-                || \App\Support\ResourceAccess::can('conseil_scientifique', 'view')
-                || \App\Support\ResourceAccess::can('conseil_etablissement', 'view')
-                || \App\Support\ResourceAccess::can('fiches_renseignement', 'view')
-                || \App\Support\ResourceAccess::can('listes_etudiants', 'view')
-                || \App\Support\ResourceAccess::can('dossier_ingridd', 'view')
-                || \App\Support\ResourceAccess::can('cahiers_pedagogiques', 'view')
-                || \App\Support\ResourceAccess::can('autres_documents', 'view'))
-                <div class="sidebar-group-label">Document INGRIDD</div>
-
-                @if (\App\Support\ResourceAccess::can('statistiques_ingridd', 'view'))
-                    <a href="{{ route('gestion.statistiques-ingridd.index') }}" class="sidebar-link {{ request()->routeIs('gestion.statistiques-ingridd.*') || $ressourceDocumentPrevisualise === 'statistiques_ingridd' ? 'active' : '' }}" title="Statistiques INGRIDD">
-                        <i class="bi bi-graph-up-arrow"></i><span class="sidebar-label">Statistiques INGRIDD</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('rapports_ingridd', 'view'))
-                    <a href="{{ route('gestion.rapports-ingridd.index') }}" class="sidebar-link {{ request()->routeIs('gestion.rapports-ingridd.*') || $ressourceDocumentPrevisualise === 'rapports_ingridd' ? 'active' : '' }}" title="Rapports de rentrée et de fin d'année">
-                        <i class="bi bi-file-earmark-bar-graph-fill"></i><span class="sidebar-label">Rapports de rentrée/fin d'année</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('canevas_memoires', 'view'))
-                    <a href="{{ route('gestion.canevas-memoire.show') }}" class="sidebar-link {{ request()->routeIs('gestion.canevas-memoire.*') || $ressourceDocumentPrevisualise === 'canevas_memoires' ? 'active' : '' }}" title="Canevas des mémoires">
-                        <i class="bi bi-journal-richtext"></i><span class="sidebar-label">Canevas des mémoires</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('curricula', 'view'))
-                    <a href="{{ route('gestion.curricula.index') }}" class="sidebar-link {{ request()->routeIs('gestion.curricula.*') || $ressourceDocumentPrevisualise === 'curricula' ? 'active' : '' }}" title="Curricula">
-                        <i class="bi bi-signpost-split-fill"></i><span class="sidebar-label">Curricula</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('syllabus', 'view'))
-                    <a href="{{ route('gestion.syllabus.index') }}" class="sidebar-link {{ request()->routeIs('gestion.syllabus.*') || $ressourceDocumentPrevisualise === 'syllabus' ? 'active' : '' }}" title="Syllabus">
-                        <i class="bi bi-book-half"></i><span class="sidebar-label">Syllabus</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('conseil_scientifique', 'view'))
-                    <a href="{{ route('gestion.conseils.index', ['typeConseil' => 'scientifique']) }}" class="sidebar-link {{ (request()->routeIs('gestion.conseils.*') && request()->route('typeConseil') === 'scientifique') || $ressourceDocumentPrevisualise === 'conseil_scientifique' ? 'active' : '' }}" title="Conseil scientifique">
-                        <i class="bi bi-flask-fill"></i><span class="sidebar-label">Conseil scientifique</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('conseil_etablissement', 'view'))
-                    <a href="{{ route('gestion.conseils.index', ['typeConseil' => 'etablissement']) }}" class="sidebar-link {{ (request()->routeIs('gestion.conseils.*') && request()->route('typeConseil') === 'etablissement') || $ressourceDocumentPrevisualise === 'conseil_etablissement' ? 'active' : '' }}" title="Conseil d'établissement">
-                        <i class="bi bi-bank2"></i><span class="sidebar-label">Conseil d'établissement</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('fiches_renseignement', 'view'))
-                    <a href="{{ route('gestion.fiches-renseignement.index') }}" class="sidebar-link {{ request()->routeIs('gestion.fiches-renseignement.*') || $ressourceDocumentPrevisualise === 'fiches_renseignement' ? 'active' : '' }}" title="Fiches de renseignement">
-                        <i class="bi bi-file-earmark-text"></i><span class="sidebar-label">Fiches de renseignement</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('listes_etudiants', 'view'))
-                    <a href="{{ route('gestion.listes-etudiants.index') }}" class="sidebar-link {{ request()->routeIs('gestion.listes-etudiants.*') || $ressourceDocumentPrevisualise === 'listes_etudiants' ? 'active' : '' }}" title="Liste des étudiants">
-                        <i class="bi bi-people-fill"></i><span class="sidebar-label">Liste des étudiants</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('dossier_ingridd', 'view'))
-                    <a href="{{ route('gestion.dossier-ingridd.index') }}" class="sidebar-link {{ request()->routeIs('gestion.dossier-ingridd.*') || $ressourceDocumentPrevisualise === 'dossier_ingridd' ? 'active' : '' }}" title="Dossier INGRIDD">
-                        <i class="bi bi-archive-fill"></i><span class="sidebar-label">Dossier INGRIDD</span>
-                    </a>
-                @endif
-
-                @if (\App\Support\ResourceAccess::can('cahiers_pedagogiques', 'view'))
-                    <a href="{{ route('gestion.cahiers-pedagogiques.index') }}" class="sidebar-link {{ request()->routeIs('gestion.cahiers-pedagogiques.*') || $ressourceDocumentPrevisualise === 'cahiers_pedagogiques' ? 'active' : '' }}" title="Cahier pédagogique">
-                        <i class="bi bi-journal-bookmark-fill"></i><span class="sidebar-label">Cahier pédagogique</span>
-                    </a>
-                @endif
-
-                {{-- "Autres documents" (demande explicite du client,
-                     "creer sur le menu une gestion des autres documents...
-                     extensible... filtres facilement") — même principe que
-                     "Fiches de renseignement" ci-dessus, référentiel des
-                     types séparé (voir $elementsReferentiels plus haut). --}}
-                @if (\App\Support\ResourceAccess::can('autres_documents', 'view'))
-                    <a href="{{ route('gestion.autres-documents.index') }}" class="sidebar-link {{ request()->routeIs('gestion.autres-documents.*') || $ressourceDocumentPrevisualise === 'autres_documents' ? 'active' : '' }}" title="Autres documents">
-                        <i class="bi bi-files"></i><span class="sidebar-label">Autres documents</span>
-                    </a>
-                @endif
-            @endif
-
-            @if ($elementsReferentiels->isNotEmpty())
-                <div class="sidebar-group-label">Référentiels</div>
-                @foreach ($elementsReferentiels as $ref)
-                    <a href="{{ $ref['url'] }}" class="sidebar-link {{ $ref['actif'] ? 'active' : '' }}" title="{{ $ref['label'] }}">
-                        <i class="bi {{ $ref['icone'] }}"></i><span class="sidebar-label">{{ $ref['label'] }}</span>
-                    </a>
-                @endforeach
-            @endif
-
-            {{-- Historique passe par ResourceAccess (un rôle non-admin peut s'en voir accorder la lecture) ; les trois autres restent réservés en dur à l'admin — voir chaque contrôleur. --}}
-            @if ($utilisateurConnecte->role === \App\Models\User::ROLE_ADMIN || \App\Support\ResourceAccess::can('audit_logs', 'view'))
+            @if ($estAdmin || $peutHistorique || $elementsReferentiels->isNotEmpty())
                 <div class="sidebar-group-label">Administration</div>
 
-                @if (\App\Support\ResourceAccess::can('audit_logs', 'view'))
-                    <a href="{{ route('gestion.historique.index') }}" class="sidebar-link {{ request()->routeIs('gestion.historique.*') ? 'active' : '' }}" title="Historique">
-                        <i class="bi bi-journal-text"></i><span class="sidebar-label">Historique</span>
+                @if ($estAdmin || $peutHistorique)
+                    <a href="#sidebarMenuComptes" class="sidebar-link sidebar-link-toggle {{ $sectionComptesActive ? 'active' : '' }}"
+                       data-bs-toggle="collapse" role="button" data-groupe-menu
+                       aria-expanded="{{ $sectionComptesActive ? 'true' : 'false' }}" aria-controls="sidebarMenuComptes"
+                       title="Utilisateurs &amp; droits">
+                        <i class="bi bi-people-fill"></i>
+                        <span class="sidebar-label">Utilisateurs &amp; droits</span>
+                        <i class="bi bi-chevron-down sidebar-chevron"></i>
                     </a>
+                    <div class="collapse {{ $sectionComptesActive ? 'show' : '' }}" id="sidebarMenuComptes" data-bs-parent="#sidebarNav">
+                        @if ($estAdmin)
+                            <a href="{{ route('gestion.utilisateurs.index') }}" class="sidebar-link sidebar-sublink sidebar-sublink-icone {{ request()->routeIs('gestion.utilisateurs.*') ? 'active' : '' }}" title="Utilisateurs">
+                                <i class="bi bi-person-fill"></i><span class="sidebar-label">Utilisateurs</span>
+                            </a>
+                            <a href="{{ route('gestion.roles.index') }}" class="sidebar-link sidebar-sublink sidebar-sublink-icone {{ request()->routeIs('gestion.roles.*') ? 'active' : '' }}" title="Rôles et permissions">
+                                <i class="bi bi-person-badge-fill"></i><span class="sidebar-label">Rôles &amp; permissions</span>
+                            </a>
+                        @endif
+                        @if ($peutHistorique)
+                            <a href="{{ route('gestion.historique.index') }}" class="sidebar-link sidebar-sublink sidebar-sublink-icone {{ request()->routeIs('gestion.historique.*') ? 'active' : '' }}" title="Historique">
+                                <i class="bi bi-journal-text"></i><span class="sidebar-label">Historique</span>
+                            </a>
+                        @endif
+                    </div>
                 @endif
 
-                @if ($utilisateurConnecte->role === \App\Models\User::ROLE_ADMIN)
-                    <a href="{{ route('gestion.roles.index') }}" class="sidebar-link {{ request()->routeIs('gestion.roles.*') ? 'active' : '' }}" title="Rôles et permissions">
-                        <i class="bi bi-person-badge-fill"></i><span class="sidebar-label">Rôles &amp; permissions</span>
+                @if ($elementsReferentiels->isNotEmpty())
+                    <a href="#sidebarMenuReferentiels" class="sidebar-link sidebar-link-toggle {{ $sectionReferentielsActive ? 'active' : '' }}"
+                       data-bs-toggle="collapse" role="button" data-groupe-menu
+                       aria-expanded="{{ $sectionReferentielsActive ? 'true' : 'false' }}" aria-controls="sidebarMenuReferentiels"
+                       title="Référentiels">
+                        <i class="bi bi-sliders"></i>
+                        <span class="sidebar-label">Référentiels</span>
+                        <i class="bi bi-chevron-down sidebar-chevron"></i>
                     </a>
-                    <a href="{{ route('gestion.utilisateurs.index') }}" class="sidebar-link {{ request()->routeIs('gestion.utilisateurs.*') ? 'active' : '' }}" title="Utilisateurs">
-                        <i class="bi bi-people-fill"></i><span class="sidebar-label">Utilisateurs</span>
-                    </a>
-                    {{--
-                        Sous-menu "Système" — regroupe Sauvegardes, Corbeilles,
-                        Mode maintenance et Mises à jour (demande explicite du
-                        client : "réorganiser le menu Administration dans un
-                        sous-menu Système plus clair", les quatre écrans
-                        existaient avant à plat ici) — même principe de
-                        collapse que $sectionParametresActive ci-dessous
-                        (sidebar-link-toggle + sidebar-sublink). Toute future
-                        page "Système" (ex. Fichiers temporaires & cache)
-                        n'a qu'à ajouter une entrée à $sectionSystemeActive et
-                        un <a> sidebar-sublink dans ce même bloc.
-                    --}}
+                    <div class="collapse {{ $sectionReferentielsActive ? 'show' : '' }}" id="sidebarMenuReferentiels" data-bs-parent="#sidebarNav">
+                        @foreach ($elementsReferentiels as $ref)
+                            <a href="{{ $ref['url'] }}" class="sidebar-link sidebar-sublink sidebar-sublink-icone {{ $ref['actif'] ? 'active' : '' }}" title="{{ $ref['label'] }}">
+                                <i class="bi {{ $ref['icone'] }}"></i><span class="sidebar-label">{{ $ref['label'] }}</span>
+                            </a>
+                        @endforeach
+                    </div>
+                @endif
+
+                @if ($estAdmin)
                     @php
                         $sectionSystemeActive = request()->routeIs('gestion.sauvegardes.*')
                             || request()->routeIs('gestion.corbeilles.*')
@@ -721,27 +435,27 @@
                     @endphp
                     <a href="#sidebarMenuSysteme" class="sidebar-link sidebar-link-toggle {{ $sectionSystemeActive ? 'active' : '' }}"
                        data-bs-toggle="collapse" role="button"
-                       aria-expanded="{{ $sectionSystemeActive ? 'true' : 'false' }}" aria-controls="sidebarMenuSysteme"
+                       data-groupe-menu aria-expanded="{{ $sectionSystemeActive ? 'true' : 'false' }}" aria-controls="sidebarMenuSysteme"
                        title="Système">
                         <i class="bi bi-hdd-stack-fill"></i>
                         <span class="sidebar-label">Système</span>
                         <i class="bi bi-chevron-down sidebar-chevron"></i>
                     </a>
-                    <div class="collapse {{ $sectionSystemeActive ? 'show' : '' }}" id="sidebarMenuSysteme">
+                    <div class="collapse {{ $sectionSystemeActive ? 'show' : '' }}" id="sidebarMenuSysteme" data-bs-parent="#sidebarNav">
                         <a href="{{ route('gestion.sauvegardes.index') }}" class="sidebar-link sidebar-sublink {{ request()->routeIs('gestion.sauvegardes.*') ? 'active' : '' }}" title="Sauvegardes">
                             <span class="sidebar-label">Sauvegardes</span>
-                        </a>
-                        <a href="{{ route('gestion.corbeilles.index') }}" class="sidebar-link sidebar-sublink {{ request()->routeIs('gestion.corbeilles.*') ? 'active' : '' }}" title="Corbeilles">
-                            <span class="sidebar-label">Corbeilles</span>
-                        </a>
-                        <a href="{{ route('gestion.maintenance.index') }}" class="sidebar-link sidebar-sublink {{ request()->routeIs('gestion.maintenance.*') ? 'active' : '' }}" title="Mode maintenance">
-                            <span class="sidebar-label">Mode maintenance</span>
                         </a>
                         <a href="{{ route('gestion.mises-a-jour.index') }}" class="sidebar-link sidebar-sublink {{ request()->routeIs('gestion.mises-a-jour.*') ? 'active' : '' }}" title="Mises à jour">
                             <span class="sidebar-label">Mises à jour</span>
                         </a>
-                        <a href="{{ route('gestion.fichiers-temporaires.index') }}" class="sidebar-link sidebar-sublink {{ request()->routeIs('gestion.fichiers-temporaires.*') ? 'active' : '' }}" title="Fichiers temporaires &amp; cache">
-                            <span class="sidebar-label">Fichiers temporaires &amp; cache</span>
+                        <a href="{{ route('gestion.maintenance.index') }}" class="sidebar-link sidebar-sublink {{ request()->routeIs('gestion.maintenance.*') ? 'active' : '' }}" title="Mode maintenance">
+                            <span class="sidebar-label">Mode maintenance</span>
+                        </a>
+                        <a href="{{ route('gestion.corbeilles.index') }}" class="sidebar-link sidebar-sublink {{ request()->routeIs('gestion.corbeilles.*') ? 'active' : '' }}" title="Corbeilles">
+                            <span class="sidebar-label">Corbeilles</span>
+                        </a>
+                        <a href="{{ route('gestion.fichiers-temporaires.index') }}" class="sidebar-link sidebar-sublink {{ request()->routeIs('gestion.fichiers-temporaires.*') ? 'active' : '' }}" title="Cache &amp; fichiers temporaires">
+                            <span class="sidebar-label">Cache &amp; fichiers temporaires</span>
                         </a>
                         <a href="{{ route('gestion.donnees-demo.index') }}" class="sidebar-link sidebar-sublink {{ request()->routeIs('gestion.donnees-demo.*') ? 'active' : '' }}" title="Données de démonstration">
                             <span class="sidebar-label">Données de démonstration</span>
@@ -763,13 +477,13 @@
                     @endphp
                     <a href="#sidebarMenuParametres" class="sidebar-link sidebar-link-toggle {{ $sectionParametresActive ? 'active' : '' }}"
                        data-bs-toggle="collapse" role="button"
-                       aria-expanded="{{ $sectionParametresActive ? 'true' : 'false' }}" aria-controls="sidebarMenuParametres"
+                       data-groupe-menu aria-expanded="{{ $sectionParametresActive ? 'true' : 'false' }}" aria-controls="sidebarMenuParametres"
                        title="Paramètres">
                         <i class="bi bi-gear-fill"></i>
                         <span class="sidebar-label">Paramètres</span>
                         <i class="bi bi-chevron-down sidebar-chevron"></i>
                     </a>
-                    <div class="collapse {{ $sectionParametresActive ? 'show' : '' }}" id="sidebarMenuParametres">
+                    <div class="collapse {{ $sectionParametresActive ? 'show' : '' }}" id="sidebarMenuParametres" data-bs-parent="#sidebarNav">
                         @foreach (\App\Http\Controllers\ParametresController::SECTIONS as $cle => $libelle)
                             <a href="{{ route('gestion.parametres.index', ['section' => $cle]) }}" class="sidebar-link sidebar-sublink {{ $sectionParametresActive && $sectionParametresActuelle === $cle ? 'active' : '' }}" title="{{ $libelle }}">
                                 <span class="sidebar-label">{{ $libelle }}</span>
@@ -778,6 +492,8 @@
                     </div>
                 @endif
             @endif
+
+            <p class="sidebar-filtre-vide small text-muted px-3 d-none" id="filtreMenuVide">Aucun menu ne correspond.</p>
         </nav>
 
         <div class="sidebar-footer d-none d-lg-block">
@@ -1031,10 +747,79 @@
     })();
 
     (function () {
-        const lienActif = document.querySelector('.sidebar-nav .sidebar-link.active');
+        const lienActif = document.querySelector('.sidebar-nav .sidebar-link.active:not(.sidebar-link-toggle)')
+            || document.querySelector('.sidebar-nav .sidebar-link.active');
         if (lienActif) {
             lienActif.scrollIntoView({ block: 'center' });
         }
+    })();
+
+    // Menu par métier (07/12/2026) : filtre du menu + groupes en mode réduit.
+    (function () {
+        const nav = document.getElementById('sidebarNav');
+        const champ = document.getElementById('filtreMenu');
+        const vide = document.getElementById('filtreMenuVide');
+        const sidebar = document.getElementById('appSidebar');
+        if (!nav) return;
+
+        // Menu réduit (icônes seules) : cliquer sur un groupe ré-agrandit le
+        // menu, sinon ses sous-liens resteraient invisibles.
+        nav.querySelectorAll('[data-groupe-menu]').forEach(function (bouton) {
+            bouton.addEventListener('click', function () {
+                if (sidebar && sidebar.classList.contains('is-collapsed')) {
+                    (document.getElementById('sidebarCollapseBtn') || document.getElementById('sidebarCollapseBtnTop'))?.click();
+                }
+            });
+        });
+
+        if (!champ) return;
+
+        const normaliser = (texte) => (texte || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        const etatInitial = new Map();
+        nav.querySelectorAll(':scope > .collapse').forEach((bloc) => etatInitial.set(bloc, bloc.classList.contains('show')));
+
+        champ.addEventListener('input', function () {
+            const recherche = normaliser(champ.value.trim());
+            let trouves = 0;
+
+            nav.querySelectorAll(':scope > .sidebar-link:not(.sidebar-link-toggle), :scope > .sidebar-group-label').forEach((el) => {
+                el.classList.toggle('filtre-cache', recherche !== '' && !(el.classList.contains('sidebar-link') && normaliser(el.textContent).includes(recherche)));
+                if (recherche !== '' && el.classList.contains('sidebar-link') && !el.classList.contains('filtre-cache')) trouves++;
+            });
+
+            nav.querySelectorAll(':scope > .sidebar-link-toggle').forEach((bouton) => {
+                const bloc = document.getElementById(bouton.getAttribute('aria-controls'));
+                if (!bloc) return;
+                const groupeCorrespond = normaliser(bouton.textContent).includes(recherche);
+                let sousTrouves = 0;
+
+                bloc.querySelectorAll('.sidebar-sublink').forEach((lien) => {
+                    const garde = recherche === '' || groupeCorrespond || normaliser(lien.textContent).includes(recherche);
+                    lien.classList.toggle('filtre-cache', !garde);
+                    if (garde) sousTrouves++;
+                });
+
+                const visible = recherche === '' || sousTrouves > 0;
+                bouton.classList.toggle('filtre-cache', !visible);
+                bloc.classList.toggle('filtre-cache', !visible);
+                // Pendant une recherche, les groupes trouvés sont dépliés ;
+                // une fois le champ vidé, chacun reprend son état d'origine.
+                bloc.classList.toggle('show', recherche === '' ? etatInitial.get(bloc) : visible);
+                bouton.setAttribute('aria-expanded', bloc.classList.contains('show') ? 'true' : 'false');
+                if (recherche !== '' && visible) trouves += sousTrouves;
+            });
+
+            if (vide) vide.classList.toggle('d-none', recherche === '' || trouves > 0);
+        });
+
+        champ.addEventListener('keydown', function (evenement) {
+            if (evenement.key === 'Escape') { champ.value = ''; champ.dispatchEvent(new Event('input')); }
+            if (evenement.key === 'Enter') {
+                evenement.preventDefault();
+                const premier = nav.querySelector('.sidebar-sublink:not(.filtre-cache), :scope > .sidebar-link:not(.sidebar-link-toggle):not(.filtre-cache)');
+                if (premier && champ.value.trim() !== '') window.location.href = premier.href;
+            }
+        });
     })();
 
     {{--

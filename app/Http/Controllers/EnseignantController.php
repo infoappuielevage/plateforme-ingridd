@@ -251,6 +251,30 @@ class EnseignantController extends Controller
         return redirect()->route('gestion.enseignants.index', ['corbeille' => 1])->with('succes', 'Fiche enseignant supprimée définitivement.');
     }
 
+    /**
+     * Purge automatique de la corbeille (07/12/2026, voir App\Console\
+     * Commands\PurgerCorbeilles) — même traitement que forceDestroy() :
+     * une fiche enseignant n'a pas de compte de connexion propre.
+     *
+     * @return array{supprimes: int, ignores: int}
+     */
+    public function purgerAnciennes(int $jours): array
+    {
+        $enseignants = Enseignant::onlyTrashed()->with('fichiers')->where('deleted_at', '<', now()->subDays($jours))->get();
+
+        foreach ($enseignants as $enseignant) {
+            foreach ($enseignant->fichiers as $fichier) {
+                if ($fichier->document_id) {
+                    Document::query()->find($fichier->document_id)?->delete();
+                }
+            }
+
+            $enseignant->forceDelete();
+        }
+
+        return ['supprimes' => $enseignants->count(), 'ignores' => 0];
+    }
+
     public function viderCorbeille(): RedirectResponse
     {
         abort_unless(ResourceAccess::can('enseignants', 'delete_definitif'), 403);

@@ -64,7 +64,7 @@ class ChampMotDePasseComponentTest extends TestCase
         $admin = User::factory()->admin()->create();
 
         $this->actingAs($admin)
-            ->get(route('gestion.parametres.index', ['section' => 'mail']))
+            ->get(route('gestion.parametres.index', ['section' => 'messagerie']))
             ->assertOk()
             ->assertSee('toggle-mot-de-passe', false);
     }

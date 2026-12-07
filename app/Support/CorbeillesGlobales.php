@@ -17,11 +17,13 @@ use App\Http\Controllers\CourrierDepartController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\DossierIngriddController;
 use App\Http\Controllers\EtatFinancierController;
+use App\Http\Controllers\EnseignantController;
 use App\Http\Controllers\EtudiantController;
 use App\Http\Controllers\ImpotDocumentController;
 use App\Http\Controllers\ListeFinanceEtudiantController;
 use App\Http\Controllers\NoteInformationController;
 use App\Http\Controllers\OstController;
+use App\Http\Controllers\PersonnelController;
 use App\Http\Controllers\ProgrammeController;
 use App\Http\Controllers\PvSoutenanceController;
 use App\Http\Controllers\RecetteDossierController;
@@ -33,11 +35,16 @@ use App\Http\Controllers\SessionDeliberationController;
 use App\Http\Controllers\SessionReleveController;
 use App\Http\Controllers\SessionSoutenanceController;
 use App\Http\Controllers\SortieEtudeController;
+use App\Http\Controllers\SyllabusController;
+use App\Http\Controllers\TypeAutreDocumentController;
+use App\Http\Controllers\TypeCongeController;
 use App\Http\Controllers\TypeContratController;
 use App\Http\Controllers\TypeDepenseController;
 use App\Http\Controllers\TypeDocumentController;
 use App\Http\Controllers\TypeFicheRenseignementController;
+use App\Http\Controllers\TypePieceEnseignantController;
 use App\Http\Controllers\TypePieceEtudiantController;
+use App\Http\Controllers\TypePiecePersonnelController;
 use App\Http\Controllers\VisaPubliciteController;
 use App\Models\AnneeAcademique;
 use App\Models\Assurance;
@@ -52,18 +59,21 @@ use App\Models\Conseil;
 use App\Models\Contrat;
 use App\Models\CourrierArrivee;
 use App\Models\CourrierDepart;
-use App\Models\Depense;
 use App\Models\Document;
 use App\Models\DossierIngriddPiece;
+use App\Models\Enseignant;
 use App\Models\EtatFinancier;
 use App\Models\Etudiant;
 use App\Models\Filiere;
+use App\Models\Grade;
 use App\Models\ImpotDocument;
 use App\Models\ListeFinanceEtudiant;
 use App\Models\Niveau;
 use App\Models\NoteInformation;
 use App\Models\Ost;
+use App\Models\Personnel;
 use App\Models\Programme;
+use App\Models\ProgrammeModule;
 use App\Models\PvSoutenance;
 use App\Models\RecetteDossier;
 use App\Models\RecetteScolarite;
@@ -73,11 +83,15 @@ use App\Models\SessionDeliberation;
 use App\Models\SessionReleve;
 use App\Models\SessionSoutenance;
 use App\Models\SortieEtude;
+use App\Models\TypeAutreDocument;
+use App\Models\TypeConge;
 use App\Models\TypeContrat;
 use App\Models\TypeDepense;
 use App\Models\TypeDocument;
 use App\Models\TypeFicheRenseignement;
+use App\Models\TypePieceEnseignant;
 use App\Models\TypePieceEtudiant;
+use App\Models\TypePiecePersonnel;
 use App\Models\VisaPublicite;
 use Illuminate\Http\Request;
 
@@ -133,14 +147,12 @@ use Illuminate\Http\Request;
  *   INGRIDD : seule "viderCorbeille()" existe côté contrôleur (pas de
  *   restaurerGroupe()) — "Restaurer la sélection" est donc indisponible
  *   pour ces lignes précises, "Vider la sélection" reste possible ;
- * - Dépenses (par catégorie) : App\Http\Controllers\DepenseController n'a
- *   AUCUNE route corbeille/destroy/restore pour les dépenses elles-mêmes
- *   (confirmé dans routes/web.php — seules les routes bordereau/excel
- *   existent) alors que le modèle Depense a bien SoftDeletes : cette ligne
- *   reste affichée (le compteur est réel) mais SANS aucune action groupée
- *   ni même d'action individuelle utilisable pour l'instant — pré-existant,
- *   hors périmètre de cette fonctionnalité de sélection groupée, à
- *   signaler séparément.
+ * - Catégories de congé : pas de restaurerGroupe() dans TypeCongeController
+ *   (restauration une à une depuis son écran).
+ *
+ * Les dépenses (par catégorie) ne figurent plus ici depuis le 07/12/2026 :
+ * aucune route ne permet de mettre une dépense à la corbeille, la ligne
+ * restait donc toujours à 0.
  */
 class CorbeillesGlobales
 {
@@ -151,7 +163,9 @@ class CorbeillesGlobales
     {
         $elements = array_merge(
             self::ecransSimples(),
-            self::categoriesDepenses(),
+            // Dépenses retirées le 07/12/2026 : une dépense ne peut pas être
+            // mise à la corbeille (lignes générées automatiquement), ces
+            // lignes restaient donc toujours à 0.
             self::categoriesContrats(),
         );
 
@@ -244,6 +258,17 @@ class CorbeillesGlobales
                 ['ressource' => 'etudiants', 'cle' => 'etudiants', 'compteur' => Etudiant::onlyTrashed()->count(), 'url' => route('gestion.etudiants.index', ['corbeille' => 1])],
                 self::action('etudiants', EtudiantController::class, 'viderCorbeille', 'restaurerGroupe', 'etudiants', [], fn () => Etudiant::onlyTrashed()->pluck('id')->all())
             ),
+            // Ajouts du 07/12/2026 (vérification complète des corbeilles) :
+            // ces écrans avaient leur propre corbeille mais n'apparaissaient
+            // pas dans cette vue d'ensemble.
+            array_merge(
+                ['ressource' => 'personnel', 'cle' => 'personnel', 'compteur' => Personnel::onlyTrashed()->count(), 'url' => route('gestion.personnel.index', ['corbeille' => 1])],
+                self::action('personnel', PersonnelController::class, 'viderCorbeille', 'restaurerGroupe', 'ids', [], fn () => Personnel::onlyTrashed()->pluck('id')->all())
+            ),
+            array_merge(
+                ['ressource' => 'enseignants', 'cle' => 'enseignants', 'compteur' => Enseignant::onlyTrashed()->count(), 'url' => route('gestion.enseignants.index', ['corbeille' => 1])],
+                self::action('enseignants', EnseignantController::class, 'viderCorbeille', 'restaurerGroupe', 'ids', [], fn () => Enseignant::onlyTrashed()->pluck('id')->all())
+            ),
             array_merge(
                 ['ressource' => 'etats_financiers', 'cle' => 'etats_financiers', 'compteur' => EtatFinancier::onlyTrashed()->count(), 'url' => route('gestion.etats-financiers.index', ['corbeille' => 1])],
                 self::action('etats_financiers', EtatFinancierController::class, 'viderCorbeille', 'restaurerGroupe', 'etats_financiers', [], fn () => EtatFinancier::onlyTrashed()->pluck('id')->all())
@@ -303,12 +328,34 @@ class CorbeillesGlobales
                 self::action('annees_academiques', ReferentielController::class, 'viderCorbeille', 'restaurerGroupe', 'ids', ['annees-academiques'], fn () => AnneeAcademique::onlyTrashed()->pluck('id')->all())
             ),
             array_merge(
+                ['ressource' => 'grades', 'cle' => 'grades', 'compteur' => Grade::onlyTrashed()->count(), 'url' => route('gestion.referentiels.index', ['referentiel' => 'grades', 'corbeille' => 1])],
+                self::action('grades', ReferentielController::class, 'viderCorbeille', 'restaurerGroupe', 'ids', ['grades'], fn () => Grade::onlyTrashed()->pluck('id')->all())
+            ),
+            array_merge(
                 ['ressource' => 'champs_supplementaires', 'cle' => 'champs_supplementaires', 'compteur' => ChampSupplementaire::onlyTrashed()->count(), 'url' => route('gestion.champs-supplementaires.index', ['corbeille' => 1])],
                 self::action('champs_supplementaires', ChampSupplementaireController::class, 'viderCorbeille', 'restaurerGroupe', 'ids', [], fn () => ChampSupplementaire::onlyTrashed()->pluck('id')->all())
             ),
             array_merge(
                 ['ressource' => 'types_pieces_etudiants', 'cle' => 'types_pieces_etudiants', 'compteur' => TypePieceEtudiant::onlyTrashed()->count(), 'url' => route('gestion.types-pieces-etudiants.index', ['corbeille' => 1])],
                 self::action('types_pieces_etudiants', TypePieceEtudiantController::class, 'viderCorbeille', 'restaurerGroupe', 'ids', [], fn () => TypePieceEtudiant::onlyTrashed()->pluck('id')->all())
+            ),
+            array_merge(
+                ['ressource' => 'types_pieces_personnel', 'cle' => 'types_pieces_personnel', 'compteur' => TypePiecePersonnel::onlyTrashed()->count(), 'url' => route('gestion.types-pieces-personnel.index', ['corbeille' => 1])],
+                self::action('types_pieces_personnel', TypePiecePersonnelController::class, 'viderCorbeille', 'restaurerGroupe', 'ids', [], fn () => TypePiecePersonnel::onlyTrashed()->pluck('id')->all())
+            ),
+            array_merge(
+                ['ressource' => 'types_pieces_enseignant', 'cle' => 'types_pieces_enseignant', 'compteur' => TypePieceEnseignant::onlyTrashed()->count(), 'url' => route('gestion.types-pieces-enseignant.index', ['corbeille' => 1])],
+                self::action('types_pieces_enseignant', TypePieceEnseignantController::class, 'viderCorbeille', 'restaurerGroupe', 'ids', [], fn () => TypePieceEnseignant::onlyTrashed()->pluck('id')->all())
+            ),
+            array_merge(
+                ['ressource' => 'types_autres_documents', 'cle' => 'types_autres_documents', 'compteur' => TypeAutreDocument::onlyTrashed()->count(), 'url' => route('gestion.types-autres-documents.index', ['corbeille' => 1])],
+                self::action('types_autres_documents', TypeAutreDocumentController::class, 'viderCorbeille', 'restaurerGroupe', 'ids', [], fn () => TypeAutreDocument::onlyTrashed()->pluck('id')->all())
+            ),
+            // Catégories de congé : pas de restauration groupée dans
+            // TypeCongeController (restauration une à une depuis l'écran).
+            array_merge(
+                ['ressource' => 'types_conges', 'cle' => 'types_conges', 'compteur' => TypeConge::onlyTrashed()->count(), 'url' => route('gestion.types-conges.index', ['corbeille' => 1])],
+                self::action('types_conges', TypeCongeController::class, 'viderCorbeille', null, null)
             ),
             array_merge(
                 ['ressource' => 'types_depenses', 'cle' => 'types_depenses', 'compteur' => TypeDepense::onlyTrashed()->count(), 'url' => route('gestion.types-depenses.index', ['corbeille' => 1])],
@@ -329,6 +376,12 @@ class CorbeillesGlobales
             array_merge(
                 ['ressource' => 'curricula', 'cle' => 'curricula', 'compteur' => Programme::onlyTrashed()->count(), 'url' => route('gestion.curricula.index', ['corbeille' => 1])],
                 self::action('curricula', ProgrammeController::class, 'viderCorbeille', 'restaurerGroupe', 'ids', [], fn () => Programme::onlyTrashed()->pluck('id')->all())
+            ),
+            // Syllabus : la corbeille de chaque curriculum est séparée dans
+            // SyllabusController ; ici les actions bouclent sur chacun.
+            array_merge(
+                ['ressource' => 'syllabus', 'cle' => 'syllabus', 'compteur' => ProgrammeModule::onlyTrashed()->count(), 'url' => route('gestion.syllabus.index')],
+                self::actionSyllabus()
             ),
             // Fiches de renseignement / Dossier INGRIDD / Cahier pédagogique
             // — demande explicite du client (voir App\Support\TypesEcranDedie).
@@ -412,35 +465,7 @@ class CorbeillesGlobales
         return array_map(fn (array $ligne) => self::completer($ligne), $lignes);
     }
 
-    /**
-     * Une ligne par catégorie ACTIVE de App\Models\TypeDepense — référentiel
-     * OUVERT (l'administration peut en créer d'autres), donc impossible
-     * d'énumérer les catégories ici comme pour les écrans simples ci-dessus :
-     * on les relit à chaque appel.
-     *
-     * AUCUNE action groupée ici (voir le docblock de la classe) :
-     * App\Http\Controllers\DepenseController n'expose aucune route
-     * corbeille/destroy/restore pour les dépenses elles-mêmes — seul le
-     * compteur (réel) est affiché, ni "Vider" ni "Restaurer" n'est
-     * disponible tant que cette lacune pré-existante n'est pas comblée
-     * séparément (hors périmètre ici).
-     *
-     * @return array<int, array<string, mixed>>
-     */
-    protected static function categoriesDepenses(): array
-    {
-        return TypeDepense::query()->where('actif', true)->orderBy('ordre')->get()
-            ->map(fn (TypeDepense $categorie) => self::completer(array_merge([
-                'ressource' => 'depenses',
-                'cle' => 'depenses_'.$categorie->code,
-                'libelle_suffixe' => ' — '.$categorie->libelle,
-                'compteur' => Depense::onlyTrashed()->where('type_depense_id', $categorie->id)->count(),
-                'url' => route('gestion.depenses.index', ['typeDepense' => $categorie->code, 'corbeille' => 1]),
-            ], self::action('depenses', null, null, null, null))))
-            ->all();
-    }
-
-    /** Pendant de categoriesDepenses() ci-dessus pour App\Models\TypeContrat. */
+    /** Corbeilles des contrats, une ligne par catégorie (App\Models\TypeContrat). */
     protected static function categoriesContrats(): array
     {
         return TypeContrat::query()->where('actif', true)->orderBy('ordre')->get()
@@ -517,6 +542,45 @@ class CorbeillesGlobales
      * @param  array<string, mixed>  $ligne
      * @return array<string, mixed>
      */
+    /** Actions groupées du Syllabus, réparties par curriculum (voir ecransSimples()). */
+    protected static function actionSyllabus(): array
+    {
+        $peutVider = ResourceAccess::can('syllabus', 'delete_definitif');
+        $peutRestaurer = ResourceAccess::can('syllabus', 'delete');
+        $programmes = fn () => Programme::withTrashed()
+            ->whereIn('id', ProgrammeModule::onlyTrashed()->distinct()->pluck('programme_id'))
+            ->get();
+
+        return [
+            'peut_vider_groupe' => $peutVider,
+            'peut_restaurer_groupe' => $peutRestaurer,
+            'vider' => $peutVider
+                ? function () use ($programmes) {
+                    foreach ($programmes() as $programme) {
+                        app(SyllabusController::class)->viderCorbeille($programme);
+                    }
+                }
+                : null,
+            'restaurer' => $peutRestaurer
+                ? function (array $ids) {
+                    $parProgramme = ProgrammeModule::onlyTrashed()->whereIn('id', $ids)->get()->groupBy('programme_id');
+
+                    foreach ($parProgramme as $programmeId => $modules) {
+                        $programme = Programme::withTrashed()->find($programmeId);
+
+                        if ($programme) {
+                            app(SyllabusController::class)->restaurerGroupe(
+                                Request::create('', 'POST', ['ids' => $modules->pluck('id')->all()]),
+                                $programme
+                            );
+                        }
+                    }
+                }
+                : null,
+            'idsCorbeille' => $peutRestaurer ? fn () => ProgrammeModule::onlyTrashed()->pluck('id')->all() : null,
+        ];
+    }
+
     protected static function completer(array $ligne): array
     {
         return array_merge($ligne, [

@@ -31,11 +31,11 @@ class ResourceAccess
         'sessions_releves' => 'Relevés de notes',
         'pv_soutenances' => 'PV de soutenance',
         'reunions' => 'PV de réunion',
-        'etudiants' => 'Dossier étudiant',
+        'etudiants' => 'Dossiers étudiants',
         'etats_financiers' => 'États financiers',
         'recettes' => 'Gestion des recettes',
         'depenses' => 'Gestion des dépenses',
-        'listes_finances_etudiants' => 'Liste des étudiants (finances)',
+        'listes_finances_etudiants' => 'Situation financière des étudiants',
         'contrats' => 'Gestion des contrats',
         'types_documents' => 'Types de documents',
         'filieres' => 'Filières',
@@ -156,7 +156,7 @@ class ResourceAccess
         // 2026_11_10_000007_activer_liste_etudiants.php), MIROIR structurel
         // de 'fiches_renseignement' ci-dessus (voir App\Http\Controllers\
         // ListeEtudiantController), sans référentiel "Types" séparé propre.
-        'listes_etudiants' => 'Liste des étudiants',
+        'listes_etudiants' => 'Listes de classe',
         // Gestion des congés (demande explicite du client, "FAIT un autre
         // ecrran pour les AUTORISATION DE congés et reprise comme pour la
         // gestion des depenses") — MIROIR structurel de 'depenses' ci-dessus

@@ -117,9 +117,14 @@
                     <span class="fw-semibold">{{ $espaceUtilise }}</span>@if ($espaceLibre)<span class="text-muted"> · {{ $espaceLibre }} libres</span>@endif
                 </div>
             </div>
+            <a href="#reglagesSauvegardes" data-bs-toggle="collapse" class="btn btn-sm btn-light border"><i class="bi bi-gear"></i> Réglages</a>
             <a href="#aideFonctionnement" data-bs-toggle="collapse" class="btn btn-sm btn-light border"><i class="bi bi-question-circle"></i> Aide</a>
         </div>
     </div>
+</div>
+
+<div class="collapse {{ $errors->hasAny(['frequence_sauvegarde_auto', 'frequence_sauvegarde_documents', 'retention_sauvegardes_nombre', 'rappel_copie_externe_jours', 'mysqldump_chemin']) ? 'show' : '' }} mb-3" id="reglagesSauvegardes" style="max-width: 760px;">
+    @include('gestion.parametres._sauvegardes')
 </div>
 
 <div class="collapse mb-3" id="aideFonctionnement">
@@ -127,7 +132,7 @@
         <h2 class="h6"><i class="bi bi-info-circle"></i> Comment ça marche</h2>
         <ul class="mb-0">
                     <li><strong>Base de données</strong> : toutes les informations saisies (étudiants, archives, finances, comptes...). Légère : sauvegardée automatiquement {{ $libellesFrequence[$frequenceBase] ?? $frequenceBase }}.</li>
-                    <li><strong>Documents</strong> : tous les fichiers déposés. Lourde : sauvegardée automatiquement {{ $libellesFrequence[$frequenceDocuments] ?? $frequenceDocuments }}. Rythmes et nombre de sauvegardes conservées (par type) : <a href="{{ route('gestion.parametres.index', ['section' => 'sauvegardes']) }}">Paramètres &gt; Sauvegardes</a>.</li>
+                    <li><strong>Documents</strong> : tous les fichiers déposés. Lourde : sauvegardée automatiquement {{ $libellesFrequence[$frequenceDocuments] ?? $frequenceDocuments }}. Rythmes et nombre de sauvegardes conservées (par type) : bouton <strong>Réglages</strong> en haut de cet écran.</li>
                     <li>Les sauvegardes tournent <strong>en arrière-plan</strong> : l'écran affiche l'avancement, vous pouvez continuer à travailler.</li>
                     <li><strong>Vérifier</strong> <i class="bi bi-patch-check"></i> contrôle qu'une sauvegarde est intacte et restaurable, sans rien modifier.</li>
                     <li><strong>Restaurer</strong> <i class="bi bi-arrow-counterclockwise"></i> : vous choisissez la base, les documents, ou les deux. La sauvegarde est d'abord vérifiée, puis une <strong>sauvegarde de sécurité</strong> de l'état actuel est créée, puis la plateforme passe en maintenance le temps de l'opération. Une sauvegarde plus ancienne que l'application est automatiquement mise à niveau. Les connexions en cours ne sont pas coupées.</li>

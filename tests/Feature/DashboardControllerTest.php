@@ -411,7 +411,6 @@ class DashboardControllerTest extends TestCase
         $this->actingAs($compte)
             ->get(route('gestion.dashboard'))
             ->assertOk()
-            ->assertDontSee('Types actifs')
             ->assertDontSee('Espace de stockage')
             ->assertViewHas('tableauDeBordSimplifie', true);
     }
@@ -438,7 +437,6 @@ class DashboardControllerTest extends TestCase
         $this->actingAs($compte)
             ->get(route('gestion.dashboard'))
             ->assertOk()
-            ->assertSee('Types actifs')
             ->assertSee('Espace de stockage')
             ->assertViewHas('tableauDeBordSimplifie', false);
     }
@@ -464,7 +462,6 @@ class DashboardControllerTest extends TestCase
         $this->actingAs($compte)
             ->get(route('gestion.dashboard'))
             ->assertOk()
-            ->assertSee('Types actifs')
             ->assertSee('Espace de stockage')
             ->assertViewHas('tableauDeBordSimplifie', false);
     }

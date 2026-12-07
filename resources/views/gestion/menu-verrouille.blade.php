@@ -23,7 +23,7 @@
         Il reste visible dans le menu, mais son contenu est inaccessible tant que ce verrou n'a pas été retiré.
     </p>
     @if (auth()->user()?->role === \App\Models\User::ROLE_ADMIN)
-        <a href="{{ route('gestion.parametres.index', ['section' => 'menus']) }}" class="btn btn-outline-primary mt-2">
+        <a href="{{ route('gestion.parametres.index', ['section' => 'verrouillages']) }}" class="btn btn-outline-primary mt-2">
             <i class="bi bi-unlock"></i> Gérer les verrouillages de menus
         </a>
     @endif

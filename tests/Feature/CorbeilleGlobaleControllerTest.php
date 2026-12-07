@@ -61,4 +61,20 @@ class CorbeilleGlobaleControllerTest extends TestCase
         $reponse->assertViewHas('total', 3);
         $reponse->assertSee('Partenariat', false);
     }
+
+    /** Ajouts du 07/12/2026 : personnel, enseignants (et autres) apparaissent ; plus de lignes Dépenses. */
+    public function test_le_personnel_et_les_enseignants_apparaissent_dans_la_vue_densemble(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        \App\Models\Personnel::factory()->create()->delete();
+        \App\Models\Enseignant::factory()->create()->delete();
+
+        $reponse = $this->actingAs($admin)->get(route('gestion.corbeilles.index'));
+
+        $reponse->assertOk();
+        $reponse->assertViewHas('total', 2);
+        $reponse->assertSee(route('gestion.personnel.index', ['corbeille' => 1]), false);
+        $reponse->assertSee(route('gestion.enseignants.index', ['corbeille' => 1]), false);
+    }
 }

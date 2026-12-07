@@ -85,13 +85,8 @@ class DashboardController extends Controller
         if (! $tableauDeBordSimplifie) {
             $espaceDisque = $this->espaceDisque();
 
-            $cartes[] = [
-                'label' => 'Types actifs',
-                'valeur' => TypeDocument::query()->where('actif', true)->count(),
-                'description' => null,
-                'icone' => 'bi-tags',
-                'accent' => true,
-            ];
+            // Carte "Types actifs" retirée le 07/12/2026 (allègement du tableau
+            // de bord, validé par le client) : un réglage, pas un indicateur.
             $cartes[] = [
                 'label' => 'Espace de stockage',
                 'valeur' => Formatage::octets((int) Document::query()->sum('taille')),

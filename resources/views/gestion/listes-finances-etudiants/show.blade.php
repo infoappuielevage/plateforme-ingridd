@@ -1,11 +1,11 @@
 @extends('layouts.gestion')
 
-@section('title', 'Liste des étudiants (finances) — '.$liste->anneeAcademique?->libelle)
+@section('title', 'Situation financière des étudiants — '.$liste->anneeAcademique?->libelle)
 
 @section('content')
 <div class="page-header-hero d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <div>
-        <h1 class="h3 mb-0">Liste des étudiants (finances) — {{ $liste->anneeAcademique?->libelle }}</h1>
+        <h1 class="h3 mb-0">Situation financière des étudiants — {{ $liste->anneeAcademique?->libelle }}</h1>
     </div>
     <a href="{{ route('gestion.listes-finances-etudiants.index') }}" class="btn btn-outline-secondary">
         <i class="bi bi-arrow-left"></i> Retour

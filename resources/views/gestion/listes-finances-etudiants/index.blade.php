@@ -1,11 +1,11 @@
 @extends('layouts.gestion')
 
-@section('title', 'Liste des étudiants (finances)')
+@section('title', 'Situation financière des étudiants')
 
 @section('content')
 <div class="page-header-hero d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <div>
-        <h1 class="h3 mb-0">Liste des étudiants (finances)</h1>
+        <h1 class="h3 mb-0">Situation financière des étudiants</h1>
         <p class="text-muted small mb-0">
             Un dossier par année académique{{ $corbeille ? ' — corbeille' : '' }}.
         </p>

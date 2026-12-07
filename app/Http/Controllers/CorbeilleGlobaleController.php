@@ -50,6 +50,9 @@ class CorbeilleGlobaleController extends Controller
         return view('gestion.corbeilles.index', [
             'elements' => CorbeillesGlobales::elements(),
             'total' => CorbeillesGlobales::total(),
+            // Réglage de la purge automatique, affiché sur cet écran depuis
+            // le 07/12/2026 (auparavant dans Paramètres).
+            'parametres' => \App\Models\Parametre::actuel(),
         ]);
     }
 

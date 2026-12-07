@@ -343,7 +343,7 @@ class ListeFinanceEtudiantController extends Controller
         $libelle = $request->input('libelle');
         $request->validate(['libelle' => ['nullable', 'string', 'max:150']]);
 
-        $document = $this->creerDocumentDepose($request, $listeFinanceEtudiant, $libelle ?: 'Liste des étudiants (finances)');
+        $document = $this->creerDocumentDepose($request, $listeFinanceEtudiant, $libelle ?: 'Situation financière des étudiants');
 
         $numeroSuivant = (int) $listeFinanceEtudiant->fichiers()->max('numero') + 1;
 
@@ -399,7 +399,7 @@ class ListeFinanceEtudiantController extends Controller
         $chemin = $fichierUploade->store('uploads', 'documents');
 
         return Document::create([
-            'description' => 'Liste des étudiants (finances) '.$liste->anneeAcademique?->libelle.' — '.$libelleDescription,
+            'description' => 'Situation financière des étudiants '.$liste->anneeAcademique?->libelle.' — '.$libelleDescription,
             'type_document_id' => $typeDocument->id,
             'annee_academique_id' => $liste->annee_academique_id,
             'chemin' => $chemin,
