@@ -28,9 +28,12 @@ class DossierPersonnelDisponibleNotification extends Notification
     {
         return [
             'titre' => 'Dossier personnel disponible',
-            'message' => 'Un dossier personnel RH a été créé et associé à votre compte — retrouvez-le dans le menu "Mon dossier".',
+            // Corrigé le 07/12/2026 : "Mon dossier" a été retiré (les RH
+            // gèrent tout) et sa route n'existe plus — route() levait une
+            // erreur à l'envoi. Lien vers le tableau de bord.
+            'message' => 'Un dossier personnel RH a été créé et associé à votre compte. Les Ressources humaines le gèrent pour vous.',
             'icone' => 'bi-folder2-open',
-            'url' => route('gestion.mon-dossier-personnel.show'),
+            'url' => route('gestion.dashboard'),
         ];
     }
 }

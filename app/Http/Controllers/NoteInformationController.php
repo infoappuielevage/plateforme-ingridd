@@ -74,7 +74,7 @@ class NoteInformationController extends Controller
 
         $this->appliquerTri($notes, $this->colonnesTriables(), [$triActuel, $directionActuelle]);
 
-        $notes = $notes->paginate(15)->withQueryString();
+        $notes = $notes->paginate(\App\Support\ParPage::valeur(15))->withQueryString();
 
         return view('gestion.notes-information.index', [
             'notes' => $notes,

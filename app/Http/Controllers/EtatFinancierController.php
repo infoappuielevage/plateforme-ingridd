@@ -66,7 +66,7 @@ class EtatFinancierController extends Controller
 
         $this->appliquerTri($etatsFinanciers, $this->colonnesTriables(), [$triActuel, $directionActuelle]);
 
-        $etatsFinanciers = $etatsFinanciers->paginate(10)->withQueryString();
+        $etatsFinanciers = $etatsFinanciers->paginate(\App\Support\ParPage::valeur(10))->withQueryString();
 
         return view('gestion.etats-financiers.index', [
             'etatsFinanciers' => $etatsFinanciers,

@@ -35,7 +35,7 @@ class TypeCongeController extends Controller
         $requete = TypeConge::query()->when($corbeille, fn ($q) => $q->onlyTrashed());
         $this->appliquerTri($requete, $colonnesTriables, $triResolu);
 
-        $types = $requete->paginate(8)->withQueryString();
+        $types = $requete->paginate(\App\Support\ParPage::valeur(8))->withQueryString();
 
         return view('gestion.types-conges.index', [
             'types' => $types,

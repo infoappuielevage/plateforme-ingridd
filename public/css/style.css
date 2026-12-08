@@ -575,7 +575,7 @@ h1.h3::after {
 [data-bs-theme="dark"] .nav-tabs-niveaux .recette-tab-frais-soutenance { color: #f5b660; background: #3a2c14; }
 
 /* ================= Documents : onglets des familles de types (RETIRÉ) =================
-   Les classes .famille-tab-*/.badge-famille-* qui occupaient cet
+   Les classes .famille-tab-* et .badge-famille-* qui occupaient cet
    emplacement ont été retirées (demande explicite du client, "je voulait
    suprimer ce qui peut être suprimer et laisser maintenant le type
    Autres... ne plus avoir besoin des onglet Diplome et attestation;
@@ -675,15 +675,19 @@ table.table {
     font-size: .865rem;
     margin-bottom: 0;
 }
+/* En-têtes de tableau en couleur (07/12/2026) : bandeau bleu INGRIDD, texte
+   blanc — même teinte que les en-têtes de page (.page-header-hero).
+   NB : ces règles n'étaient jusqu'ici jamais appliquées, un commentaire mal
+   fermé plus haut (une étoile suivie d'une barre dans un nom de classe) avalant la suite du fichier. */
 table.table thead th,
 table.table thead td {
     position: sticky;
     top: 0;
     z-index: 2;
-    background-color: #e8f0f8 !important;
-    color: #123a5e !important;
+    background: linear-gradient(180deg, #1f5a92 0%, #1c4e80 100%) !important;
+    color: #fff !important;
     border: none !important;
-    border-bottom: 2px solid rgba(28, 78, 128, 0.15) !important;
+    border-bottom: 3px solid #f0a04b !important;
     font-weight: 700;
     font-size: .8rem;
     text-transform: uppercase;
@@ -693,10 +697,21 @@ table.table thead td {
 }
 [data-bs-theme="dark"] table.table thead th,
 [data-bs-theme="dark"] table.table thead td {
-    background-color: #23344a !important;
-    color: #bcd8f2 !important;
-    border-bottom-color: rgba(255, 255, 255, 0.12) !important;
+    background: #1c3348 !important;
+    color: #dcebf8 !important;
+    border-bottom-color: #c98a3e !important;
 }
+/* Colonnes triables dans le bandeau bleu : texte blanc, flèche discrète,
+   colonne active soulignée en orange. */
+table.table thead .th-triable,
+table.table thead .th-triable:hover { color: #fff; }
+table.table thead .th-triable:hover { text-decoration: underline; text-underline-offset: 3px; }
+table.table thead .th-triable-fleche { color: rgba(255, 255, 255, .55); }
+table.table thead .th-triable.actif,
+table.table thead .th-triable.actif .th-triable-fleche { color: #ffc47a; }
+table.table thead .form-check-input { border-color: rgba(255, 255, 255, .7); background-color: transparent; }
+table.table thead .form-check-input:checked { background-color: #f0a04b; border-color: #f0a04b; }
+/* Lignes d'en-tête de groupe dans le corps (ex. pièces par année) : pas touchées. */
 table.table tbody td { padding-top: .55rem; padding-bottom: .55rem; vertical-align: middle; }
 table.table tbody tr { transition: background-color .12s ease; }
 
@@ -986,3 +1001,10 @@ table.table tbody tr { transition: background-color .12s ease; }
     color: var(--bs-secondary-color, #6c757d); cursor: pointer;
 }
 .msg-action-supprimer:hover { color: var(--bs-danger, #dc3545); text-decoration: underline; }
+
+/* ================= Pied des tableaux de listes =================
+   Voir resources/views/components/pied-liste.blade.php : le nombre de
+   lignes est déjà affiché à gauche, on masque celui du gabarit de
+   pagination Bootstrap. */
+.pied-liste-pages nav p.small.text-muted { display: none; }
+.pied-liste-pages .pagination { margin-bottom: 0; }

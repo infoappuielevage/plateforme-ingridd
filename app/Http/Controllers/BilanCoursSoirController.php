@@ -60,7 +60,7 @@ class BilanCoursSoirController extends Controller
 
         $this->appliquerTri($bilans, $this->colonnesTriables(), [$triActuel, $directionActuelle]);
 
-        $bilans = $bilans->paginate(10)->withQueryString();
+        $bilans = $bilans->paginate(\App\Support\ParPage::valeur(10))->withQueryString();
 
         return view('gestion.bilan-cours-soir.index', [
             'bilans' => $bilans,

@@ -636,9 +636,10 @@ class EtudiantControllerTest extends TestCase
         $lignes = array_values($this->lignesExportees($reponse->baseResponse));
 
         $this->assertCount(1, $lignes);
-        $this->assertSame(['ING-VISIBLE', $etudiantVisible->nom, $etudiantVisible->prenoms, '2025-2026', 'Licence 1', 'Informatique'], array_slice($lignes[0], 0, 6));
-        // assertEquals (pas assertSame) : un aller-retour par un fichier .xlsx peut renvoyer un entier en float (0.0).
-        $this->assertEquals(0, $lignes[0][6]);
+        // Colonnes de l'export revues le 08/12/2026 : identité et suivi d'abord,
+        // puis l'inscription actuelle (colonnes 11 à 13) et les pièces.
+        $this->assertSame(['ING-VISIBLE', $etudiantVisible->nom, $etudiantVisible->prenoms], array_slice($lignes[0], 0, 3));
+        $this->assertSame(['2025-2026', 'Licence 1', 'Informatique'], array_slice($lignes[0], 10, 3));
     }
 
     public function test_le_formulaire_dimport_est_accessible(): void

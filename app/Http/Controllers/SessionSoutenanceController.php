@@ -79,7 +79,7 @@ class SessionSoutenanceController extends Controller
 
         $this->appliquerTri($requete, $colonnesTriables, $triResolu);
 
-        $sessions = $requete->paginate(10)->withQueryString();
+        $sessions = $requete->paginate(\App\Support\ParPage::valeur(10))->withQueryString();
 
         return view('gestion.sessions-soutenance.index', [
             'sessions' => $sessions,
@@ -148,7 +148,7 @@ class SessionSoutenanceController extends Controller
                 });
             })
             ->orderBy('nom')
-            ->paginate(10)
+            ->paginate(\App\Support\ParPage::valeur(10))
             ->withQueryString();
 
         return view('gestion.sessions-soutenance.show', [

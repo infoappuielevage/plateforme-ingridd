@@ -70,7 +70,7 @@ class PvSoutenanceController extends Controller
     {
         $corbeille = $request->boolean('corbeille');
 
-        $pvSoutenances = $this->requeteListe($request, $corbeille)->paginate(8)->withQueryString();
+        $pvSoutenances = $this->requeteListe($request, $corbeille)->paginate(\App\Support\ParPage::valeur(8))->withQueryString();
 
         // [clé, direction] résolus SANS requête (voir ListeTriable) pour que
         // la vue marque la colonne active dans l'en-tête — même principe que
@@ -95,7 +95,30 @@ class PvSoutenanceController extends Controller
             'niveauActif' => $this->ongletNiveauValide($request),
             'triActuel' => $triActuel,
             'directionActuelle' => $directionActuelle,
+            'anneesSoutenance' => PvSoutenance::query()->whereNotNull('date_soutenance')->pluck('date_soutenance')
+                ->map(fn ($d) => (int) $d->format('Y'))->unique()->sortDesc()->values(),
+            'aSuivre' => $corbeille ? [] : $this->chiffresASuivre($request),
         ]);
+    }
+
+    /**
+     * Raccourcis « À suivre » de la liste (08/12/2026) : nombre de PV de
+     * l'onglet de niveau en cours dans chaque situation à traiter, avec les
+     * filtres qui les affichent.
+     *
+     * @return array<int, array{0: string, 1: string, 2: int, 3: array<string, string>}>
+     */
+    protected function chiffresASuivre(Request $request): array
+    {
+        $niveau = $this->ongletNiveauValide($request);
+        $base = fn () => PvSoutenance::query()->when($niveau !== 'tous', fn ($q) => $q->where('niveau', $niveau));
+
+        return [
+            ['bi-mortarboard', 'Diplômes à remettre', $base()->where('decision_jury', PvSoutenance::DECISION_ADMIS)->whereNull('diplome_date_retrait')->count(), ['decision' => PvSoutenance::DECISION_ADMIS, 'diplome_retrait' => 'non_retire']],
+            ['bi-award', 'Attestations à remettre', $base()->where('decision_jury', PvSoutenance::DECISION_ADMIS)->whereNull('attestation_succes_date_retrait')->count(), ['decision' => PvSoutenance::DECISION_ADMIS, 'attestation_retrait' => 'non_retire']],
+            ['bi-folder-x', 'Documents incomplets', $base()->whereHas('fichiers', fn ($f) => $f->whereNull('document_id'))->count(), ['documents' => 'incomplets']],
+            ['bi-person-x', 'Sans dossier étudiant', $base()->whereNull('etudiant_id')->count(), ['dossier' => 'non_rattache']],
+        ];
     }
 
     /**
@@ -362,156 +385,391 @@ class PvSoutenanceController extends Controller
             'fichier' => ['required', 'file', \App\Rules\FichierAutorise::pourExtensions(['xlsx', 'xls', 'xlsm', 'ods'])],
         ]);
 
-        $lignes = FichiersExcel::lireLignes($donneesRequete['fichier']->getRealPath());
+        return $this->terminerImport($this->traiterImport($donneesRequete['fichier']->getRealPath()));
+    }
 
-        $crees = 0;
-        $misAJour = 0;
-        $erreurs = [];
+    /**
+     * Aperçu avant import (08/12/2026, même principe que l'import du suivi
+     * des étudiants) — étape 1 : le fichier est conservé, l'import est
+     * SIMULÉ (tout est annulé à la fin) et le résultat de chaque ligne est
+     * affiché ; rien n'est enregistré avant « Confirmer ».
+     */
+    public function apercuImport(Request $request): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('pv_soutenances', 'create'), 403);
 
-        foreach ($lignes as $numeroLigne => $ligne) {
-            [
-                $codeNiveau, $dateSoutenanceBrute, $numeroOrdreRegistre, $nom, $prenoms,
-                $dateNaissanceBrute, $lieuNaissance, $numeroPv, $codeFiliere, $theme,
-                $codeDecision, $moyenneBrute, $codeMention, $presidentJury, $directeurMemoire,
-                $rapporteur, $maitreStage,
-            ] = array_pad($ligne, 17, null);
+        $donnees = $request->validate([
+            'fichier' => ['required', 'file', \App\Rules\FichierAutorise::pourExtensions(['xlsx', 'xls', 'xlsm', 'ods'])],
+        ]);
 
-            // Une cellule à l'apparence purement numérique (ex. un numéro
-            // d'ordre au registre "42") revient d'Excel comme un entier/
-            // flottant PHP plutôt qu'une chaîne (voir PhpOffice\PhpSpreadsheet\
-            // Cell::setValue()) — normalisée ici pour chaque champ texte,
-            // sans quoi la règle de validation "string" ci-dessous
-            // échouerait à tort sur une valeur par ailleurs parfaitement
-            // valide. Ramène aussi une cellule vide à null (plutôt que ''),
-            // pour que les règles "nullable" des champs optionnels
-            // fonctionnent comme attendu.
-            $codeNiveau = $this->normaliserTexteImport($codeNiveau);
-            $numeroOrdreRegistre = $this->normaliserTexteImport($numeroOrdreRegistre);
-            $nom = $this->normaliserTexteImport($nom);
-            $prenoms = $this->normaliserTexteImport($prenoms);
-            $lieuNaissance = $this->normaliserTexteImport($lieuNaissance);
-            $numeroPv = $this->normaliserTexteImport($numeroPv);
-            $codeFiliere = $this->normaliserTexteImport($codeFiliere);
-            $theme = $this->normaliserTexteImport($theme);
-            $codeDecision = $this->normaliserTexteImport($codeDecision);
-            $codeMention = $this->normaliserTexteImport($codeMention);
-            $presidentJury = $this->normaliserTexteImport($presidentJury);
-            $directeurMemoire = $this->normaliserTexteImport($directeurMemoire);
-            $rapporteur = $this->normaliserTexteImport($rapporteur);
-            $maitreStage = $this->normaliserTexteImport($maitreStage);
-
-            $dateSoutenance = $this->convertirDateImport($dateSoutenanceBrute);
-            $dateNaissance = $this->convertirDateImport($dateNaissanceBrute);
-            // Un classeur Excel réglé en français utilise la virgule comme
-            // séparateur décimal (ex. "14,5") — convertie ici avant
-            // validation, sans quoi une moyenne par ailleurs correcte serait
-            // signalée à tort comme invalide.
-            $moyenne = is_string($moyenneBrute) ? str_replace(',', '.', trim($moyenneBrute)) : $moyenneBrute;
-
-            // "N° PV" dans la corbeille : jamais restauré silencieusement
-            // (même précaution que EtudiantController::import() pour le
-            // matricule).
-            if ($numeroPv && PvSoutenance::onlyTrashed()->where('numero_pv', $numeroPv)->exists()) {
-                $erreurs[] = "Ligne {$numeroLigne} : le N° PV \"{$numeroPv}\" correspond à un PV dans la corbeille — restaurez-le avant de l'importer.";
-
-                continue;
-            }
-
-            $pvExistant = $numeroPv ? PvSoutenance::query()->where('numero_pv', $numeroPv)->first() : null;
-
-            $valide = Validator::make(
-                compact(
-                    'codeNiveau', 'dateSoutenance', 'numeroOrdreRegistre', 'nom', 'prenoms',
-                    'dateNaissance', 'lieuNaissance', 'numeroPv', 'codeFiliere', 'theme',
-                    'codeDecision', 'moyenne', 'codeMention', 'presidentJury', 'directeurMemoire',
-                    'rapporteur', 'maitreStage'
-                ),
-                [
-                    'codeNiveau' => ['required', Rule::in(array_keys(PvSoutenance::NIVEAUX))],
-                    'dateSoutenance' => ['required', 'date'],
-                    'numeroOrdreRegistre' => [
-                        'required', 'string', 'max:50',
-                        Rule::unique('pv_soutenances', 'numero_ordre_registre')
-                            ->where(fn ($q) => $q->where('niveau', $codeNiveau))
-                            ->ignore($pvExistant?->id),
-                    ],
-                    'nom' => ['required', 'string', 'max:150'],
-                    'prenoms' => ['required', 'string', 'max:150'],
-                    'dateNaissance' => ['required', 'date'],
-                    'lieuNaissance' => ['required', 'string', 'max:150'],
-                    'numeroPv' => ['required', 'string', 'max:50'],
-                    'codeFiliere' => ['required', 'string', Rule::exists('filieres', 'code')],
-                    'theme' => ['required', 'string', 'max:2000'],
-                    'codeDecision' => ['required', Rule::in(array_keys(PvSoutenance::DECISIONS))],
-                    'moyenne' => ['required', 'numeric', 'between:0,20'],
-                    'codeMention' => ['required', Rule::in(array_keys(PvSoutenance::MENTIONS))],
-                    'presidentJury' => ['required', 'string', 'max:150'],
-                    'directeurMemoire' => ['nullable', 'string', 'max:150'],
-                    'rapporteur' => ['nullable', 'string', 'max:150'],
-                    'maitreStage' => ['nullable', 'string', 'max:150'],
-                ],
-                [
-                    'codeNiveau.in' => 'Niveau inconnu — valeurs acceptées : '.implode(', ', array_keys(PvSoutenance::NIVEAUX)).'.',
-                    'dateSoutenance.date' => 'Date de soutenance invalide — utilisez le format jj/mm/aaaa.',
-                    'dateNaissance.date' => 'Date de naissance invalide — utilisez le format jj/mm/aaaa.',
-                    'numeroOrdreRegistre.unique' => 'Ce numéro d\'ordre au registre est déjà utilisé pour ce niveau.',
-                    'codeFiliere.exists' => 'Le code filière indiqué n\'existe pas dans le référentiel (Référentiels > Filières).',
-                    'codeDecision.in' => 'Décision du jury inconnue — valeurs acceptées : '.implode(', ', array_keys(PvSoutenance::DECISIONS)).'.',
-                    'codeMention.in' => 'Mention inconnue — valeurs acceptées : '.implode(', ', array_keys(PvSoutenance::MENTIONS)).'.',
-                ]
-            );
-
-            if ($valide->fails()) {
-                $erreurs[] = "Ligne {$numeroLigne} : ".$valide->errors()->first();
-
-                continue;
-            }
-
-            $filiere = Filiere::where('code', $codeFiliere)->first();
-
-            $donnees = [
-                'niveau' => $codeNiveau,
-                'date_soutenance' => $dateSoutenance,
-                'numero_ordre_registre' => $numeroOrdreRegistre,
-                'nom' => $nom,
-                'prenoms' => $prenoms,
-                'date_naissance' => $dateNaissance,
-                'lieu_naissance' => $lieuNaissance,
-                'numero_pv' => $numeroPv,
-                'filiere_id' => $filiere->id,
-                'theme' => $theme,
-                'decision_jury' => $codeDecision,
-                'moyenne' => $moyenne,
-                'mention' => $codeMention,
-                'president_jury' => $presidentJury,
-                'directeur_memoire' => $directeurMemoire ?: null,
-                'rapporteur' => $rapporteur ?: null,
-                'maitre_stage' => $maitreStage ?: null,
-            ];
-
-            try {
-                DB::transaction(function () use ($donnees, $pvExistant, &$crees, &$misAJour) {
-                    if ($pvExistant) {
-                        $pvExistant->update($donnees);
-                        $misAJour++;
-                    } else {
-                        $donnees['created_by'] = Auth::id();
-                        $nouveauPv = PvSoutenance::create($donnees);
-                        $this->creerCasesVides($nouveauPv);
-                        $crees++;
-                    }
-                });
-            } catch (\Throwable $exception) {
-                report($exception);
-                $erreurs[] = "Ligne {$numeroLigne} : erreur inattendue — voir les journaux du serveur.";
+        $disque = \Illuminate\Support\Facades\Storage::disk('local');
+        foreach ($disque->files('imports') as $ancien) {
+            if (str_starts_with(basename($ancien), 'apercu-pv-') && $disque->lastModified($ancien) < now()->subDay()->getTimestamp()) {
+                $disque->delete($ancien);
             }
         }
 
+        $jeton = \Illuminate\Support\Str::random(24);
+        $extension = strtolower($donnees['fichier']->getClientOriginalExtension() ?: 'xlsx');
+        $disque->putFileAs('imports', $donnees['fichier'], "apercu-pv-{$jeton}.{$extension}");
+
+        try {
+            $rapport = $this->traiterImport($disque->path("imports/apercu-pv-{$jeton}.{$extension}"), true);
+        } catch (\Throwable $exception) {
+            report($exception);
+            $disque->delete("imports/apercu-pv-{$jeton}.{$extension}");
+
+            return redirect()->route('gestion.pv-soutenances.import.formulaire')
+                ->withErrors(['fichier' => 'Fichier illisible : '.$exception->getMessage()]);
+        }
+
+        $disque->put("imports/apercu-pv-{$jeton}.json", json_encode([
+            'nom' => $donnees['fichier']->getClientOriginalName(),
+            'extension' => $extension,
+            'rapport' => $rapport,
+        ], JSON_UNESCAPED_UNICODE));
+
+        return redirect()->route('gestion.pv-soutenances.import.apercu', $jeton);
+    }
+
+    /** Étape 2 : l'aperçu, ligne par ligne. */
+    public function afficherApercuImport(string $jeton): View
+    {
+        abort_unless(ResourceAccess::can('pv_soutenances', 'create'), 403);
+        $apercu = $this->apercuImportStocke($jeton);
+
+        return view('gestion.pv-soutenances.import-apercu', [
+            'jeton' => $jeton,
+            'nomFichier' => $apercu['nom'],
+            'rapport' => $apercu['rapport'],
+        ]);
+    }
+
+    /** Étape 3 : import réel du fichier de l'aperçu. */
+    public function confirmerImport(string $jeton): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('pv_soutenances', 'create'), 403);
+        $apercu = $this->apercuImportStocke($jeton);
+        $disque = \Illuminate\Support\Facades\Storage::disk('local');
+        $fichier = "imports/apercu-pv-{$jeton}.{$apercu['extension']}";
+
+        try {
+            return $this->terminerImport($this->traiterImport($disque->path($fichier)));
+        } finally {
+            $disque->delete([$fichier, "imports/apercu-pv-{$jeton}.json"]);
+        }
+    }
+
+    public function annulerImport(string $jeton): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('pv_soutenances', 'create'), 403);
+        $apercu = $this->apercuImportStocke($jeton);
+        \Illuminate\Support\Facades\Storage::disk('local')->delete(["imports/apercu-pv-{$jeton}.{$apercu['extension']}", "imports/apercu-pv-{$jeton}.json"]);
+
+        return redirect()->route('gestion.pv-soutenances.import.formulaire')->with('succes', "Import annulé : rien n'a été enregistré.");
+    }
+
+    /** @return array{nom: string, extension: string, rapport: array<string, mixed>} */
+    protected function apercuImportStocke(string $jeton): array
+    {
+        abort_unless(preg_match('/^[A-Za-z0-9]{24}$/', $jeton) === 1, 404);
+        $disque = \Illuminate\Support\Facades\Storage::disk('local');
+
+        if (! $disque->exists("imports/apercu-pv-{$jeton}.json")) {
+            abort(404, "Cet aperçu n'existe plus (déjà importé, annulé ou expiré) : renvoyez le fichier.");
+        }
+
+        return json_decode((string) $disque->get("imports/apercu-pv-{$jeton}.json"), true);
+    }
+
+    /** @param  array<string, mixed>  $rapport */
+    protected function terminerImport(array $rapport): RedirectResponse
+    {
         return redirect()->route('gestion.pv-soutenances.index')->with('resultatImport', [
+            'crees' => $rapport['crees'],
+            'mis_a_jour' => $rapport['mis_a_jour'],
+            'inchanges' => $rapport['inchanges'],
+            'rattaches' => $rapport['rattaches'],
+            'erreurs' => $rapport['erreurs'],
+        ]);
+    }
+
+    /**
+     * Lit le fichier et importe chaque ligne ; en simulation ($simuler),
+     * tout est fait dans une transaction annulée à la fin : l'aperçu montre
+     * exactement ce que donnera l'import (doublons dans le fichier compris).
+     *
+     * @return array{crees: int, mis_a_jour: int, inchanges: int, rattaches: int, erreurs: array<int, string>, lignes: array<int, array<string, mixed>>}
+     */
+    protected function traiterImport(string $chemin, bool $simuler = false): array
+    {
+        if ($simuler) {
+            DB::beginTransaction();
+        }
+
+        try {
+            // Colonnes retrouvées par leur nom (ordre libre), sinon par position
+            // — voir FichiersExcel::lireLignes() (rendu tolérant le 07/12/2026).
+            $lignes = FichiersExcel::lireLignes($chemin, [
+                ['Niveau'],
+                ['Date de soutenance'],
+                ["N° d'ordre au registre", "Numéro d'ordre", "N° d'ordre"],
+                ['Nom', 'Noms'],
+                ['Prénoms', 'Prénom'],
+                ['Date de naissance'],
+                ['Lieu de naissance'],
+                ['N° PV', 'Numéro PV', 'Numéro du PV'],
+                ['Filière', 'Cursus'],
+                ['Thème', 'Thème du mémoire'],
+                ['Décision du jury', 'Décision'],
+                ['Moyenne', 'Moyenne (/20)', 'Note'],
+                ['Mention'],
+                ['Président du jury', 'Président'],
+                ['Directeur de mémoire', 'Directeur'],
+                ['Rapporteur'],
+                ['Maître de stage'],
+            ]);
+
+            $crees = 0;
+            $misAJour = 0;
+            $inchanges = 0;
+            $erreurs = [];
+            $lignesRapport = [];
+            $noter = function (int $numero, string $resultat, array $donnees, string $detail) use (&$lignesRapport) {
+                $lignesRapport[] = [
+                    'ligne' => $numero,
+                    'resultat' => $resultat,
+                    'numero_pv' => $donnees['numero_pv'] ?? null,
+                    'nom' => trim(($donnees['nom'] ?? '').' '.($donnees['prenoms'] ?? '')),
+                    'niveau' => PvSoutenance::NIVEAUX[$donnees['niveau'] ?? ''] ?? ($donnees['niveau'] ?? null),
+                    'detail' => $detail,
+                ];
+            };
+
+            foreach ($lignes as $numeroLigne => $ligne) {
+                [
+                    $codeNiveau, $dateSoutenanceBrute, $numeroOrdreRegistre, $nom, $prenoms,
+                    $dateNaissanceBrute, $lieuNaissance, $numeroPv, $codeFiliere, $theme,
+                    $codeDecision, $moyenneBrute, $codeMention, $presidentJury, $directeurMemoire,
+                    $rapporteur, $maitreStage,
+                ] = array_pad($ligne, 17, null);
+
+                // Une cellule à l'apparence purement numérique (ex. un numéro
+                // d'ordre au registre "42") revient d'Excel comme un entier/
+                // flottant PHP plutôt qu'une chaîne (voir PhpOffice\PhpSpreadsheet\
+                // Cell::setValue()) — normalisée ici pour chaque champ texte,
+                // sans quoi la règle de validation "string" ci-dessous
+                // échouerait à tort sur une valeur par ailleurs parfaitement
+                // valide. Ramène aussi une cellule vide à null (plutôt que ''),
+                // pour que les règles "nullable" des champs optionnels
+                // fonctionnent comme attendu.
+                $codeNiveau = $this->normaliserTexteImport($codeNiveau);
+                $numeroOrdreRegistre = $this->normaliserTexteImport($numeroOrdreRegistre);
+                $nom = $this->normaliserTexteImport($nom);
+                $prenoms = $this->normaliserTexteImport($prenoms);
+                $lieuNaissance = $this->normaliserTexteImport($lieuNaissance);
+                $numeroPv = $this->normaliserTexteImport($numeroPv);
+                $codeFiliere = $this->normaliserTexteImport($codeFiliere);
+                $theme = $this->normaliserTexteImport($theme);
+                $codeDecision = $this->normaliserTexteImport($codeDecision);
+                $codeMention = $this->normaliserTexteImport($codeMention);
+                $presidentJury = $this->normaliserTexteImport($presidentJury);
+                $directeurMemoire = $this->normaliserTexteImport($directeurMemoire);
+                $rapporteur = $this->normaliserTexteImport($rapporteur);
+                $maitreStage = $this->normaliserTexteImport($maitreStage);
+
+                $dateSoutenance = $this->convertirDateImport($dateSoutenanceBrute);
+                $dateNaissance = $this->convertirDateImport($dateNaissanceBrute);
+                // Un classeur Excel réglé en français utilise la virgule comme
+                // séparateur décimal (ex. "14,5") — convertie ici avant
+                // validation, sans quoi une moyenne par ailleurs correcte serait
+                // signalée à tort comme invalide.
+                $moyenne = is_string($moyenneBrute) ? str_replace(',', '.', trim($moyenneBrute)) : $moyenneBrute;
+
+                // "N° PV" dans la corbeille : jamais restauré silencieusement
+                // (même précaution que EtudiantController::import() pour le
+                // matricule).
+                if ($numeroPv && PvSoutenance::onlyTrashed()->where('numero_pv', $numeroPv)->exists()) {
+                    $erreurs[] = "Ligne {$numeroLigne} : le N° PV \"{$numeroPv}\" correspond à un PV dans la corbeille — restaurez-le avant de l'importer.";
+                    $noter($numeroLigne, 'erreur', ['numero_pv' => $numeroPv, 'nom' => $nom, 'prenoms' => $prenoms, 'niveau' => $codeNiveau], "Ce N° PV est dans la corbeille : restaurez le PV avant de l'importer.");
+
+                    continue;
+                }
+
+                $pvExistant = $numeroPv ? PvSoutenance::query()->where('numero_pv', $numeroPv)->first() : null;
+
+                $valide = Validator::make(
+                    compact(
+                        'codeNiveau', 'dateSoutenance', 'numeroOrdreRegistre', 'nom', 'prenoms',
+                        'dateNaissance', 'lieuNaissance', 'numeroPv', 'codeFiliere', 'theme',
+                        'codeDecision', 'moyenne', 'codeMention', 'presidentJury', 'directeurMemoire',
+                        'rapporteur', 'maitreStage'
+                    ),
+                    [
+                        'codeNiveau' => ['required', Rule::in(array_keys(PvSoutenance::NIVEAUX))],
+                        'dateSoutenance' => ['required', 'date'],
+                        'numeroOrdreRegistre' => [
+                            'required', 'string', 'max:50',
+                            Rule::unique('pv_soutenances', 'numero_ordre_registre')
+                                ->where(fn ($q) => $q->where('niveau', $codeNiveau))
+                                ->ignore($pvExistant?->id),
+                        ],
+                        'nom' => ['required', 'string', 'max:150'],
+                        'prenoms' => ['required', 'string', 'max:150'],
+                        'dateNaissance' => ['required', 'date'],
+                        'lieuNaissance' => ['required', 'string', 'max:150'],
+                        'numeroPv' => ['required', 'string', 'max:50'],
+                        'codeFiliere' => ['required', 'string', Rule::exists('filieres', 'code')],
+                        'theme' => ['required', 'string', 'max:2000'],
+                        'codeDecision' => ['required', Rule::in(array_keys(PvSoutenance::DECISIONS))],
+                        'moyenne' => ['required', 'numeric', 'between:0,20'],
+                        'codeMention' => ['required', Rule::in(array_keys(PvSoutenance::MENTIONS))],
+                        'presidentJury' => ['required', 'string', 'max:150'],
+                        'directeurMemoire' => ['nullable', 'string', 'max:150'],
+                        'rapporteur' => ['nullable', 'string', 'max:150'],
+                        'maitreStage' => ['nullable', 'string', 'max:150'],
+                    ],
+                    [
+                        'codeNiveau.in' => 'Niveau inconnu — valeurs acceptées : '.implode(', ', array_keys(PvSoutenance::NIVEAUX)).'.',
+                        'dateSoutenance.date' => 'Date de soutenance invalide — utilisez le format jj/mm/aaaa.',
+                        'dateNaissance.date' => 'Date de naissance invalide — utilisez le format jj/mm/aaaa.',
+                        'numeroOrdreRegistre.unique' => 'Ce numéro d\'ordre au registre est déjà utilisé pour ce niveau.',
+                        'codeFiliere.exists' => 'Le code filière indiqué n\'existe pas dans le référentiel (Référentiels > Filières).',
+                        'codeDecision.in' => 'Décision du jury inconnue — valeurs acceptées : '.implode(', ', array_keys(PvSoutenance::DECISIONS)).'.',
+                        'codeMention.in' => 'Mention inconnue — valeurs acceptées : '.implode(', ', array_keys(PvSoutenance::MENTIONS)).'.',
+                    ]
+                );
+
+                if ($valide->fails()) {
+                    $erreurs[] = "Ligne {$numeroLigne} : ".$valide->errors()->first();
+                    $noter($numeroLigne, 'erreur', ['numero_pv' => $numeroPv, 'nom' => $nom, 'prenoms' => $prenoms, 'niveau' => $codeNiveau], $valide->errors()->first());
+
+                    continue;
+                }
+
+                $filiere = Filiere::where('code', $codeFiliere)->first();
+
+                $donnees = [
+                    'niveau' => $codeNiveau,
+                    'date_soutenance' => $dateSoutenance,
+                    'numero_ordre_registre' => $numeroOrdreRegistre,
+                    'nom' => $nom,
+                    'prenoms' => $prenoms,
+                    'date_naissance' => $dateNaissance,
+                    'lieu_naissance' => $lieuNaissance,
+                    'numero_pv' => $numeroPv,
+                    'filiere_id' => $filiere->id,
+                    'theme' => $theme,
+                    'decision_jury' => $codeDecision,
+                    'moyenne' => $moyenne,
+                    'mention' => $codeMention,
+                    'president_jury' => $presidentJury,
+                    'directeur_memoire' => $directeurMemoire ?: null,
+                    'rapporteur' => $rapporteur ?: null,
+                    'maitre_stage' => $maitreStage ?: null,
+                ];
+
+                try {
+                    $changements = $pvExistant ? $this->champsModifies($pvExistant, $donnees) : [];
+
+                    if ($pvExistant && $changements === []) {
+                        $inchanges++;
+                        $noter($numeroLigne, 'inchange', $donnees, 'Déjà à jour, rien ne change.');
+
+                        continue;
+                    }
+
+                    DB::transaction(function () use ($donnees, $pvExistant, &$crees, &$misAJour) {
+                        if ($pvExistant) {
+                            $pvExistant->update($donnees);
+                            $misAJour++;
+                        } else {
+                            $donnees['created_by'] = Auth::id();
+                            $nouveauPv = PvSoutenance::create($donnees);
+                            $this->creerCasesVides($nouveauPv);
+                            $crees++;
+                        }
+                    });
+
+                    $noter($numeroLigne, $pvExistant ? 'mis_a_jour' : 'nouveau', $donnees, $pvExistant
+                        ? 'Modifié : '.implode(' ; ', $changements).'.'
+                        : 'Nouveau PV : '.$filiere->code.', '.(PvSoutenance::DECISIONS[$codeDecision] ?? $codeDecision).', '
+                            .number_format((float) $moyenne, 2, ',', '').'/20, '.(PvSoutenance::MENTIONS[$codeMention] ?? $codeMention)
+                            .', soutenu le '.\Illuminate\Support\Carbon::parse($dateSoutenance)->format('d/m/Y').'.');
+                } catch (\Throwable $exception) {
+                    report($exception);
+                    $erreurs[] = "Ligne {$numeroLigne} : erreur inattendue — voir les journaux du serveur.";
+                    $noter($numeroLigne, 'erreur', ['numero_pv' => $numeroPv, 'nom' => $nom, 'prenoms' => $prenoms, 'niveau' => $codeNiveau], 'Erreur inattendue — voir les journaux du serveur.');
+                }
+            }
+
+            // PV nouvellement créés : rattachés aux dossiers étudiants quand
+            // la correspondance est certaine (même règle que partout ailleurs).
+            $rattaches = $crees > 0 ? \App\Support\Etudiants\Rattachement::tout()['pv'] : 0;
+        } finally {
+            if ($simuler) {
+                DB::rollBack();
+            }
+        }
+
+        return [
             'crees' => $crees,
             'mis_a_jour' => $misAJour,
+            'inchanges' => $inchanges,
+            'rattaches' => $rattaches,
             'erreurs' => $erreurs,
-        ]);
+            'lignes' => $lignesRapport,
+        ];
+    }
+
+    /**
+     * Champs qu'une ligne d'import changerait sur un PV existant, avec
+     * l'ancienne et la nouvelle valeur (affichés dans l'aperçu).
+     *
+     * @param  array<string, mixed>  $donnees
+     * @return array<int, string>
+     */
+    protected function champsModifies(PvSoutenance $pv, array $donnees): array
+    {
+        $libelles = [
+            'niveau' => 'niveau', 'date_soutenance' => 'date de soutenance', 'numero_ordre_registre' => "n° d'ordre",
+            'nom' => 'nom', 'prenoms' => 'prénoms', 'date_naissance' => 'date de naissance', 'lieu_naissance' => 'lieu de naissance',
+            'filiere_id' => 'filière', 'theme' => 'thème', 'decision_jury' => 'décision', 'moyenne' => 'moyenne', 'mention' => 'mention',
+            'president_jury' => 'président du jury', 'directeur_memoire' => 'directeur de mémoire', 'rapporteur' => 'rapporteur', 'maitre_stage' => 'maître de stage',
+        ];
+        $changements = [];
+
+        foreach ($libelles as $champ => $libelle) {
+            if (! array_key_exists($champ, $donnees)) {
+                continue;
+            }
+
+            $avant = $pv->{$champ};
+            $apres = $donnees[$champ];
+
+            $avantTexte = match (true) {
+                $avant instanceof \DateTimeInterface => $avant->format('Y-m-d'),
+                $champ === 'moyenne' => $avant === null ? null : number_format((float) $avant, 2, '.', ''),
+                default => $avant === null || $avant === '' ? null : trim((string) $avant),
+            };
+            $apresTexte = $champ === 'moyenne'
+                ? number_format((float) $apres, 2, '.', '')
+                : ($apres === null || $apres === '' ? null : trim((string) $apres));
+
+            if ($avantTexte === $apresTexte) {
+                continue;
+            }
+
+            $changements[] = match ($champ) {
+                'theme' => 'thème',
+                'filiere_id' => 'filière',
+                'date_soutenance', 'date_naissance' => $libelle.' ('.($avantTexte ? \Illuminate\Support\Carbon::parse($avantTexte)->format('d/m/Y') : '—').' → '.\Illuminate\Support\Carbon::parse($apresTexte)->format('d/m/Y').')',
+                'moyenne' => 'moyenne ('.($avantTexte !== null ? str_replace('.', ',', $avantTexte) : '—').' → '.str_replace('.', ',', $apresTexte).')',
+                default => $libelle.' ('.($avantTexte ?? '—').' → '.($apresTexte ?? '—').')',
+            };
+        }
+
+        return $changements;
     }
 
     /**
@@ -544,21 +802,15 @@ class PvSoutenanceController extends Controller
      */
     protected function convertirDateImport(mixed $valeur): ?string
     {
-        if ($valeur === null || $valeur === '') {
-            return null;
-        }
+        // Délégué à FichiersExcel::date() (07/12/2026) : accepte aussi
+        // « 2/1/2018 » (jour/mois sans zéro) et les numéros de série Excel.
+        return FichiersExcel::date($valeur);
+    }
 
-        $valeur = trim((string) $valeur);
-
-        foreach (['d/m/Y', 'Y-m-d', 'd-m-Y', 'd.m.Y'] as $format) {
-            $date = \DateTime::createFromFormat('!'.$format, $valeur);
-
-            if ($date !== false && $date->format($format) === $valeur) {
-                return $date->format('Y-m-d');
-            }
-        }
-
-        return null;
+    /** Date jj/mm/aaaa ou aaaa-mm-jj d'un filtre « du » / « au », sinon null. */
+    protected function dateFiltre(Request $request, string $champ): ?string
+    {
+        return $request->filled($champ) ? FichiersExcel::date($request->input($champ)) : null;
     }
 
     /** @return \Illuminate\Database\Eloquent\Builder<PvSoutenance> */
@@ -590,11 +842,30 @@ class PvSoutenanceController extends Controller
             // "Session de soutenance" — demande explicite du client, voir le
             // docblock de index() ci-dessus.
             ->when($request->filled('session_soutenance_id'), fn ($q) => $q->where('session_soutenance_id', $request->integer('session_soutenance_id')))
+            // Filtres ajoutés le 08/12/2026 (liste revue) : décision, mention,
+            // année ou période de soutenance, attestation, documents,
+            // rattachement au dossier étudiant.
+            ->when(in_array($request->input('decision'), array_keys(PvSoutenance::DECISIONS), true), fn ($q) => $q->where('decision_jury', $request->input('decision')))
+            ->when(in_array($request->input('mention'), array_keys(PvSoutenance::MENTIONS), true), fn ($q) => $q->where('mention', $request->input('mention')))
+            ->when($request->integer('annee') > 1900, fn ($q) => $q->whereBetween('date_soutenance', [$request->integer('annee').'-01-01', $request->integer('annee').'-12-31']))
+            ->when($this->dateFiltre($request, 'du'), fn ($q, $du) => $q->whereDate('date_soutenance', '>=', $du))
+            ->when($this->dateFiltre($request, 'au'), fn ($q, $au) => $q->whereDate('date_soutenance', '<=', $au))
+            ->when($request->filled('attestation_retrait'), fn ($q) => $request->string('attestation_retrait')->toString() === 'retire'
+                ? $q->whereNotNull('attestation_succes_date_retrait')
+                : $q->whereNull('attestation_succes_date_retrait'))
+            ->when($request->input('documents') === 'incomplets', fn ($q) => $q->whereHas('fichiers', fn ($f) => $f->whereNull('document_id')))
+            ->when($request->input('documents') === 'complets', fn ($q) => $q->whereDoesntHave('fichiers', fn ($f) => $f->whereNull('document_id')))
+            ->when($request->input('dossier') === 'rattache', fn ($q) => $q->whereNotNull('etudiant_id'))
+            ->when($request->input('dossier') === 'non_rattache', fn ($q) => $q->whereNull('etudiant_id'))
+            // Recherche : nom, prénoms, mais aussi N° PV, thème et jury.
             ->when($request->filled('recherche'), function ($q) use ($request) {
                 $terme = $request->string('recherche');
                 $q->where(function ($q) use ($terme) {
                     $q->where('nom', 'like', "%{$terme}%")
-                        ->orWhere('prenoms', 'like', "%{$terme}%");
+                        ->orWhere('prenoms', 'like', "%{$terme}%")
+                        ->orWhere('numero_pv', 'like', "%{$terme}%")
+                        ->orWhere('theme', 'like', "%{$terme}%")
+                        ->orWhere('president_jury', 'like', "%{$terme}%");
                 });
             });
 
@@ -698,7 +969,7 @@ class PvSoutenanceController extends Controller
 
     public function show(PvSoutenance $pvSoutenance): View
     {
-        $pvSoutenance->load(['filiere', 'creePar', 'fichiers.document', 'fichiers.champSupplementaire']);
+        $pvSoutenance->load(['filiere', 'creePar', 'sessionSoutenance', 'fichiers.document', 'fichiers.champSupplementaire']);
 
         $fixes = $pvSoutenance->fichiers
             ->whereIn('role', array_keys(PvSoutenanceFichier::ROLES_FIXES))
@@ -741,7 +1012,7 @@ class PvSoutenanceController extends Controller
      */
     public function telechargerPdf(PvSoutenance $pvSoutenance): Response
     {
-        $pvSoutenance->load(['filiere', 'sessionSoutenance']);
+        $pvSoutenance->load(['filiere', 'sessionSoutenance', 'etudiant', 'fichiers.document', 'fichiers.champSupplementaire']);
 
         $photoBase64 = null;
         if ($pvSoutenance->photo && Storage::disk('public')->exists($pvSoutenance->photo)) {

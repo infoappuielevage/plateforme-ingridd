@@ -290,11 +290,7 @@
         </table>
     </div>
 
-    @if ($reunions->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $reunions->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$reunions" />
 </div>
 @endsection
 

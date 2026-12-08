@@ -64,6 +64,15 @@ class AppServiceProvider extends ServiceProvider
             ]);
         });
 
+        // Contenu de l'e-mail en français, adapté (création de compte ou
+        // réinitialisation) — voir App\Support\LienMotDePasse (08/12/2026).
+        ResetPassword::toMailUsing(function ($notifiable, string $token) {
+            return \App\Support\LienMotDePasse::message($notifiable, route('mot-de-passe.reinitialiser', [
+                'token' => $token,
+                'email' => $notifiable->getEmailForPasswordReset(),
+            ]));
+        });
+
         // Disponible dans toutes les vues Blade de l'espace de gestion
         // (layouts.gestion / layouts.invite) sous le nom $parametresGlobaux.
         //

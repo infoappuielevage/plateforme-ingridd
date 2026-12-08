@@ -239,11 +239,7 @@
         </table>
     </div>
 
-    @if ($notes->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $notes->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$notes" />
 </div>
 @endsection
 

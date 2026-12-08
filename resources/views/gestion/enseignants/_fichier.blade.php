@@ -21,7 +21,7 @@
         @endif
         @if ($peutSupprimer)
             <form method="POST" action="{{ route('gestion.enseignants.fichiers.destroy', ['enseignant' => $enseignant->id, 'fichier' => $fichier->id]) }}"
-                  onsubmit="return confirm('Retirer ce fichier ? La case restera disponible pour un nouveau dépôt.');">
+                  onsubmit="return confirm(@js($fichier->estPieceLibre() ? 'Retirer ce document du dossier ?' : 'Retirer ce fichier ? La case restera disponible pour un nouveau dépôt.'));">
                 @csrf
                 @method('DELETE')
                 <button type="submit" class="btn btn-sm btn-outline-danger" title="Retirer">

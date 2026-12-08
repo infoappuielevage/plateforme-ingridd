@@ -223,11 +223,7 @@
         </table>
     </div>
 
-    @if ($certificats->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $certificats->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$certificats" />
 </div>
 @endsection
 

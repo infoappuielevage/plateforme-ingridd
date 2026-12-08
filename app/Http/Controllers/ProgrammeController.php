@@ -78,7 +78,7 @@ class ProgrammeController extends Controller
             ->when($recherche !== '', fn ($q) => $q->where('libelle', 'like', "%{$recherche}%"));
         $this->appliquerTri($requete, $colonnesTriables, $triResolu);
 
-        $programmes = $requete->paginate(10)->withQueryString();
+        $programmes = $requete->paginate(\App\Support\ParPage::valeur(10))->withQueryString();
 
         return view('gestion.curricula.index', [
             'programmes' => $programmes,

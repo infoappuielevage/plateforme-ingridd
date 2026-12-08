@@ -36,12 +36,28 @@
             </select>
         </div>
 
-        <div class="col-12">
+        @unless ($utilisateur)
+            {{-- Invitation par e-mail (08/12/2026) : cochée par défaut —
+                 l'utilisateur choisit lui-même son mot de passe via un lien
+                 personnel valable 24 h ; aucun mot de passe ne circule. --}}
+            <div class="col-12">
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" name="envoyer_invitation" value="1" id="envoyerInvitation"
+                           @checked(old('envoyer_invitation', $errors->any() ? null : '1'))
+                           onchange="document.getElementById('zoneMotDePasse').classList.toggle('d-none', this.checked); document.querySelector('#zoneMotDePasse input[name=password]').required = ! this.checked;">
+                    <label class="form-check-label" for="envoyerInvitation">
+                        <strong>Envoyer un e-mail d'invitation</strong> — l'utilisateur choisit lui-même son mot de passe (recommandé)
+                    </label>
+                </div>
+            </div>
+        @endunless
+
+        <div class="col-12 {{ ! $utilisateur && old('envoyer_invitation', $errors->any() ? null : '1') ? 'd-none' : '' }}" id="zoneMotDePasse">
             <label class="form-label">Mot de passe @unless ($utilisateur) <span class="text-danger">*</span> @endunless</label>
             <x-champ-mot-de-passe name="password" minlength="10" autocomplete="new-password"
-                   :required="! $utilisateur" />
+                   :required="! $utilisateur && ! old('envoyer_invitation', $errors->any() ? null : '1')" />
             @if ($utilisateur)
-                <div class="form-text">Laisser vide pour ne pas modifier le mot de passe existant.</div>
+                <div class="form-text">Laisser vide pour ne pas modifier le mot de passe existant. Pour qu'il le choisisse lui-même, utilisez « Réinitialiser le mot de passe » dans la liste.</div>
             @else
                 <div class="form-text">10 caractères minimum, avec au moins une majuscule, une minuscule et un chiffre.</div>
             @endif

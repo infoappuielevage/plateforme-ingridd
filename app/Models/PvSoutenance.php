@@ -180,6 +180,8 @@ class PvSoutenance extends Model
         'diplome_retrait_document_id',
         'diplome_date_retrait',
         'diplome_retrait_enregistre_par_id',
+        // Rattachement au dossier de l'étudiant (suivi des étudiants, 07/12/2026).
+        'etudiant_id',
         'diplome_retrait_enregistre_le',
         'attestation_succes_retirant',
         'attestation_succes_nom_retirant',
@@ -322,5 +324,11 @@ class PvSoutenance extends Model
         }
 
         return null;
+    }
+
+    /** Dossier de l'étudiant (suivi des étudiants, 07/12/2026) — facultatif. */
+    public function etudiant(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Etudiant::class);
     }
 }

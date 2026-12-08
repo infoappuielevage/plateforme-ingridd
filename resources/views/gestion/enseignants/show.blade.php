@@ -125,7 +125,12 @@
             <tbody>
                 @forelse ($fichiers as $fichier)
                     <tr>
-                        <td style="width: 30%;">{{ $fichier->libelle() }}</td>
+                        <td style="width: 30%;">
+                            {{ $fichier->libelle() }}
+                            @if ($fichier->estPieceLibre())
+                                <span class="badge text-bg-light border fw-normal" title="Document ajouté librement (hors pièces prévues)">Ajouté</span>
+                            @endif
+                        </td>
                         <td>
                             @include('gestion.enseignants._fichier', ['fichier' => $fichier, 'enseignant' => $enseignant, 'peutModifier' => $peutModifier, 'peutSupprimer' => $peutSupprimer])
                         </td>
@@ -140,8 +145,26 @@
     </div>
     @if ($peutModifier)
         <div class="card-footer bg-transparent">
+            {{-- Pièce libre (07/12/2026, demande du client) : tout document sans case prévue. --}}
+            <form method="POST" action="{{ route('gestion.enseignants.pieces.store', $enseignant->id) }}" enctype="multipart/form-data" class="row g-2 align-items-end">
+                @csrf
+                <div class="col-md-5">
+                    <label class="form-label small" for="libellePieceEnseignant">Ajouter un document — libellé</label>
+                    <input type="text" name="libelle" id="libellePieceEnseignant" class="form-control form-control-sm" maxlength="150" required
+                           value="{{ old('libelle') }}" placeholder="Ex. Arrêté de nomination, attestation de travail...">
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label small" for="fichierPieceEnseignant">Fichier</label>
+                    <input type="file" name="fichier" id="fichierPieceEnseignant" class="form-control form-control-sm" required>
+                </div>
+                <div class="col-md-2">
+                    <button type="submit" class="btn btn-sm btn-primary w-100">
+                        <i class="bi bi-upload"></i> Ajouter
+                    </button>
+                </div>
+            </form>
             <div class="form-text mb-0">
-                Taille maximale par fichier : {{ $tailleMaxMo }} Mo.
+                Pour un document qui n'a pas de case prévue ci-dessus. Taille maximale par fichier : {{ $tailleMaxMo }} Mo.
             </div>
         </div>
     @endif

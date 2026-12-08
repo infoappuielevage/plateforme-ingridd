@@ -22,10 +22,42 @@ class Etudiant extends Model
 {
     use Auditable, HasFactory, SoftDeletes;
 
+    /** Suivi des étudiants (07/12/2026) — valeurs validées par le client. */
+    public const SEXES = ['M' => 'Masculin', 'F' => 'Féminin'];
+
+    public const STATUTS_ENTREE = [
+        'etudiant' => 'Étudiant',
+        'professionnel' => 'Professionnel',
+        'autre' => 'Autre',
+    ];
+
+    public const SITUATIONS = [
+        'emploi' => 'En emploi',
+        'recherche' => "En recherche d'emploi",
+        'etudes' => "Poursuite d'études",
+        'entrepreneur' => 'Entrepreneur',
+        'inconnue' => 'Inconnue',
+    ];
+
     protected $fillable = [
         'matricule',
         'nom',
         'prenoms',
+        // Suivi des étudiants (07/12/2026) — voir la migration
+        // 2026_12_07_000005_add_suivi_to_etudiants_table.php.
+        'sexe',
+        'date_naissance',
+        'lieu_naissance',
+        'nationalite',
+        'telephone',
+        'telephone_secondaire',
+        'email',
+        'matricule_bibliotheque',
+        'annee_entree',
+        'statut_entree',
+        'situation_actuelle',
+        'employeur_actuel',
+        'situation_mise_a_jour_le',
         'created_by',
     ];
 
@@ -33,7 +65,45 @@ class Etudiant extends Model
     {
         return [
             'deleted_at' => 'datetime',
+            'date_naissance' => 'date',
+            'annee_entree' => 'integer',
+            'situation_mise_a_jour_le' => 'date',
         ];
+    }
+
+    public function parcours(): HasMany
+    {
+        return $this->hasMany(EtudiantParcours::class);
+    }
+
+    public function stages(): HasMany
+    {
+        return $this->hasMany(EtudiantStage::class);
+    }
+
+    public function pvSoutenances(): HasMany
+    {
+        return $this->hasMany(PvSoutenance::class);
+    }
+
+    public function attestations(): HasMany
+    {
+        return $this->hasMany(Attestation::class);
+    }
+
+    public function sexeLibelle(): ?string
+    {
+        return self::SEXES[$this->sexe] ?? null;
+    }
+
+    public function statutEntreeLibelle(): ?string
+    {
+        return self::STATUTS_ENTREE[$this->statut_entree] ?? null;
+    }
+
+    public function situationLibelle(): ?string
+    {
+        return self::SITUATIONS[$this->situation_actuelle] ?? null;
     }
 
     public function inscriptions(): HasMany

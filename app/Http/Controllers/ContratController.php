@@ -59,7 +59,7 @@ class ContratController extends Controller
 
         $corbeille = $request->boolean('corbeille');
 
-        $contrats = $this->requeteListe($request, $typeContrat, $corbeille)->paginate(8)->withQueryString();
+        $contrats = $this->requeteListe($request, $typeContrat, $corbeille)->paginate(\App\Support\ParPage::valeur(8))->withQueryString();
 
         [$triActuel, $directionActuelle] = $this->resoudreTri($request, $this->colonnesTriables(), 'created_at', 'desc');
 
@@ -158,7 +158,7 @@ class ContratController extends Controller
      */
     public function tous(Request $request): View
     {
-        $contrats = $this->requeteListeTous($request)->paginate(8)->withQueryString();
+        $contrats = $this->requeteListeTous($request)->paginate(\App\Support\ParPage::valeur(8))->withQueryString();
 
         [$triActuel, $directionActuelle] = $this->resoudreTri($request, $this->colonnesTriablesTous(), 'created_at', 'desc');
 

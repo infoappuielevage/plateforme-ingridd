@@ -64,8 +64,15 @@
     @php $resultatImport = session('resultatImport'); @endphp
     <div class="alert alert-{{ empty($resultatImport['erreurs']) ? 'success' : 'warning' }}">
         <p class="mb-1">
+            <i class="bi bi-check2-circle"></i> Import terminé :
             <strong>{{ $resultatImport['crees'] }}</strong> PV créé(s),
-            <strong>{{ $resultatImport['mis_a_jour'] }}</strong> mis à jour.
+            <strong>{{ $resultatImport['mis_a_jour'] }}</strong> mis à jour
+            @isset($resultatImport['inchanges'])
+                · <strong>{{ $resultatImport['inchanges'] }}</strong> déjà à jour
+            @endisset
+            @if (! empty($resultatImport['rattaches']))
+                <strong>{{ $resultatImport['rattaches'] }}</strong> PV rattaché(s) au dossier de l'étudiant.
+            @endif
         </p>
         @if (! empty($resultatImport['erreurs']))
             <p class="mb-1">{{ count($resultatImport['erreurs']) }} ligne(s) ignorée(s) :</p>
@@ -107,6 +114,55 @@
     </ul>
 @endunless
 
+@php
+    // Filtres de la liste (revus le 08/12/2026). Les principaux restent
+    // visibles ; les autres sont rangés sous « Plus de filtres », ouvert
+    // d'office dès que l'un d'eux est actif.
+    $filtresSecondaires = ['annee', 'du', 'au', 'mention', 'diplome_retrait', 'attestation_retrait', 'documents', 'dossier'];
+    $filtresTous = array_merge(['numero_pv', 'recherche', 'filiere_id', 'session_soutenance_id', 'decision'], $filtresSecondaires);
+    $plusOuvert = collect($filtresSecondaires)->contains(fn ($f) => request()->filled($f));
+    $baseFiltres = array_filter(['corbeille' => $corbeille ? 1 : null, 'niveau' => $niveauActif !== 'tous' ? $niveauActif : null]);
+    $choix = [
+        'decision' => \App\Models\PvSoutenance::DECISIONS,
+        'mention' => \App\Models\PvSoutenance::MENTIONS,
+        'diplome_retrait' => ['retire' => 'Retiré', 'non_retire' => 'Non retiré'],
+        'attestation_retrait' => ['retire' => 'Retirée', 'non_retire' => 'Non retirée'],
+        'documents' => ['complets' => 'Complets', 'incomplets' => 'Incomplets'],
+        'dossier' => ['rattache' => 'Rattaché', 'non_rattache' => 'Non rattaché'],
+    ];
+    $libellesFiltres = [
+        'numero_pv' => 'N° PV', 'recherche' => 'Recherche', 'filiere_id' => 'Filière', 'session_soutenance_id' => 'Session',
+        'decision' => 'Décision', 'annee' => 'Année', 'du' => 'Du', 'au' => 'Au', 'mention' => 'Mention',
+        'diplome_retrait' => 'Diplôme', 'attestation_retrait' => 'Attestation', 'documents' => 'Documents', 'dossier' => 'Dossier étudiant',
+    ];
+    $valeurAffichee = function (string $filtre, $valeur) use ($choix, $filieres, $sessionsSoutenance) {
+        return match (true) {
+            isset($choix[$filtre]) => $choix[$filtre][$valeur] ?? $valeur,
+            $filtre === 'filiere_id' => $filieres->firstWhere('id', (int) $valeur)?->code ?? $valeur,
+            $filtre === 'session_soutenance_id' => $sessionsSoutenance->firstWhere('id', (int) $valeur)?->libelleAffiche() ?? $valeur,
+            in_array($filtre, ['du', 'au'], true) => \App\Support\FichiersExcel::date($valeur) ? \Illuminate\Support\Carbon::parse(\App\Support\FichiersExcel::date($valeur))->format('d/m/Y') : $valeur,
+            default => $valeur,
+        };
+    };
+    $filtresActifs = collect($filtresTous)->filter(fn ($f) => request()->filled($f));
+@endphp
+
+{{-- À suivre : un clic affiche les PV concernés (dans l'onglet de niveau en cours). --}}
+@if (! $corbeille && collect($aSuivre)->sum(fn ($c) => $c[2]) > 0)
+    <div class="d-flex flex-wrap gap-2 mb-3 align-items-center">
+        <span class="small text-muted fw-semibold"><i class="bi bi-list-check"></i> À suivre :</span>
+        @foreach ($aSuivre as [$icone, $libelle, $nombre, $parametres])
+            @if ($nombre > 0)
+                @php $actif = collect($parametres)->every(fn ($v, $k) => request($k) === $v); @endphp
+                <a href="{{ route('gestion.pv-soutenances.index', $actif ? $baseFiltres : $baseFiltres + $parametres) }}"
+                   class="btn btn-sm {{ $actif ? 'btn-primary' : 'btn-outline-primary' }} rounded-pill">
+                    <i class="bi {{ $icone }}"></i> {{ $libelle }} <span class="badge {{ $actif ? 'text-bg-light' : 'text-bg-primary' }} ms-1">{{ number_format($nombre, 0, ',', ' ') }}</span>
+                </a>
+            @endif
+        @endforeach
+    </div>
+@endif
+
 <div class="card shadow-sm p-3 mb-3">
     <form method="GET" action="{{ route('gestion.pv-soutenances.index') }}" class="row g-2 align-items-end" id="formFiltresPvSoutenances">
         @if ($corbeille)
@@ -118,36 +174,28 @@
         @if ($niveauActif !== 'tous')
             <input type="hidden" name="niveau" value="{{ $niveauActif }}">
         @endif
-        <div class="col-md-2">
+        <div class="col-md-4 col-xl-3">
+            <label class="form-label small">Recherche</label>
+            <div class="input-group">
+                <span class="input-group-text"><i class="bi bi-search"></i></span>
+                <input type="text" name="recherche" id="rechercheFiltrePvSoutenances" class="form-control" value="{{ request('recherche') }}" placeholder="Nom, prénoms, thème, jury...">
+            </div>
+        </div>
+        <div class="col-6 col-md-2 col-xl-2">
             <label class="form-label small">N° PV</label>
             <input type="text" name="numero_pv" id="numeroPvFiltrePvSoutenances" class="form-control" value="{{ request('numero_pv') }}">
         </div>
-        <div class="col-md-3">
+        <div class="col-6 col-md-3 col-xl-2">
             <label class="form-label small">Filière</label>
             <select name="filiere_id" class="form-select filtre-auto">
                 <option value="">Toutes</option>
                 @foreach ($filieres as $filiere)
-                    <option value="{{ $filiere->id }}" @selected(request('filiere_id') == $filiere->id)>{{ $filiere->libelle }}</option>
+                    <option value="{{ $filiere->id }}" @selected(request('filiere_id') == $filiere->id)>{{ $filiere->code }} — {{ $filiere->libelle }}</option>
                 @endforeach
             </select>
         </div>
-        {{-- Remplace le filtre de l'ancien écran Documents par type (voir
-             PvSoutenanceController::index()) : retrouver en un clic les
-             diplômes encore à remettre, ou déjà remis. --}}
-        <div class="col-md-2">
-            <label class="form-label small">Diplôme</label>
-            <select name="diplome_retrait" class="form-select filtre-auto">
-                <option value="">Tous</option>
-                <option value="retire" @selected(request('diplome_retrait') === 'retire')>Retiré</option>
-                <option value="non_retire" @selected(request('diplome_retrait') === 'non_retire')>Non retiré</option>
-            </select>
-        </div>
-        {{-- "Session de soutenance" — demande explicite du client ("revoir
-             les filtre et recherche afin qu'on puissent filter en fonction
-             des periode, session, etc.") : choisir une session filtre
-             indirectement par période, puisque chaque session (voir
-             App\Models\SessionSoutenance) porte sa propre période. --}}
-        <div class="col-md-3">
+        {{-- Session : filtre aussi indirectement par période (chaque session a la sienne). --}}
+        <div class="col-6 col-md-3 col-xl-2">
             <label class="form-label small">Session de soutenance</label>
             <select name="session_soutenance_id" class="form-select filtre-auto">
                 <option value="">Toutes</option>
@@ -156,21 +204,71 @@
                 @endforeach
             </select>
         </div>
-        <div class="col-md-3">
-            <label class="form-label small">Recherche (nom, prénoms)</label>
-            <input type="text" name="recherche" id="rechercheFiltrePvSoutenances" class="form-control" value="{{ request('recherche') }}">
+        <div class="col-6 col-md-2 col-xl-1">
+            <label class="form-label small">Décision</label>
+            <select name="decision" class="form-select filtre-auto">
+                <option value="">Toutes</option>
+                @foreach ($choix['decision'] as $code => $libelle)
+                    <option value="{{ $code }}" @selected(request('decision') === $code)>{{ $libelle }}</option>
+                @endforeach
+            </select>
         </div>
-        <div class="col-md-2 d-flex gap-2">
-            <button type="submit" class="btn btn-primary flex-grow-1" title="Filtrer"><i class="bi bi-search"></i> Filtrer</button>
-            {{-- Réinitialise les filtres (pas l'onglet de niveau) — n'apparaît que si au moins un filtre est actif. --}}
-            @if (request()->hasAny(['filiere_id', 'diplome_retrait', 'recherche', 'numero_pv', 'session_soutenance_id']))
-                <a href="{{ route('gestion.pv-soutenances.index', array_filter(['corbeille' => $corbeille ? 1 : null, 'niveau' => $niveauActif !== 'tous' ? $niveauActif : null])) }}"
-                   class="btn btn-outline-secondary" title="Réinitialiser les filtres">
+        <div class="col-md-4 col-xl-2 d-flex gap-2">
+            <button type="button" class="btn btn-outline-primary flex-grow-1 text-nowrap" data-bs-toggle="collapse" data-bs-target="#plusDeFiltresPv" aria-expanded="{{ $plusOuvert ? 'true' : 'false' }}">
+                <i class="bi bi-sliders"></i> Plus de filtres
+            </button>
+            <button type="submit" class="btn btn-primary" title="Filtrer"><i class="bi bi-funnel"></i></button>
+            @if ($filtresActifs->isNotEmpty())
+                <a href="{{ route('gestion.pv-soutenances.index', $baseFiltres) }}" class="btn btn-outline-secondary" title="Réinitialiser les filtres">
                     <i class="bi bi-arrow-clockwise"></i>
                 </a>
             @endif
         </div>
+
+        <div class="col-12 collapse {{ $plusOuvert ? 'show' : '' }}" id="plusDeFiltresPv">
+            <div class="row g-2 pt-2 mt-1 border-top">
+                <div class="col-6 col-md-2">
+                    <label class="form-label small">Année de soutenance</label>
+                    <select name="annee" class="form-select filtre-auto">
+                        <option value="">Toutes</option>
+                        @foreach ($anneesSoutenance as $annee)
+                            <option value="{{ $annee }}" @selected((int) request('annee') === $annee)>{{ $annee }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small">Soutenu du</label>
+                    <input type="date" name="du" class="form-control filtre-auto" value="{{ request('du') }}">
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small">au</label>
+                    <input type="date" name="au" class="form-control filtre-auto" value="{{ request('au') }}">
+                </div>
+                @foreach (['mention' => ['Mention', 'Toutes'], 'diplome_retrait' => ['Diplôme', 'Tous'], 'attestation_retrait' => ['Attestation de succès', 'Toutes'], 'documents' => ['Documents', 'Tous'], 'dossier' => ['Dossier étudiant', 'Tous']] as $filtre => [$libelle, $tous])
+                    <div class="col-6 col-md-2">
+                        <label class="form-label small">{{ $libelle }}</label>
+                        <select name="{{ $filtre }}" class="form-select filtre-auto">
+                            <option value="">{{ $tous }}</option>
+                            @foreach ($choix[$filtre] as $code => $texte)
+                                <option value="{{ $code }}" @selected(request($filtre) === $code)>{{ $texte }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                @endforeach
+            </div>
+        </div>
     </form>
+</div>
+
+{{-- Résultat : nombre de PV et filtres actifs, chacun retirable d'un clic. --}}
+<div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <span class="fw-semibold">{{ number_format($pvSoutenances->total(), 0, ',', ' ') }} PV</span>
+    @foreach ($filtresActifs as $filtre)
+        <a href="{{ route('gestion.pv-soutenances.index', collect(request()->except(['page', $filtre]))->all()) }}"
+           class="badge rounded-pill text-bg-light border text-decoration-none fw-normal py-2 px-3" title="Retirer ce filtre">
+            {{ $libellesFiltres[$filtre] }} : <strong>{{ $valeurAffichee($filtre, request($filtre)) }}</strong> <i class="bi bi-x-lg ms-1"></i>
+        </a>
+    @endforeach
 </div>
 
 <script>
@@ -402,11 +500,7 @@
         </table>
     </div>
 
-    @if ($pvSoutenances->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $pvSoutenances->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$pvSoutenances" />
 </div>
 @endsection
 

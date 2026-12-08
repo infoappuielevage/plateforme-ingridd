@@ -55,10 +55,6 @@
         @endforelse
     </div>
 
-    @if ($notifications->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $notifications->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$notifications" />
 </div>
 @endsection

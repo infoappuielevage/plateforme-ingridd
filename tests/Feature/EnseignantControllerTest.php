@@ -151,4 +151,66 @@ class EnseignantControllerTest extends TestCase
             ->get(route('gestion.enseignants.index'))
             ->assertOk();
     }
+
+    /** Pièces libres (07/12/2026, demande du client) : libellé + fichier, hors cases prévues. */
+    public function test_un_administrateur_peut_ajouter_puis_retirer_un_document_libre(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('documents');
+        \App\Models\TypeDocument::factory()->create(['code' => 'DOSSIER_ENSEIGNANT', 'actif' => true]);
+        $admin = User::factory()->admin()->create();
+        $enseignant = Enseignant::factory()->create();
+
+        $this->actingAs($admin)
+            ->post(route('gestion.enseignants.pieces.store', $enseignant->id), [
+                'libelle' => 'Arrêté de nomination',
+                'fichier' => \Illuminate\Http\UploadedFile::fake()->createWithContent('arrete.pdf', '%PDF-1.4 test'),
+            ])
+            ->assertSessionHasNoErrors();
+
+        $piece = $enseignant->fichiers()->where('libelle', 'Arrêté de nomination')->firstOrFail();
+        $this->assertTrue($piece->estPieceLibre());
+        $this->assertNotNull($piece->document_id);
+        $this->assertSame('Arrêté de nomination', $piece->libelle());
+        // Une pièce libre ne rend jamais le dossier incomplet.
+        $this->assertSame($enseignant->fichiers()->whereNull('document_id')->doesntExist(), $enseignant->fresh()->estComplet());
+
+        $this->actingAs($admin)
+            ->get(route('gestion.enseignants.show', $enseignant->id))
+            ->assertOk()
+            ->assertSee('Arrêté de nomination');
+
+        $this->actingAs($admin)
+            ->delete(route('gestion.enseignants.fichiers.destroy', ['enseignant' => $enseignant->id, 'fichier' => $piece->id]))
+            ->assertRedirect();
+
+        $this->assertDatabaseMissing('enseignant_fichiers', ['id' => $piece->id]);
+        $this->assertSoftDeleted('documents', ['id' => $piece->document_id]);
+    }
+
+    public function test_un_document_libre_exige_un_libelle_et_un_fichier(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $enseignant = Enseignant::factory()->create();
+
+        $this->actingAs($admin)
+            ->post(route('gestion.enseignants.pieces.store', $enseignant->id), [])
+            ->assertSessionHasErrors('libelle');
+
+        $this->assertSame(0, $enseignant->fichiers()->whereNotNull('libelle')->count());
+    }
+
+    public function test_un_utilisateur_sans_droit_de_modification_ne_peut_pas_ajouter_de_document(): void
+    {
+        Role::query()->create([
+            'slug' => 'lecture_enseignants',
+            'name' => 'Lecture enseignants',
+            'permissions' => ['enseignants' => ['view' => true, 'create' => false, 'edit' => false, 'delete' => false]],
+        ]);
+        $lecteur = User::factory()->create(['role' => 'lecture_enseignants']);
+        $enseignant = Enseignant::factory()->create();
+
+        $this->actingAs($lecteur)
+            ->post(route('gestion.enseignants.pieces.store', $enseignant->id), ['libelle' => 'X'])
+            ->assertForbidden();
+    }
 }

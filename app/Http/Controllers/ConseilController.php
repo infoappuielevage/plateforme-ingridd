@@ -87,7 +87,7 @@ class ConseilController extends Controller
         $anneesAcademiques = AnneeAcademique::query()->orderByDesc('libelle')->get();
         $anneeActifId = $this->ongletAnneeValide($request, $anneesAcademiques);
 
-        $conseils = $this->requeteListe($request, $definition, $corbeille, $anneeActifId)->paginate(8)->withQueryString();
+        $conseils = $this->requeteListe($request, $definition, $corbeille, $anneeActifId)->paginate(\App\Support\ParPage::valeur(8))->withQueryString();
 
         [$triActuel, $directionActuelle] = $this->resoudreTri($request, $this->colonnesTriables(), 'date_conseil', 'desc');
 

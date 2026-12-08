@@ -6,6 +6,9 @@
 <div class="page-header-hero d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <div>
         <h1 class="h3 mb-0">{{ $attestation->nom_titulaire ?: 'Attestation' }}</h1>
+        @if ($attestation->etudiant_id && \App\Support\ResourceAccess::can('etudiants', 'view'))
+            <p class="small mb-0"><a href="{{ route('gestion.etudiants.show', $attestation->etudiant_id) }}"><i class="bi bi-person-badge"></i> Voir le dossier de l'étudiant</a></p>
+        @endif
         <p class="text-muted small mb-0">
             {{ $attestation->sousTypeDocument?->libelle ?? 'Sous-type non renseigné' }}
             @if ($attestation->sousTypeEstSucces())

@@ -236,11 +236,7 @@
         </table>
     </div>
 
-    @if ($enseignants->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $enseignants->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$enseignants" />
 </div>
 @endsection
 

@@ -243,11 +243,7 @@
         </table>
     </div>
 
-    @if ($sessions->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $sessions->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$sessions" />
 </div>
 @endsection
 

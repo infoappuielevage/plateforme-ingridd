@@ -125,7 +125,7 @@ class PersonnelController extends Controller
 
         $this->appliquerTri($requete, $this->colonnesTriables(), $triResolu);
 
-        $personnels = $requete->paginate(8)->withQueryString();
+        $personnels = $requete->paginate(\App\Support\ParPage::valeur(8))->withQueryString();
 
         return view('gestion.personnel.index', [
             'personnels' => $personnels,
@@ -659,7 +659,11 @@ class PersonnelController extends Controller
     {
         $compte = $personnel->utilisateur;
 
-        BrokerMotDePasse::sendResetLink(['email' => $compte?->email ?? $personnel->email]);
+        // Ne bloque jamais la création de la fiche si la messagerie est mal
+        // configurée (08/12/2026) : l'erreur est signalée, le lien pourra être renvoyé.
+        if (($erreur = \App\Support\LienMotDePasse::envoyer($compte?->email ?? $personnel->email)) !== null) {
+            session()->flash('avertissement', 'Fiche enregistrée, mais '.$erreur);
+        }
 
         if ($compte) {
             $compte->notify($reenvoi ? new MotDePasseReinitialiseParAdminNotification : new CompteCreeNotification);
@@ -715,11 +719,56 @@ class PersonnelController extends Controller
         return back()->with('succes', 'Fichier déposé.');
     }
 
+    /**
+     * Ajoute une pièce LIBRE au dossier (07/12/2026, demande du client) —
+     * MIROIR de EnseignantController::ajouterPiece().
+     */
+    public function ajouterPiece(Request $request, Personnel $personnel): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('personnel', 'edit'), 403);
+
+        $donnees = $request->validate([
+            'libelle' => ['required', 'string', 'max:150'],
+        ], [
+            'libelle.required' => 'Indiquez le libellé du document (ex. Contrat de travail).',
+        ]);
+
+        $piece = new PersonnelFichier([
+            'personnel_id' => $personnel->id,
+            'type_piece_personnel_id' => null,
+            'libelle' => trim($donnees['libelle']),
+        ]);
+
+        $document = $this->creerDocumentDepose($request, $personnel, $piece);
+
+        $piece->fill([
+            'numero' => (int) PersonnelFichier::query()->where('personnel_id', $personnel->id)->max('numero') + 1,
+            'document_id' => $document->id,
+        ])->save();
+
+        AlerteDossierRh::apresModificationDossier($personnel);
+
+        return back()->with('succes', "Document « {$piece->libelle} » ajouté au dossier.");
+    }
+
     /** Vide une case — la case elle-même reste disponible pour un nouveau dépôt. */
     public function supprimerFichier(Personnel $personnel, PersonnelFichier $fichier): RedirectResponse
     {
         abort_unless(ResourceAccess::can('personnel', 'delete'), 403);
         abort_if($fichier->personnel_id !== $personnel->id, 404);
+
+        // Pièce libre : retirée entièrement (pas de case vide laissée derrière).
+        if ($fichier->estPieceLibre()) {
+            if ($fichier->document_id) {
+                Document::query()->find($fichier->document_id)?->delete();
+            }
+
+            $libelle = $fichier->libelle;
+            $fichier->delete();
+            AlerteDossierRh::apresModificationDossier($personnel);
+
+            return back()->with('succes', "Document « {$libelle} » retiré du dossier.");
+        }
 
         if ($fichier->document_id) {
             Document::query()->find($fichier->document_id)?->delete();

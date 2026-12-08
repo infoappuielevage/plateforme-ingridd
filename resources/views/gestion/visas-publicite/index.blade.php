@@ -223,11 +223,7 @@
         </table>
     </div>
 
-    @if ($visas->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $visas->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$visas" />
 </div>
 @endsection
 

@@ -59,7 +59,7 @@ class CandidatBtsController extends Controller
 
         $this->appliquerTri($candidats, $this->colonnesTriables(), [$triActuel, $directionActuelle]);
 
-        $candidats = $candidats->paginate(10)->withQueryString();
+        $candidats = $candidats->paginate(\App\Support\ParPage::valeur(10))->withQueryString();
 
         return view('gestion.candidats-bts.index', [
             'candidats' => $candidats,

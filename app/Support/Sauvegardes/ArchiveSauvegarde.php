@@ -34,6 +34,13 @@ class ArchiveSauvegarde
     public const PREFIXE_DOCUMENTS = 'documents/';
 
     /**
+     * Fichiers publics (08/12/2026) : photos des PV, du personnel et des
+     * enseignants, avatars, logo — dossier storage/app/public, jusque-là
+     * absent des sauvegardes (seul storage/app/documents y figurait).
+     */
+    public const PREFIXE_PUBLICS = 'fichiers-publics/';
+
+    /**
      * Extensions déjà compressées : stockées telles quelles dans le zip
      * (sans recompression), ce qui divise fortement le temps de création
      * d'une sauvegarde des documents, sans grossir l'archive.
@@ -51,9 +58,10 @@ class ArchiveSauvegarde
      * @param  string|null  $cheminDump  script SQL déjà produit (ou null : pas de base)
      * @param  string|null  $dossierDocuments  dossier des documents (ou null : pas de documents)
      * @param  array<string, mixed>  $manifeste
+     * @param  string|null  $dossierPublics  dossier des fichiers publics (photos, logo) ou null
      * @return array<string, mixed> manifeste final
      */
-    public static function creer(string $chemin, ?string $cheminDump, ?string $dossierDocuments, array $manifeste, ?callable $progression = null): array
+    public static function creer(string $chemin, ?string $cheminDump, ?string $dossierDocuments, array $manifeste, ?callable $progression = null, ?string $dossierPublics = null): array
     {
         if (! class_exists(ZipArchive::class)) {
             throw new RuntimeException("L'extension PHP « zip » n'est pas installée sur ce serveur : impossible de créer une sauvegarde.");
@@ -92,6 +100,24 @@ class ArchiveSauvegarde
                 }
 
                 $manifeste['documents'] = ['nombre' => $nombre, 'octets' => $octets];
+            }
+
+            if ($dossierPublics !== null) {
+                $nombre = 0;
+
+                foreach (self::fichiersDuDossier($dossierPublics) as $relatif => $absolu) {
+                    // Lien symbolique ou fichier technique éventuels : ignorés.
+                    if ($relatif === '.gitignore') {
+                        continue;
+                    }
+
+                    $entree = self::PREFIXE_PUBLICS.$relatif;
+                    $zip->addFile($absolu, $entree);
+                    $zip->setCompressionName($entree, ZipArchive::CM_STORE);
+                    $nombre++;
+                }
+
+                $manifeste['fichiers_publics'] = ['nombre' => $nombre];
             }
 
             $zip->addFromString(self::ENTREE_MANIFESTE, json_encode($manifeste, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
@@ -234,7 +260,7 @@ class ArchiveSauvegarde
      *
      * @return int nombre de documents restaurés
      */
-    public static function restaurerDocuments(string $chemin, string $dossierDocuments, ?callable $progression = null): int
+    public static function restaurerDocuments(string $chemin, string $dossierDocuments, ?callable $progression = null, string $prefixe = self::PREFIXE_DOCUMENTS): int
     {
         $dossierDocuments = rtrim($dossierDocuments, '/\\');
         $parent = dirname($dossierDocuments);
@@ -253,13 +279,13 @@ class ArchiveSauvegarde
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $nom = (string) $zip->getNameIndex($i);
 
-                if (! str_starts_with($nom, self::PREFIXE_DOCUMENTS) || str_ends_with($nom, '/')) {
+                if (! str_starts_with($nom, $prefixe) || str_ends_with($nom, '/')) {
                     continue;
                 }
 
                 self::verifierNomEntree($nom);
 
-                $cible = $nouveau.DIRECTORY_SEPARATOR.str_replace('/', DIRECTORY_SEPARATOR, substr($nom, strlen(self::PREFIXE_DOCUMENTS)));
+                $cible = $nouveau.DIRECTORY_SEPARATOR.str_replace('/', DIRECTORY_SEPARATOR, substr($nom, strlen($prefixe)));
 
                 if (! is_dir(dirname($cible))) {
                     mkdir(dirname($cible), 0755, true);
@@ -309,6 +335,25 @@ class ArchiveSauvegarde
         }
 
         return $nombre;
+    }
+
+    /** Vrai si l'archive contient au moins un fichier sous ce préfixe (ex. fichiers publics, absents des anciennes sauvegardes). */
+    public static function contientPrefixe(string $chemin, string $prefixe): bool
+    {
+        $zip = self::ouvrir($chemin);
+
+        try {
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $nom = (string) $zip->getNameIndex($i);
+                if (str_starts_with($nom, $prefixe) && ! str_ends_with($nom, '/')) {
+                    return true;
+                }
+            }
+
+            return false;
+        } finally {
+            $zip->close();
+        }
     }
 
     /** @return \Generator<string, string> chemin relatif (séparateur /) => chemin absolu */

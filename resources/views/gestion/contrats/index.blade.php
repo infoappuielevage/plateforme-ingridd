@@ -246,11 +246,7 @@
         </table>
     </div>
 
-    @if ($contrats->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $contrats->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$contrats" />
 </div>
 @endsection
 

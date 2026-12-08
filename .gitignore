@@ -38,3 +38,23 @@ _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
+# Données de la plateforme (08/12/2026) : documents déposés, sauvegardes,
+# photos, fichiers d'import et caches — données personnelles d'étudiants et
+# du personnel, jamais à mettre sur GitHub.
+/storage/app/documents
+/storage/app/sauvegardes
+/storage/app/etudiants-zip-tmp
+/storage/app/private
+/storage/app/imports
+/storage/app/public/*
+!/storage/app/public/.gitignore
+/storage/framework/cache/*
+!/storage/framework/cache/.gitignore
+/storage/framework/sessions/*
+!/storage/framework/sessions/.gitignore
+/storage/framework/views/*
+!/storage/framework/views/.gitignore
+/storage/framework/testing
+/storage/logs/*
+!/storage/logs/.gitignore
+/bootstrap/cache/*.php

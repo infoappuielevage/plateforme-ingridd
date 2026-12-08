@@ -236,6 +236,7 @@
                 $groupesMetiers = [
                     ['cle' => 'etudiants', 'libelle' => 'Étudiants', 'icone' => 'bi-mortarboard-fill', 'liens' => [
                         $lien($peut('etudiants'), fn () => route('gestion.etudiants.index'), $actifSur('gestion.etudiants.*', 'etudiants'), 'bi-person-vcard-fill', 'Dossiers étudiants'),
+                        $lien($peut('etudiants'), fn () => route('gestion.statistiques-etudiants.index'), $actifSur('gestion.statistiques-etudiants.*'), 'bi-bar-chart-line-fill', 'Statistiques étudiants'),
                         $lien($peut('listes_etudiants'), fn () => route('gestion.listes-etudiants.index'), $actifSur('gestion.listes-etudiants.*', 'listes_etudiants'), 'bi-people-fill', 'Listes de classe'),
                         $lien($peut('sessions_deliberation'), fn () => route('gestion.sessions-deliberation.index'), $actifSur('gestion.sessions-deliberation.*', 'sessions_deliberation'), 'bi-clipboard2-check-fill', 'PV de délibération'),
                         $lien($peut('sessions_releves'), fn () => route('gestion.sessions-releves.index'), $actifSur('gestion.sessions-releves.*', 'sessions_releves'), 'bi-journal-text', 'Relevés de notes'),
@@ -606,6 +607,16 @@
                 <div class="alert alert-success alert-dismissible fade show d-flex align-items-center" role="alert">
                     <i class="bi bi-check-circle-fill me-2 fs-5"></i>
                     <div>{{ session('succes') }}</div>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                </div>
+            @endif
+
+            {{-- Avertissement : l'action a réussi mais un point mérite attention
+                 (ex. e-mail d'invitation non parti, 08/12/2026). --}}
+            @if (session('avertissement'))
+                <div class="alert alert-warning alert-dismissible fade show d-flex align-items-center" role="alert">
+                    <i class="bi bi-exclamation-circle-fill me-2 fs-5"></i>
+                    <div>{{ session('avertissement') }}</div>
                     <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
                 </div>
             @endif

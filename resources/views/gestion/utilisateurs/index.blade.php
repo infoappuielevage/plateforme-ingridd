@@ -163,11 +163,7 @@
         </table>
     </div>
 
-    @if ($utilisateurs->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $utilisateurs->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$utilisateurs" />
 </div>
 @endsection
 

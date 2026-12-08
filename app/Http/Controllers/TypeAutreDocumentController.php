@@ -42,7 +42,7 @@ class TypeAutreDocumentController extends Controller
             });
         $this->appliquerTri($requete, $colonnesTriables, $triResolu);
 
-        $types = $requete->paginate(8)->withQueryString();
+        $types = $requete->paginate(\App\Support\ParPage::valeur(8))->withQueryString();
 
         return view('gestion.types-autres-documents.index', [
             'types' => $types,

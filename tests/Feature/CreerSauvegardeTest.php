@@ -25,6 +25,7 @@ class CreerSauvegardeTest extends TestCase
 
         Storage::fake('sauvegardes');
         Storage::fake('documents');
+        Storage::fake('public');
     }
 
     /** @return array<int, string> */

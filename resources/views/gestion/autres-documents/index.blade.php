@@ -129,11 +129,7 @@
         </table>
     </div>
 
-    @if ($documents->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $documents->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$documents" />
 </div>
 
 <p class="text-muted small mt-2">Taille maximale par fichier : {{ $tailleMaxMo }} Mo.</p>

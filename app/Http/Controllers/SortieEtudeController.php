@@ -63,7 +63,7 @@ class SortieEtudeController extends Controller
 
         $this->appliquerTri($sorties, $this->colonnesTriables(), [$triActuel, $directionActuelle]);
 
-        $sorties = $sorties->paginate(10)->withQueryString();
+        $sorties = $sorties->paginate(\App\Support\ParPage::valeur(10))->withQueryString();
 
         return view('gestion.sortie-etude.index', [
             'sorties' => $sorties,

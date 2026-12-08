@@ -28,6 +28,7 @@ class SauvegardeControllerTest extends TestCase
 
         Storage::fake('sauvegardes');
         Storage::fake('documents');
+        Storage::fake('public');
     }
 
     /** @return array<int, string> */
@@ -215,6 +216,28 @@ class SauvegardeControllerTest extends TestCase
         $this->assertFalse(app()->isDownForMaintenance());
     }
 
+    public function test_la_commande_restaure_et_recree_les_tables_techniques(): void
+    {
+        $admin = User::factory()->admin()->create(['name' => 'Nom avant']);
+        $this->artisan('ingridd:sauvegarde', ['--type' => 'base'])->assertSuccessful();
+        $nom = $this->archives()[0];
+
+        // Base abîmée : une donnée modifiée et la table des sessions perdue
+        // (jamais présente dans une sauvegarde).
+        $admin->forceFill(['name' => 'Nom après'])->save();
+        \Illuminate\Support\Facades\Schema::drop('sessions');
+
+        $this->artisan('ingridd:restaurer', ['fichier' => $nom, '--force' => true])->assertSuccessful();
+
+        $this->assertSame('Nom avant', DB::table('users')->where('id', $admin->id)->value('name'));
+        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasTable('sessions'));
+    }
+
+    public function test_la_commande_sans_sauvegarde_echoue_proprement(): void
+    {
+        $this->artisan('ingridd:restaurer', ['--derniere' => true, '--force' => true])->assertFailed();
+    }
+
     public function test_restauration_des_documents(): void
     {
         $admin = User::factory()->admin()->create();
@@ -301,5 +324,43 @@ class SauvegardeControllerTest extends TestCase
             ->assertRedirect();
 
         $this->assertCount(1, $this->archives('projet-'));
+    }
+
+    /** Photos et logo (storage/app/public) : sauvegardés et restaurés avec les documents depuis le 08/12/2026. */
+    public function test_les_photos_et_le_logo_sont_sauvegardes_et_restaures(): void
+    {
+        $admin = User::factory()->admin()->create();
+        Storage::disk('documents')->put('uploads/piece.pdf', 'piece');
+        Storage::disk('public')->put('pv-soutenances-photos/photo.jpg', 'photo sauvegardée');
+        $this->artisan('ingridd:sauvegarde', ['--type' => 'complete'])->assertSuccessful();
+        $nom = $this->archives()[0];
+
+        $zip = new \ZipArchive;
+        $zip->open(Storage::disk('sauvegardes')->path($nom));
+        $this->assertNotFalse($zip->locateName('fichiers-publics/pv-soutenances-photos/photo.jpg'));
+        $zip->close();
+
+        Storage::disk('public')->delete('pv-soutenances-photos/photo.jpg');
+        $this->actingAs($admin)
+            ->post(route('gestion.sauvegardes.restaurer', $nom), ['documents' => 1, 'confirmation' => 'RESTAURER'])
+            ->assertRedirect();
+
+        $this->assertSame('photo sauvegardée', Storage::disk('public')->get('pv-soutenances-photos/photo.jpg'));
+    }
+
+    public function test_une_ancienne_sauvegarde_sans_photos_ne_les_efface_pas(): void
+    {
+        $admin = User::factory()->admin()->create();
+        Storage::disk('documents')->put('uploads/piece.pdf', 'piece');
+        $this->artisan('ingridd:sauvegarde', ['--type' => 'documents'])->assertSuccessful();
+        $nom = $this->archives()[0];
+
+        // Ajoutée après la sauvegarde (qui n'a donc aucune photo).
+        Storage::disk('public')->put('avatars/moi.png', 'avatar');
+        $this->actingAs($admin)
+            ->post(route('gestion.sauvegardes.restaurer', $nom), ['documents' => 1, 'confirmation' => 'RESTAURER'])
+            ->assertRedirect();
+
+        Storage::disk('public')->assertExists('avatars/moi.png');
     }
 }

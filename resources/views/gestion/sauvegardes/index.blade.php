@@ -285,11 +285,7 @@
         </table>
     </div>
 
-    @if ($sauvegardes->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $sauvegardes->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$sauvegardes" />
 </div>
 
 {{-- Restauration --}}

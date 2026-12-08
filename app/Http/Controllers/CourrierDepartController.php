@@ -66,7 +66,7 @@ class CourrierDepartController extends Controller
 
         $this->appliquerTri($courriers, $this->colonnesTriables(), [$triActuel, $directionActuelle]);
 
-        $courriers = $courriers->paginate(15)->withQueryString();
+        $courriers = $courriers->paginate(\App\Support\ParPage::valeur(15))->withQueryString();
 
         return view('gestion.courriers-depart.index', [
             'courriers' => $courriers,

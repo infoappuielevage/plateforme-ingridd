@@ -88,7 +88,7 @@ class AutreDocumentController extends Controller
 
         $this->appliquerTri($requete, $colonnesTriables, $triResolu);
 
-        $documents = $requete->paginate(8)->withQueryString();
+        $documents = $requete->paginate(\App\Support\ParPage::valeur(8))->withQueryString();
 
         return view('gestion.autres-documents.index', [
             'documents' => $documents,

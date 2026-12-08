@@ -36,7 +36,7 @@ class TypeDepenseController extends Controller
         $requete = TypeDepense::query()->when($corbeille, fn ($q) => $q->onlyTrashed());
         $this->appliquerTri($requete, $colonnesTriables, $triResolu);
 
-        $types = $requete->paginate(8)->withQueryString();
+        $types = $requete->paginate(\App\Support\ParPage::valeur(8))->withQueryString();
 
         return view('gestion.types-depenses.index', [
             'types' => $types,

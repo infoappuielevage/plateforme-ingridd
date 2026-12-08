@@ -52,7 +52,7 @@ class DossierIngriddController extends Controller
             ->when($corbeille, fn ($q) => $q->onlyTrashed());
         $this->appliquerTri($requete, $colonnesTriables, $triResolu);
 
-        $pieces = $requete->paginate(15)->withQueryString();
+        $pieces = $requete->paginate(\App\Support\ParPage::valeur(15))->withQueryString();
 
         return view('gestion.dossier-ingridd.index', [
             'pieces' => $pieces,

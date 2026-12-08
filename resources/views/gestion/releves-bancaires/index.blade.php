@@ -221,11 +221,7 @@
         </table>
     </div>
 
-    @if ($releves->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $releves->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$releves" />
 </div>
 @endsection
 

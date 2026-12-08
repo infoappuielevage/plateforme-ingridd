@@ -196,11 +196,7 @@
         </table>
     </div>
 
-    @if ($cahiers->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $cahiers->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$cahiers" />
 </div>
 @endsection
 

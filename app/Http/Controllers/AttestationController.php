@@ -93,7 +93,7 @@ class AttestationController extends Controller
 
         $this->appliquerTri($attestations, $this->colonnesTriables(), [$triActuel, $directionActuelle]);
 
-        $attestations = $attestations->paginate(10)->withQueryString();
+        $attestations = $attestations->paginate(\App\Support\ParPage::valeur(10))->withQueryString();
 
         return view('gestion.attestations.index', [
             'attestations' => $attestations,

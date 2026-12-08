@@ -96,7 +96,9 @@ return [
         'users' => [
             'provider' => 'users',
             'table' => env('AUTH_PASSWORD_RESET_TOKEN_TABLE', 'password_reset_tokens'),
-            'expire' => 60,
+            // 24 h (08/12/2026) : le même lien sert à CHOISIR son mot de passe à la
+            // création d'un compte — 60 min était trop court pour une invitation.
+            'expire' => 1440,
             'throttle' => 60,
         ],
     ],

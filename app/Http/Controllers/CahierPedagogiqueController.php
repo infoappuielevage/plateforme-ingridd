@@ -55,7 +55,7 @@ class CahierPedagogiqueController extends Controller
             ->when($corbeille, fn ($q) => $q->onlyTrashed());
         $this->appliquerTri($requete, $colonnesTriables, $triResolu);
 
-        $cahiers = $requete->paginate(10)->withQueryString();
+        $cahiers = $requete->paginate(\App\Support\ParPage::valeur(10))->withQueryString();
 
         return view('gestion.cahiers-pedagogiques.index', [
             'cahiers' => $cahiers,

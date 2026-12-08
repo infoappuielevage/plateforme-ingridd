@@ -82,11 +82,7 @@
         </table>
     </div>
 
-    @if ($roles->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $roles->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$roles" />
 </div>
 @endsection
 

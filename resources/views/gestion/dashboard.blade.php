@@ -195,6 +195,35 @@
     </div>
 @endif
 
+@if ($suiviEtudiants)
+    {{-- Suivi des étudiants (07/12/2026) : l'essentiel de l'écran Statistiques des étudiants. --}}
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <h2 class="h6 mb-0"><i class="bi bi-mortarboard-fill"></i> Suivi des étudiants</h2>
+                <a href="{{ route('gestion.statistiques-etudiants.index') }}" class="btn btn-sm btn-outline-primary">
+                    <i class="bi bi-bar-chart-line"></i> Voir toutes les statistiques
+                </a>
+            </div>
+            <div class="row g-3">
+                @foreach ($suiviEtudiants as $chiffre)
+                    <div class="col-6 col-lg-3">
+                        <div class="d-flex align-items-center gap-3">
+                            <div class="rounded-3 d-flex align-items-center justify-content-center bg-{{ $chiffre['couleur'] }}-subtle text-{{ $chiffre['couleur'] }}-emphasis flex-shrink-0" style="width: 44px; height: 44px; font-size: 1.25rem;">
+                                <i class="bi {{ $chiffre['icone'] }}"></i>
+                            </div>
+                            <div>
+                                <div class="fs-4 fw-bold lh-1">{{ $chiffre['valeur'] }} <span class="fs-6 fw-semibold">{{ $chiffre['libelle'] }}</span></div>
+                                <div class="small text-muted">{{ $chiffre['detail'] }}</div>
+                            </div>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    </div>
+@endif
+
 <div class="row g-3 mb-4">
     <div class="col-lg-8">
         <div class="card shadow-sm h-100">

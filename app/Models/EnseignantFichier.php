@@ -19,6 +19,8 @@ class EnseignantFichier extends Model
         'enseignant_id',
         'numero',
         'type_piece_enseignant_id',
+        // Pièce libre (07/12/2026) : nom saisi à l'ajout, sans type de pièce.
+        'libelle',
         'document_id',
     ];
 
@@ -51,6 +53,18 @@ class EnseignantFichier extends Model
 
     public function libelle(): string
     {
-        return $this->typePieceEnseignant?->libelle ?? ($this->document?->nom_original ?? 'Pièce du dossier');
+        return $this->typePieceEnseignant?->libelle
+            ?? ($this->libelle ?: ($this->document?->nom_original ?? 'Pièce du dossier'));
+    }
+
+    /**
+     * Pièce ajoutée librement (libellé + fichier) plutôt que case prévue par
+     * un type de pièce : toujours remplie (créée avec son fichier), et
+     * supprimée entièrement quand on retire son fichier — elle ne laisse
+     * jamais de case vide qui rendrait le dossier « incomplet ».
+     */
+    public function estPieceLibre(): bool
+    {
+        return $this->type_piece_enseignant_id === null && $this->libelle !== null;
     }
 }

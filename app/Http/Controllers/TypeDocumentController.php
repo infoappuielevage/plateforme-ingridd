@@ -33,7 +33,7 @@ class TypeDocumentController extends Controller
         $corbeille = $request->boolean('corbeille');
 
         $types = $this->requeteListe($request, $corbeille)
-            ->paginate(8)
+            ->paginate(\App\Support\ParPage::valeur(8))
             ->withQueryString();
 
         // [clé, direction] résolus SANS requête (voir ListeTriable) pour que

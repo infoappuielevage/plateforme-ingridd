@@ -57,7 +57,7 @@ class VisaPubliciteController extends Controller
 
         $this->appliquerTri($visas, $this->colonnesTriables(), [$triActuel, $directionActuelle]);
 
-        $visas = $visas->paginate(10)->withQueryString();
+        $visas = $visas->paginate(\App\Support\ParPage::valeur(10))->withQueryString();
 
         return view('gestion.visas-publicite.index', [
             'visas' => $visas,

@@ -51,7 +51,7 @@ class SessionReleveController extends Controller
     {
         $corbeille = $request->boolean('corbeille');
 
-        $sessions = $this->requeteListe($request, $corbeille)->paginate(8)->withQueryString();
+        $sessions = $this->requeteListe($request, $corbeille)->paginate(\App\Support\ParPage::valeur(8))->withQueryString();
 
         // [clé, direction] résolus SANS requête (voir ListeTriable) pour que
         // la vue marque la colonne active dans l'en-tête — même principe que

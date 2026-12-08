@@ -224,11 +224,7 @@
         </table>
     </div>
 
-    @if ($sorties->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $sorties->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$sorties" />
 </div>
 @endsection
 

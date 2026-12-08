@@ -38,7 +38,7 @@ class NotificationController extends Controller
         return view('gestion.notifications.index', [
             // paginate(8) plutôt que get() : demande explicite du client
             // (voir le commentaire équivalent dans UserController::index()).
-            'notifications' => Auth::user()->notifications()->paginate(8),
+            'notifications' => Auth::user()->notifications()->paginate(\App\Support\ParPage::valeur(8))->withQueryString(),
         ]);
     }
 

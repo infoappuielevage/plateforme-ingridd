@@ -59,7 +59,7 @@ class UserController extends Controller
         // accessible par numéro de page — voir App\Providers\AppServiceProvider
         // ::boot(), qui configure le rendu Bootstrap 5 des liens de pagination).
         return view('gestion.utilisateurs.index', [
-            'utilisateurs' => $requete->paginate(8)->withQueryString(),
+            'utilisateurs' => $requete->paginate(\App\Support\ParPage::valeur(8))->withQueryString(),
             'roles' => Role::query()->orderBy('name')->pluck('name', 'slug'),
             'triActuel' => $triResolu[0],
             'directionActuelle' => $triResolu[1],
@@ -101,11 +101,26 @@ class UserController extends Controller
         abort_unless(Auth::user()?->role === User::ROLE_ADMIN, 403);
 
         $donnees = $this->valider($request, null);
-        $donnees['password'] = Hash::make($donnees['password']);
+        $inviter = $request->boolean('envoyer_invitation');
 
-        User::create($donnees);
+        // Invitation (08/12/2026) : sans mot de passe saisi, le compte reçoit
+        // un mot de passe aléatoire inutilisable et l'utilisateur choisit le
+        // sien via le lien reçu par e-mail.
+        $donnees['password'] = Hash::make(filled($donnees['password'] ?? null) ? $donnees['password'] : \Illuminate\Support\Str::password(40));
+        unset($donnees['envoyer_invitation']);
 
-        return redirect()->route('gestion.utilisateurs.index')->with('succes', 'Utilisateur ajouté.');
+        $utilisateur = User::create($donnees);
+
+        if (! $inviter) {
+            return redirect()->route('gestion.utilisateurs.index')->with('succes', 'Utilisateur ajouté.');
+        }
+
+        $erreur = \App\Support\LienMotDePasse::envoyer($utilisateur->email);
+        $utilisateur->notify(new \App\Notifications\CompteCreeNotification);
+
+        return $erreur === null
+            ? redirect()->route('gestion.utilisateurs.index')->with('succes', "Utilisateur ajouté. Un e-mail a été envoyé à {$utilisateur->email} pour qu'il choisisse son mot de passe.")
+            : redirect()->route('gestion.utilisateurs.index')->with('avertissement', 'Utilisateur ajouté, mais '.$erreur);
     }
 
     public function edit(User $utilisateur): View
@@ -259,7 +274,11 @@ class UserController extends Controller
     {
         abort_unless(Auth::user()?->role === User::ROLE_ADMIN, 403);
 
-        BrokerMotDePasse::sendResetLink(['email' => $utilisateur->email]);
+        $erreur = \App\Support\LienMotDePasse::envoyer($utilisateur->email);
+
+        if ($erreur !== null) {
+            return redirect()->route('gestion.utilisateurs.index')->withErrors(['email' => 'Lien non envoyé : '.$erreur]);
+        }
 
         AuditLog::create([
             'user_id' => Auth::id(),
@@ -293,7 +312,9 @@ class UserController extends Controller
             // qu'une seconde règle divergente ('min:8' seul) qui laissait un
             // admin créer un compte "aaaaaaaa" pour un autre utilisateur,
             // moins protégé que son propre changement de mot de passe.
-            'password' => [$utilisateur ? 'nullable' : 'required', 'string', Password::default()],
+            // Création : mot de passe facultatif si une invitation par
+            // e-mail est envoyée (l'utilisateur le choisit lui-même).
+            'password' => [$utilisateur || $request->boolean('envoyer_invitation') ? 'nullable' : 'required', 'string', Password::default()],
         ]);
 
         return $donnees;

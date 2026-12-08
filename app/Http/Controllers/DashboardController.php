@@ -226,6 +226,7 @@ class DashboardController extends Controller
             // ci-dessous se vident déjà naturellement, sans condition
             // supplémentaire à dupliquer ici.
             'apercuPlateforme' => $this->apercuPlateforme(),
+            'suiviEtudiants' => $this->suiviEtudiants(),
             'alertesActions' => $this->alertesActions($peutVoirDocuments, $typeDiplomeAttestationIds, $derniereSauvegarde, $espaceDisque),
             'raccourcisRapides' => $this->raccourcisRapides(),
         ]);
@@ -464,6 +465,38 @@ class DashboardController extends Controller
      *
      * @return array<int, array{label: string, valeur: int, description: ?string, icone: string}>
      */
+    /**
+     * Encadré « Suivi des étudiants » (07/12/2026) — quelques chiffres clés
+     * de l'écran Statistiques des étudiants, avec un lien vers lui. Masqué
+     * sans droit de vue sur les dossiers étudiants ou sans aucun dossier.
+     *
+     * @return array<string, mixed>|null
+     */
+    protected function suiviEtudiants(): ?array
+    {
+        if (! ResourceAccess::can('etudiants', 'view')) {
+            return null;
+        }
+
+        $total = Etudiant::query()->count();
+        if ($total === 0) {
+            return null;
+        }
+
+        $parcours = \App\Models\EtudiantParcours::query()->whereHas('etudiant')
+            ->selectRaw('statut, count(*) as total')->groupBy('statut')->pluck('total', 'statut');
+        $diplomes = Etudiant::query()->whereHas('parcours', fn ($q) => $q->where('statut', \App\Models\EtudiantParcours::STATUT_ACHEVE))->count();
+        $enEmploi = Etudiant::query()->whereIn('situation_actuelle', ['emploi', 'entrepreneur'])->count();
+        $connue = Etudiant::query()->whereIn('situation_actuelle', ['emploi', 'entrepreneur', 'recherche'])->count();
+
+        return [
+            ['valeur' => number_format($total, 0, ',', ' '), 'libelle' => 'étudiants', 'detail' => 'dossiers enregistrés', 'icone' => 'bi-people', 'couleur' => 'primary'],
+            ['valeur' => number_format($diplomes, 0, ',', ' '), 'libelle' => 'diplômés', 'detail' => 'au moins un diplôme achevé', 'icone' => 'bi-mortarboard', 'couleur' => 'success'],
+            ['valeur' => number_format((int) ($parcours[\App\Models\EtudiantParcours::STATUT_EN_COURS] ?? 0), 0, ',', ' '), 'libelle' => 'parcours en cours', 'detail' => 'dont en attente de soutenance', 'icone' => 'bi-hourglass-split', 'couleur' => 'info'],
+            ['valeur' => $connue > 0 ? round($enEmploi * 100 / $connue).' %' : '—', 'libelle' => 'en emploi', 'detail' => $connue > 0 ? $enEmploi.' sur '.$connue.' situations connues' : 'aucune situation renseignée', 'icone' => 'bi-briefcase', 'couleur' => 'warning'],
+        ];
+    }
+
     protected function apercuPlateforme(): array
     {
         $cartes = [];
@@ -474,6 +507,7 @@ class DashboardController extends Controller
                 'valeur' => Etudiant::query()->count(),
                 'description' => 'Dossiers étudiants enregistrés',
                 'icone' => ResourceAccess::ICONES['etudiants'],
+                'lien' => route('gestion.etudiants.index'),
             ];
         }
 

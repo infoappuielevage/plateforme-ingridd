@@ -30,10 +30,12 @@ class DossierRhValideNotification extends Notification
     /** @return array<string, mixed> */
     public function toArray(object $notifiable): array
     {
-        $type = $this->dossier instanceof Personnel ? 'personnel' : 'enseignant';
-        $url = $type === 'personnel'
-            ? route('gestion.mon-dossier-personnel.show')
-            : route('portail.tableau-de-bord');
+        // Corrigé le 07/12/2026 : les routes "Mon dossier" et "portail"
+        // n'existent plus (même cas que DossierRhIncompletNotification) —
+        // route() levait une erreur et la validation d'un dossier dont
+        // l'agent a un compte échouait. Lien vers le tableau de bord,
+        // accessible à tout compte connecté.
+        $url = route('gestion.dashboard');
 
         return [
             'titre' => 'Dossier validé',

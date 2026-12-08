@@ -63,7 +63,7 @@ class OstController extends Controller
 
         $this->appliquerTri($lignes, $this->colonnesTriables(), [$triActuel, $directionActuelle]);
 
-        $lignes = $lignes->paginate(10)->withQueryString();
+        $lignes = $lignes->paginate(\App\Support\ParPage::valeur(10))->withQueryString();
 
         return view('gestion.ost.index', [
             'lignes' => $lignes,

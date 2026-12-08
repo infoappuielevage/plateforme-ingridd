@@ -68,7 +68,7 @@ class AuditLogController extends Controller
             });
         $this->appliquerTri($requete, $colonnesTriables, $triResolu);
 
-        $entrees = $requete->paginate(8)->withQueryString();
+        $entrees = $requete->paginate(\App\Support\ParPage::valeur(8))->withQueryString();
 
         $donnees = [
             'entrees' => $entrees,

@@ -32,7 +32,7 @@ class TypePieceEnseignantController extends Controller
         $requete = TypePieceEnseignant::query()->when($corbeille, fn ($q) => $q->onlyTrashed());
         $this->appliquerTri($requete, $colonnesTriables, $triResolu);
 
-        $types = $requete->paginate(8)->withQueryString();
+        $types = $requete->paginate(\App\Support\ParPage::valeur(8))->withQueryString();
 
         return view('gestion.types-pieces-enseignant.index', [
             'types' => $types,

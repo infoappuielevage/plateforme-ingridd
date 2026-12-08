@@ -9,6 +9,7 @@ use App\Models\Document;
 use App\Models\Etudiant;
 use App\Models\EtudiantFichier;
 use App\Models\EtudiantInscription;
+use App\Models\EtudiantParcours;
 use App\Models\Filiere;
 use App\Models\Niveau;
 use App\Models\Parametre;
@@ -76,7 +77,28 @@ class EtudiantController extends Controller
     {
         $corbeille = $request->boolean('corbeille');
 
-        $etudiants = $this->requeteListe($request, $corbeille)->paginate(8)->withQueryString();
+        // Nombre de lignes par page au choix (25 par défaut, voir la liste).
+        $parPage = in_array($request->integer('par_page'), [10, 25, 50, 100], true) ? $request->integer('par_page') : 25;
+        $etudiants = $this->requeteListe($request, $corbeille)->paginate($parPage)->withQueryString();
+
+        // Chiffres affichés au-dessus de la liste (sur TOUS les dossiers
+        // actifs, sans les filtres) — chacun est aussi un filtre en un clic.
+        $chiffres = $corbeille ? null : [
+            'total' => Etudiant::query()->count(),
+            'en_cours' => Etudiant::query()->whereHas('parcours', fn ($q) => $q->where('statut', EtudiantParcours::STATUT_EN_COURS))->count(),
+            'diplomes' => Etudiant::query()->whereHas('parcours', fn ($q) => $q->where('statut', EtudiantParcours::STATUT_ACHEVE))->count(),
+            'emploi' => Etudiant::query()->whereIn('situation_actuelle', ['emploi', 'entrepreneur'])->count(),
+            'recherche' => Etudiant::query()->where('situation_actuelle', 'recherche')->count(),
+        ];
+
+        // Nombre de dossiers à compléter, par information manquante — chaque
+        // nombre est un filtre en un clic (« dossiers à vérifier »).
+        $aCompleter = $corbeille ? [] : collect(self::A_COMPLETER)->map(function ($libelle, $cle) {
+            $q = Etudiant::query();
+            $this->filtreACompleter($q, $cle);
+
+            return ['libelle' => $libelle, 'nombre' => $q->count()];
+        })->filter(fn ($l) => $l['nombre'] > 0)->all();
 
         // [clé, direction] résolus SANS requête (voir ListeTriable) pour que
         // la vue marque la colonne active dans l'en-tête.
@@ -94,6 +116,10 @@ class EtudiantController extends Controller
             'filieres' => Filiere::query()->where('actif', true)->orderBy('ordre')->get(),
             'triActuel' => $triActuel,
             'directionActuelle' => $directionActuelle,
+            'chiffres' => $chiffres,
+            'parPage' => $parPage,
+            'aCompleter' => $aCompleter,
+            'anneesEntree' => Etudiant::query()->whereNotNull('annee_entree')->distinct()->orderByDesc('annee_entree')->pluck('annee_entree'),
         ]);
     }
 
@@ -107,7 +133,13 @@ class EtudiantController extends Controller
     {
         $corbeille = $request->boolean('corbeille');
 
-        $etudiants = $this->requeteListe($request, $corbeille)->get();
+        return $this->exporterEtudiants($this->requeteListe($request, $corbeille)->get());
+    }
+
+    /** Fichier Excel d'une liste d'étudiants (liste filtrée ou sélection). */
+    protected function exporterEtudiants(\Illuminate\Support\Collection $etudiants): StreamedResponse
+    {
+        $etudiants->loadMissing('parcours.filiere');
 
         $lignes = $etudiants->map(function (Etudiant $etudiant) {
             $inscription = $etudiant->inscriptionActuelle();
@@ -116,18 +148,82 @@ class EtudiantController extends Controller
                 $etudiant->matricule,
                 $etudiant->nom,
                 $etudiant->prenoms,
+                $etudiant->sexe,
+                $etudiant->telephone,
+                $etudiant->email,
+                $etudiant->annee_entree,
+                $etudiant->parcours->map(fn ($p) => $p->libelle().' ('.$p->statutLibelle().')')->implode(' ; '),
+                $etudiant->situationLibelle(),
+                $etudiant->employeur_actuel,
                 $inscription?->anneeAcademique?->libelle,
                 $inscription?->niveau?->libelle,
                 $inscription?->filiere?->libelle,
-                $etudiant->fichiers->whereNotNull('document_id')->count(),
+                $etudiant->fichiers->whereNotNull('document_id')->count().'/'.$etudiant->fichiers->count(),
             ];
         });
 
         return FichiersExcel::exporter(
             'etudiants-'.now()->format('Y-m-d').'.xlsx',
-            ['Matricule', 'Nom', 'Prénoms', 'Année académique (actuelle)', 'Niveau (actuel)', 'Filière (actuelle)', 'Pièces déposées'],
+            ['Matricule', 'Nom', 'Prénoms', 'Sexe', 'Téléphone', 'E-mail', "Année d'entrée", 'Parcours', 'Situation actuelle', 'Employeur',
+                'Année académique (actuelle)', 'Niveau (actuel)', 'Filière (actuelle)', 'Pièces déposées'],
             $lignes
         );
+    }
+
+    /**
+     * Actions sur une sélection (liste revue le 08/12/2026) — les dossiers
+     * cochés, ou TOUS ceux du filtre en cours (« tout_le_filtre » : les
+     * paramètres de filtre sont repris de l'adresse du formulaire) :
+     *  - exporter : fichier Excel de la sélection (droit de vue) ;
+     *  - situation : changer la situation actuelle (droit de modification) ;
+     *  - corbeille : mettre à la corbeille (droit de suppression).
+     */
+    public function actionGroupee(Request $request): RedirectResponse|StreamedResponse
+    {
+        abort_unless(ResourceAccess::can('etudiants', 'view'), 403);
+
+        $donnees = $request->validate([
+            'action' => ['required', Rule::in(['exporter', 'situation', 'corbeille'])],
+            'tout_le_filtre' => ['nullable', 'boolean'],
+            'etudiants' => ['required_without:tout_le_filtre', 'array'],
+            'etudiants.*' => ['integer'],
+            'nouvelle_situation' => ['required_if:action,situation', 'nullable', Rule::in(array_keys(Etudiant::SITUATIONS))],
+        ], [
+            'etudiants.required_without' => 'Cochez au moins un dossier.',
+            'nouvelle_situation.required_if' => 'Choisissez la nouvelle situation.',
+        ]);
+
+        $requete = $request->boolean('tout_le_filtre')
+            ? $this->requeteListe($request, false)
+            : Etudiant::query()->with(['inscriptions.anneeAcademique', 'inscriptions.niveau', 'inscriptions.filiere', 'fichiers', 'parcours.filiere'])->whereIn('id', $donnees['etudiants'] ?? [])->orderBy('nom')->orderBy('prenoms');
+        $etudiants = $requete->get();
+
+        if ($etudiants->isEmpty()) {
+            return back()->withErrors(['etudiants' => 'Aucun dossier ne correspond à la sélection.']);
+        }
+
+        if ($donnees['action'] === 'exporter') {
+            return $this->exporterEtudiants($etudiants);
+        }
+
+        if ($donnees['action'] === 'situation') {
+            abort_unless(ResourceAccess::can('etudiants', 'edit'), 403);
+
+            foreach ($etudiants as $etudiant) {
+                $etudiant->update(['situation_actuelle' => $donnees['nouvelle_situation'], 'situation_mise_a_jour_le' => now()->toDateString()]);
+            }
+
+            return back()->with('succes', $etudiants->count().' dossier(s) : situation mise à « '.Etudiant::SITUATIONS[$donnees['nouvelle_situation']].' ».');
+        }
+
+        abort_unless(ResourceAccess::can('etudiants', 'delete'), 403);
+
+        foreach ($etudiants as $etudiant) {
+            $etudiant->delete();
+            $this->mettreFichiersALaCorbeille($etudiant);
+        }
+
+        return back()->with('succes', $etudiants->count().' dossier(s) étudiant mis à la corbeille.');
     }
 
     /** Formulaire d'import — se contente d'afficher la page, voir import() pour le traitement. */
@@ -172,7 +268,17 @@ class EtudiantController extends Controller
             'fichier' => ['required', 'file', \App\Rules\FichierAutorise::pourExtensions(['xlsx', 'xls', 'xlsm', 'ods'])],
         ]);
 
-        $lignes = FichiersExcel::lireLignes($donnees['fichier']->getRealPath());
+        // Colonnes retrouvées par leur nom (dans n'importe quel ordre, même
+        // avec des colonnes en plus), sinon par position — voir
+        // FichiersExcel::lireLignes() (rendu tolérant le 07/12/2026).
+        $lignes = FichiersExcel::lireLignes($donnees['fichier']->getRealPath(), [
+            ['Matricule', 'Matricules', 'Mle', 'N° matricule'],
+            ['Nom', 'Noms', 'Nom de famille'],
+            ['Prénoms', 'Prénom', 'Prenoms'],
+            ['Année académique', 'Annee academique', 'Année', 'Année universitaire'],
+            ['Niveau', 'Niveau (code)', 'Classe'],
+            ['Filière', 'Filière (code)', 'Filiere', 'Cursus'],
+        ]);
 
         $crees = 0;
         $misAJour = 0;
@@ -267,6 +373,28 @@ class EtudiantController extends Controller
     }
 
     /** @return \Illuminate\Database\Eloquent\Builder<Etudiant> */
+    /** Filtre « Données à compléter » : dossiers auxquels il manque une information utile au suivi. */
+    public const A_COMPLETER = [
+        'sexe' => 'Sexe non renseigné',
+        'telephone' => 'Sans téléphone',
+        'entree' => "Sans année d'entrée",
+        'parcours' => 'Sans aucun parcours',
+        'situation' => 'Situation actuelle non renseignée',
+        'pieces' => 'Pièces manquantes',
+    ];
+
+    protected function filtreACompleter(\Illuminate\Database\Eloquent\Builder $q, string $cle): void
+    {
+        match ($cle) {
+            'sexe' => $q->whereNull('sexe'),
+            'telephone' => $q->where(fn ($q2) => $q2->whereNull('telephone')->orWhere('telephone', '')),
+            'entree' => $q->whereNull('annee_entree'),
+            'parcours' => $q->whereDoesntHave('parcours'),
+            'situation' => $q->whereNull('situation_actuelle'),
+            'pieces' => $q->whereHas('fichiers', fn ($q2) => $q2->whereNull('document_id')),
+        };
+    }
+
     protected function requeteListe(Request $request, bool $corbeille): \Illuminate\Database\Eloquent\Builder
     {
         // BUG CORRIGÉ ICI : le `return` était posé sur cette ligne (juste
@@ -276,7 +404,7 @@ class EtudiantController extends Controller
         // sur les en-têtes de colonnes. Même pattern que les contrôleurs
         // voisins (PvSoutenanceController, SessionDeliberationController...).
         $query = Etudiant::query()
-            ->with(['inscriptions.anneeAcademique', 'inscriptions.niveau', 'inscriptions.filiere', 'fichiers'])
+            ->with(['inscriptions.anneeAcademique', 'inscriptions.niveau', 'inscriptions.filiere', 'fichiers', 'parcours.filiere'])
             ->when($corbeille, fn ($q) => $q->onlyTrashed())
             ->when($request->filled('annee_academique_id'), function ($q) use ($request) {
                 $q->whereHas('inscriptions', fn ($q2) => $q2->where('annee_academique_id', $request->integer('annee_academique_id')));
@@ -294,11 +422,37 @@ class EtudiantController extends Controller
                 });
             })
             ->when($request->filled('filiere_id'), function ($q) use ($request) {
-                $q->whereHas('inscriptions', function ($q2) use ($request) {
-                    $q2->where('filiere_id', $request->integer('filiere_id'))
-                        ->when($request->filled('annee_academique_id'), fn ($q3) => $q3->where('annee_academique_id', $request->integer('annee_academique_id')));
+                // Filière d'une inscription OU d'un parcours (suivi des
+                // étudiants, 07/12/2026 : les dossiers historiques n'ont que
+                // des parcours, pas d'inscription annuelle).
+                $q->where(function ($q1) use ($request) {
+                    $q1->whereHas('inscriptions', function ($q2) use ($request) {
+                        $q2->where('filiere_id', $request->integer('filiere_id'))
+                            ->when($request->filled('annee_academique_id'), fn ($q3) => $q3->where('annee_academique_id', $request->integer('annee_academique_id')));
+                    })->when(! $request->filled('annee_academique_id'), fn ($q4) => $q4->orWhereHas('parcours', fn ($q5) => $q5->where('filiere_id', $request->integer('filiere_id'))));
                 });
             })
+            // Suivi des étudiants (07/12/2026) : diplôme préparé, statut du
+            // parcours (les deux sur le MÊME parcours quand ils sont combinés),
+            // situation actuelle.
+            ->when($request->filled('diplome') || $request->filled('statut_parcours'), function ($q) use ($request) {
+                $q->whereHas('parcours', function ($q2) use ($request) {
+                    $q2->when($request->filled('diplome'), fn ($q3) => $q3->where('diplome', $request->string('diplome')))
+                        ->when($request->filled('statut_parcours'), fn ($q3) => $q3->where('statut', $request->string('statut_parcours')));
+                });
+            })
+            ->when($request->filled('situation'), function ($q) use ($request) {
+                $request->input('situation') === 'emploi'
+                    ? $q->whereIn('situation_actuelle', ['emploi', 'entrepreneur'])
+                    : $q->where('situation_actuelle', $request->string('situation'));
+            })
+            // Liste revue le 08/12/2026 : sexe, année d'entrée, et « données à
+            // compléter » (dossiers à vérifier, voir A_COMPLETER).
+            ->when(in_array($request->input('sexe'), ['M', 'F', 'inconnu'], true), function ($q) use ($request) {
+                $request->input('sexe') === 'inconnu' ? $q->whereNull('sexe') : $q->where('sexe', $request->input('sexe'));
+            })
+            ->when($request->filled('annee_entree'), fn ($q) => $q->where('annee_entree', $request->integer('annee_entree')))
+            ->when(array_key_exists((string) $request->input('a_completer'), self::A_COMPLETER), fn ($q) => $this->filtreACompleter($q, $request->input('a_completer')))
             ->when($request->filled('recherche'), function ($q) use ($request) {
                 $terme = $request->string('recherche');
                 $q->where(function ($q2) use ($terme) {
@@ -377,7 +531,7 @@ class EtudiantController extends Controller
             $this->messagesInscription()
         );
         $donneesInscription = array_intersect_key($donnees, array_flip(['annee_academique_id', 'niveau_id', 'filiere_id']));
-        $donnees = array_intersect_key($donnees, array_flip(['matricule', 'nom', 'prenoms']));
+        $donnees = $this->avecDateSituation(array_intersect_key($donnees, $this->reglesIdentite()));
         $donnees['created_by'] = Auth::id();
 
         $etudiant = DB::transaction(function () use ($donnees, $donneesInscription) {
@@ -389,6 +543,10 @@ class EtudiantController extends Controller
 
             return $etudiant;
         });
+
+        // Suivi des étudiants (07/12/2026) : rattache tout de suite ses PV
+        // et attestations déjà saisis, quand la correspondance est certaine.
+        \App\Support\Etudiants\Rattachement::pourEtudiant($etudiant);
 
         return redirect()
             ->route('gestion.etudiants.show', $etudiant)
@@ -426,7 +584,26 @@ class EtudiantController extends Controller
 
         $parametres = Parametre::actuel();
 
+        // Suivi des étudiants (07/12/2026) — parcours, stages, PV et
+        // attestations rattachés, et correspondances possibles (même nom de
+        // famille, pas encore rattachées) à confirmer à la main.
+        $etudiant->load([
+            'parcours' => fn ($q) => $q->orderByDesc('annee_debut')->orderByDesc('id'),
+            'parcours.filiere', 'parcours.pvSoutenance',
+            'stages' => fn ($q) => $q->orderByDesc('date_debut')->orderByDesc('id'),
+            'stages.parcours.filiere',
+            'pvSoutenances', 'attestations.sousTypeDocument',
+        ]);
+        $nomFamille = trim((string) $etudiant->nom);
+
         return view('gestion.etudiants.show', [
+            'pvPossibles' => $nomFamille === '' ? collect() : \App\Models\PvSoutenance::query()
+                ->whereNull('etudiant_id')->where('nom', 'like', $nomFamille)
+                ->orderByDesc('date_soutenance')->limit(20)->get(),
+            'attestationsPossibles' => $nomFamille === '' ? collect() : \App\Models\Attestation::query()
+                ->whereNull('etudiant_id')->where('nom_titulaire', 'like', '%'.$nomFamille.'%')
+                ->orderByDesc('date_delivrance')->limit(20)->get(),
+            'filieresToutes' => Filiere::query()->orderBy('ordre')->get(),
             'etudiant' => $etudiant,
             'inscriptions' => $inscriptions,
             'piecesIdentite' => $piecesIdentite,
@@ -537,6 +714,9 @@ class EtudiantController extends Controller
         $etudiant->load([
             'inscriptions.anneeAcademique', 'inscriptions.niveau', 'inscriptions.filiere',
             'fichiers.document', 'fichiers.typePieceEtudiant',
+            // Fiche revue le 08/12/2026 : parcours, stages, soutenances et attestations.
+            'parcours' => fn ($q) => $q->orderBy('annee_debut')->orderBy('id'),
+            'parcours.filiere', 'parcours.pvSoutenance', 'stages', 'pvSoutenances', 'attestations.sousTypeDocument',
         ]);
 
         $inscriptions = $etudiant->inscriptions->sortByDesc(fn (EtudiantInscription $i) => $i->anneeAcademique?->libelle);
@@ -618,7 +798,7 @@ class EtudiantController extends Controller
     {
         abort_unless(ResourceAccess::can('etudiants', 'edit'), 403);
 
-        $etudiant->update($this->validerIdentite($request, $etudiant));
+        $etudiant->update($this->avecDateSituation($this->validerIdentite($request, $etudiant), $etudiant));
 
         return redirect()
             ->route('gestion.etudiants.show', $etudiant)
@@ -948,7 +1128,7 @@ class EtudiantController extends Controller
      * gérés séparément par creerCasesInscription() ci-dessous, une par
      * inscription plutôt qu'une par étudiant.
      */
-    protected function creerCasesIdentite(Etudiant $etudiant): void
+    public function creerCasesIdentite(Etudiant $etudiant): void
     {
         $numero = (int) EtudiantFichier::query()->where('etudiant_id', $etudiant->id)->max('numero');
 
@@ -1025,7 +1205,44 @@ class EtudiantController extends Controller
             'matricule' => ['required', 'string', 'max:50', Rule::unique('etudiants', 'matricule')->ignore($etudiant?->id)],
             'nom' => ['required', 'string', 'max:150'],
             'prenoms' => ['required', 'string', 'max:150'],
+            // Suivi des étudiants (07/12/2026) — tous facultatifs.
+            'sexe' => ['nullable', Rule::in(array_keys(Etudiant::SEXES))],
+            'date_naissance' => ['nullable', 'date', 'before:today'],
+            'lieu_naissance' => ['nullable', 'string', 'max:150'],
+            'nationalite' => ['nullable', 'string', 'max:100'],
+            'telephone' => ['nullable', 'string', 'max:50'],
+            'telephone_secondaire' => ['nullable', 'string', 'max:50'],
+            'email' => ['nullable', 'email', 'max:150'],
+            'matricule_bibliotheque' => ['nullable', 'string', 'max:50'],
+            'annee_entree' => ['nullable', 'integer', 'between:1980,2100'],
+            'statut_entree' => ['nullable', Rule::in(array_keys(Etudiant::STATUTS_ENTREE))],
+            'situation_actuelle' => ['nullable', Rule::in(array_keys(Etudiant::SITUATIONS))],
+            'employeur_actuel' => ['nullable', 'string', 'max:150'],
+            'situation_mise_a_jour_le' => ['nullable', 'date'],
         ];
+    }
+
+    /**
+     * Date de mise à jour du devenir : quand la situation ou l'employeur
+     * change et que la date n'a pas été saisie, on met celle du jour (le
+     * suivi de l'insertion n'a de sens qu'avec une date).
+     *
+     * @param  array<string, mixed>  $donnees
+     * @return array<string, mixed>
+     */
+    protected function avecDateSituation(array $donnees, ?Etudiant $etudiant = null): array
+    {
+        $change = ($donnees['situation_actuelle'] ?? null) !== $etudiant?->situation_actuelle
+            || ($donnees['employeur_actuel'] ?? null) !== $etudiant?->employeur_actuel;
+        $dateInchangee = $etudiant === null
+            ? empty($donnees['situation_mise_a_jour_le'])
+            : ($donnees['situation_mise_a_jour_le'] ?? null) === $etudiant->situation_mise_a_jour_le?->format('Y-m-d');
+
+        if ($change && $dateInchangee && (! empty($donnees['situation_actuelle']) || ! empty($donnees['employeur_actuel']))) {
+            $donnees['situation_mise_a_jour_le'] = now()->toDateString();
+        }
+
+        return $donnees;
     }
 
     /**

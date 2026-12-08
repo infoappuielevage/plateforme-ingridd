@@ -235,11 +235,7 @@
         </table>
     </div>
 
-    @if ($lignes->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $lignes->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$lignes" />
 </div>
 @endsection
 

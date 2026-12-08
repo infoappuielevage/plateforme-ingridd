@@ -149,7 +149,7 @@ class ReferentielController extends Controller
         $triResolu = $this->resoudreTri($request, $colonnesTriables, $definition['tri'][0], $definition['tri'][1]);
 
         $items = $this->requeteListe($request, $definition, $corbeille, $colonnesTriables, $triResolu)
-            ->paginate(8)
+            ->paginate(\App\Support\ParPage::valeur(8))
             ->withQueryString();
 
         return view('gestion.referentiels.index', [
@@ -629,7 +629,11 @@ class ReferentielController extends Controller
             'fichier' => ['required', 'file', \App\Rules\FichierAutorise::pourExtensions(['xlsx', 'xls', 'xlsm', 'ods'])],
         ]);
 
-        $lignes = FichiersExcel::lireLignes($donnees['fichier']->getRealPath());
+        // Colonnes retrouvées par leur nom (ordre libre), sinon par position
+        // — voir FichiersExcel::lireLignes() (rendu tolérant le 07/12/2026).
+        $lignes = FichiersExcel::lireLignes($donnees['fichier']->getRealPath(), $definition['a_code']
+            ? [['Code'], ['Libellé', 'Libelle', 'Intitulé'], ['Ordre'], ['Actif']]
+            : [['Libellé', 'Libelle', 'Intitulé'], ['Actif']]);
 
         $crees = 0;
         $misAJour = 0;

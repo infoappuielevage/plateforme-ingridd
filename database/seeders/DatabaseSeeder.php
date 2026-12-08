@@ -49,6 +49,9 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         $this->call([
+            // Valeurs RÉELLES d'INGRIDD en premier (08/12/2026) : les
+            // seeders suivants trouvent alors ces lignes déjà en place.
+            ReferentielsIngriddSeeder::class,
             RoleSeeder::class,
             TypeDocumentSeeder::class,
             GradeSeeder::class,
@@ -64,15 +67,22 @@ class DatabaseSeeder extends Seeder
             ChampSupplementaireSoutenanceSeeder::class,
         ]);
 
-        // Compte administrateur de démarrage — à changer immédiatement en
-        // production (voir README.md).
-        User::query()->updateOrCreate(
-            ['email' => 'admin@ingridd.local'],
-            [
+        // Compte administrateur de démarrage — créé SEULEMENT s'il n'existe
+        // encore aucun administrateur, avec un mot de passe ALÉATOIRE affiché
+        // une seule fois (08/12/2026). Auparavant : mot de passe « password »
+        // remis à chaque `db:seed`, y compris sur une base en service.
+        if (! User::query()->where('role', User::ROLE_ADMIN)->exists()) {
+            $motDePasse = \Illuminate\Support\Str::password(16, symbols: false);
+
+            User::query()->create([
                 'name' => 'Administrateur',
-                'password' => bcrypt('password'),
+                'email' => 'admin@ingridd.local',
+                'password' => bcrypt($motDePasse),
                 'role' => User::ROLE_ADMIN,
-            ]
-        );
+            ]);
+
+            $this->command?->warn('Compte administrateur créé : admin@ingridd.local / '.$motDePasse);
+            $this->command?->warn('Notez ce mot de passe maintenant (il ne sera plus affiché) et changez-le après la première connexion.');
+        }
     }
 }

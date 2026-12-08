@@ -188,11 +188,7 @@
         </table>
     </div>
 
-    @if ($champs->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $champs->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$champs" />
 </div>
 @endsection
 

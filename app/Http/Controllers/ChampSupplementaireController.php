@@ -45,7 +45,7 @@ class ChampSupplementaireController extends Controller
         $requete = ChampSupplementaire::query()->when($corbeille, fn ($q) => $q->onlyTrashed());
         $this->appliquerTri($requete, $colonnesTriables, $triResolu);
 
-        $champs = $requete->paginate(8)->withQueryString();
+        $champs = $requete->paginate(\App\Support\ParPage::valeur(8))->withQueryString();
 
         return view('gestion.champs-supplementaires.index', [
             'champs' => $champs,

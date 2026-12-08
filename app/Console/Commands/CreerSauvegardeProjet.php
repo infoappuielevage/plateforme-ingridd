@@ -70,6 +70,9 @@ class CreerSauvegardeProjet extends Command
         'storage/app/documents',
         'storage/app/sauvegardes',
         'storage/app/sauvegardes-tmp',
+        // Fichiers d'import en attente d'aperçu (données d'étudiants) : temporaires.
+        'storage/app/imports',
+        'storage/app/private/imports',
         'bootstrap/cache',
     ];
 

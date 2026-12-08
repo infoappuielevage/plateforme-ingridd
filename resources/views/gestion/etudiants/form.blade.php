@@ -10,7 +10,11 @@
     </a>
 </div>
 
-@php $v = fn (string $champ, $defaut = null) => old($champ, $etudiant->{$champ} ?? $defaut); @endphp
+@php
+    $v = fn (string $champ, $defaut = null) => old($champ, $etudiant->{$champ} ?? $defaut);
+    // Champs date (suivi des étudiants, 07/12/2026) : format attendu par <input type="date">.
+    $d = fn (string $champ) => old($champ, $etudiant?->{$champ}?->format('Y-m-d'));
+@endphp
 
 <form method="POST"
       action="{{ $etudiant ? route('gestion.etudiants.update', $etudiant->id) : route('gestion.etudiants.store') }}"
@@ -34,6 +38,84 @@
                 <div class="col-md-4">
                     <label class="form-label">Prénoms <span class="text-danger">*</span></label>
                     <input type="text" name="prenoms" class="form-control" maxlength="150" value="{{ $v('prenoms') }}" required>
+                </div>
+                {{-- Suivi des étudiants (07/12/2026) — champs facultatifs. --}}
+                <div class="col-md-4">
+                    <label class="form-label">Sexe</label>
+                    <select name="sexe" class="form-select">
+                        <option value="">—</option>
+                        @foreach (\App\Models\Etudiant::SEXES as $cle => $libelle)
+                            <option value="{{ $cle }}" @selected($v('sexe') === $cle)>{{ $libelle }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Date de naissance</label>
+                    <input type="date" name="date_naissance" class="form-control" value="{{ $d('date_naissance') }}">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Lieu de naissance</label>
+                    <input type="text" name="lieu_naissance" class="form-control" maxlength="150" value="{{ $v('lieu_naissance') }}">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Nationalité</label>
+                    <input type="text" name="nationalite" class="form-control" maxlength="100" value="{{ $v('nationalite') }}" placeholder="ex. Burkinabè">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Téléphone</label>
+                    <input type="text" name="telephone" class="form-control" maxlength="50" value="{{ $v('telephone') }}">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Autre téléphone</label>
+                    <input type="text" name="telephone_secondaire" class="form-control" maxlength="50" value="{{ $v('telephone_secondaire') }}">
+                </div>
+                <div class="col-md-8">
+                    <label class="form-label">E-mail</label>
+                    <input type="email" name="email" class="form-control" maxlength="150" value="{{ $v('email') }}">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">N° de lecteur (bibliothèque)</label>
+                    <input type="text" name="matricule_bibliotheque" class="form-control" maxlength="50" value="{{ $v('matricule_bibliotheque') }}">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-3">
+        <div class="card-header bg-transparent"><i class="bi bi-compass"></i> Entrée à INGRIDD et devenir</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label">Année d'entrée</label>
+                    <input type="number" name="annee_entree" class="form-control" min="1980" max="2100" value="{{ $v('annee_entree') }}" placeholder="ex. 2018">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Statut à l'entrée</label>
+                    <select name="statut_entree" class="form-select">
+                        <option value="">—</option>
+                        @foreach (\App\Models\Etudiant::STATUTS_ENTREE as $cle => $libelle)
+                            <option value="{{ $cle }}" @selected($v('statut_entree') === $cle)>{{ $libelle }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-md-4"></div>
+                <div class="col-md-4">
+                    <label class="form-label">Situation actuelle</label>
+                    <select name="situation_actuelle" class="form-select">
+                        <option value="">—</option>
+                        @foreach (\App\Models\Etudiant::SITUATIONS as $cle => $libelle)
+                            <option value="{{ $cle }}" @selected($v('situation_actuelle') === $cle)>{{ $libelle }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Employeur / structure</label>
+                    <input type="text" name="employeur_actuel" class="form-control" maxlength="150" value="{{ $v('employeur_actuel') }}">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Situation connue au</label>
+                    <input type="date" name="situation_mise_a_jour_le" class="form-control" value="{{ $d('situation_mise_a_jour_le') }}">
+                    <div class="form-text">Mise à la date du jour si laissée telle quelle après un changement.</div>
                 </div>
             </div>
         </div>

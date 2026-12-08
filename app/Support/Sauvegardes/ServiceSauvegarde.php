@@ -80,6 +80,12 @@ class ServiceSauvegarde
         return rtrim(Storage::disk('documents')->path(''), '/\\');
     }
 
+    /** Dossier des fichiers publics (photos, avatars, logo) : storage/app/public. */
+    public function dossierPublics(): string
+    {
+        return rtrim(Storage::disk('public')->path(''), '/\\');
+    }
+
     public function etat(): EtatOperation
     {
         return new EtatOperation($this->dossier());
@@ -175,6 +181,7 @@ class ServiceSauvegarde
                 $definition['documents'] ? $this->dossierDocuments() : null,
                 $manifeste,
                 fn (string $etape) => $suivi?->etape($etape),
+                $definition['documents'] ? $this->dossierPublics() : null,
             );
         } finally {
             if ($cheminDump !== null) {
@@ -285,7 +292,7 @@ class ServiceSauvegarde
         }
 
         if ($documents) {
-            $necessaire += ArchiveSauvegarde::tailleDossier($this->dossierDocuments());
+            $necessaire += ArchiveSauvegarde::tailleDossier($this->dossierDocuments()) + ArchiveSauvegarde::tailleDossier($this->dossierPublics());
         }
 
         if ($libre < $necessaire) {
@@ -366,7 +373,12 @@ class ServiceSauvegarde
      *
      * @return array<int, string> compte rendu des étapes
      */
-    public function restaurer(string $nom, bool $base, bool $documents, ?EtatOperation $suivi = null): array
+    /**
+     * $securite = false : pas de sauvegarde de sécurité de l'état actuel
+     * (utilisé par la commande ingridd:restaurer quand la base est vide ou
+     * hors d'usage — il n'y a rien à protéger, et l'export échouerait).
+     */
+    public function restaurer(string $nom, bool $base, bool $documents, ?EtatOperation $suivi = null, bool $securite = true): array
     {
         if (! $base && ! $documents) {
             throw new RuntimeException('Choisissez au moins un élément à restaurer (base de données et/ou documents).');
@@ -393,14 +405,26 @@ class ServiceSauvegarde
         $compteRendu[] = 'Sauvegarde vérifiée : '.($verification['base'] ? "{$verification['tables']} tables" : 'pas de base').", {$verification['documents']} document(s).";
 
         $typeSecurite = $base && $documents ? 'complete' : ($base ? 'base' : 'documents');
-        $suivi?->etape('Sauvegarde de sécurité de l\'état actuel...');
-        $securite = $this->creer($typeSecurite, null, 'securite');
-        $compteRendu[] = "Sauvegarde de sécurité de l'état actuel créée : {$securite['fichier']}.";
+        $fichierSecurite = null;
+        if ($securite) {
+            $suivi?->etape('Sauvegarde de sécurité de l\'état actuel...');
+            $fichierSecurite = $this->creer($typeSecurite, null, 'securite')['fichier'];
+            $compteRendu[] = "Sauvegarde de sécurité de l'état actuel créée : {$fichierSecurite}.";
+        }
 
         if ($documents) {
             $suivi?->etape('Restauration des documents...');
             $nombre = ArchiveSauvegarde::restaurerDocuments($chemin, $this->dossierDocuments(), fn (string $etape) => $suivi?->etape($etape));
             $compteRendu[] = "Documents restaurés : {$nombre}.";
+
+            // Photos et logo : seulement si l'archive les contient (les
+            // sauvegardes antérieures au 08/12/2026 ne les ont pas — on ne
+            // vide alors surtout pas le dossier actuel).
+            if (ArchiveSauvegarde::contientPrefixe($chemin, ArchiveSauvegarde::PREFIXE_PUBLICS)) {
+                $suivi?->etape('Restauration des photos et du logo...');
+                $nombre = ArchiveSauvegarde::restaurerDocuments($chemin, $this->dossierPublics(), null, ArchiveSauvegarde::PREFIXE_PUBLICS);
+                $compteRendu[] = "Photos et logo restaurés : {$nombre}.";
+            }
         }
 
         if ($base) {
@@ -411,13 +435,17 @@ class ServiceSauvegarde
             } catch (\Throwable $exception) {
                 throw new RuntimeException(
                     'Échec pendant la restauration de la base : '.$exception->getMessage()
-                    ." — pour revenir à l'état d'avant, restaurez la sauvegarde de sécurité « {$securite['fichier']} ».",
+                    .($fichierSecurite ? " — pour revenir à l'état d'avant, restaurez la sauvegarde de sécurité « {$fichierSecurite} »." : ''),
                     0,
                     $exception
                 );
             }
 
             $compteRendu[] = 'Base de données restaurée.';
+
+            if (($recreees = $this->recreerTablesTechniques()) !== []) {
+                $compteRendu[] = 'Tables techniques recréées : '.implode(', ', $recreees).'.';
+            }
 
             $suivi?->etape('Mise à niveau de la base (migrations)...');
             Artisan::call('migrate', ['--force' => true]);
@@ -432,6 +460,72 @@ class ServiceSauvegarde
         }
 
         return $compteRendu;
+    }
+
+    /**
+     * Les tables techniques (sessions, cache, files d'attente) ne sont jamais
+     * dans les sauvegardes (TABLES_EXCLUES). Une restauration sur une base
+     * neuve ou vidée (perte de la base, nouveau serveur) les laisserait donc
+     * absentes — et les migrations, déjà marquées comme passées, ne les
+     * recréeraient pas : connexion impossible. On les recrée ici, vides, à
+     * l'identique des migrations 0001_01_01_00000*.
+     *
+     * @return array<int, string> tables recréées
+     */
+    public function recreerTablesTechniques(): array
+    {
+        $schema = \Illuminate\Support\Facades\Schema::getFacadeRoot();
+        $definitions = [
+            'sessions' => function ($table) {
+                $table->string('id')->primary();
+                $table->foreignId('user_id')->nullable()->index();
+                $table->string('ip_address', 45)->nullable();
+                $table->text('user_agent')->nullable();
+                $table->longText('payload');
+                $table->integer('last_activity')->index();
+            },
+            'cache' => function ($table) {
+                $table->string('key')->primary();
+                $table->mediumText('value');
+                $table->integer('expiration');
+            },
+            'cache_locks' => function ($table) {
+                $table->string('key')->primary();
+                $table->string('owner');
+                $table->integer('expiration');
+            },
+            'jobs' => function ($table) {
+                $table->id();
+                $table->string('queue')->index();
+                $table->longText('payload');
+                $table->unsignedTinyInteger('attempts');
+                $table->unsignedInteger('reserved_at')->nullable();
+                $table->unsignedInteger('available_at');
+                $table->unsignedInteger('created_at');
+            },
+            'job_batches' => function ($table) {
+                $table->string('id')->primary();
+                $table->string('name');
+                $table->integer('total_jobs');
+                $table->integer('pending_jobs');
+                $table->integer('failed_jobs');
+                $table->longText('failed_job_ids');
+                $table->mediumText('options')->nullable();
+                $table->integer('cancelled_at')->nullable();
+                $table->integer('created_at');
+                $table->integer('finished_at')->nullable();
+            },
+        ];
+
+        $recreees = [];
+        foreach ($definitions as $table => $definition) {
+            if (! $schema->hasTable($table)) {
+                $schema->create($table, $definition);
+                $recreees[] = $table;
+            }
+        }
+
+        return $recreees;
     }
 
     protected function restaurerBase(string $chemin, bool $contientDump): void

@@ -224,11 +224,7 @@
         </table>
     </div>
 
-    @if ($classements->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $classements->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$classements" />
 </div>
 @endsection
 

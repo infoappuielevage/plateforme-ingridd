@@ -1,164 +1,263 @@
 @extends('layouts.gestion')
 
-@section('title', 'PV de soutenance')
+@section('title', 'PV de soutenance — '.$pvSoutenance->nomComplet())
+
+{{--
+    Fiche d'un PV de soutenance — réorganisée le 08/12/2026 pour se repérer
+    au premier coup d'œil (même présentation que la fiche étudiant) :
+    en-tête (identité, niveau, filière, décision), chiffres clés (moyenne,
+    mention, documents, retraits), le mémoire et le jury, puis des onglets
+    Documents / Retrait du diplôme / Retrait de l'attestation de succès.
+    L'onglet ouvert est retenu (adresse #documents, #diplome, #attestation)
+    pour revenir au même endroit après un dépôt de fichier.
+--}}
+
+@push('styles')
+<style>
+    .fiche-pv .avatar-pv {
+        width: 68px; height: 68px; border-radius: 50%; flex-shrink: 0; object-fit: cover;
+        display: flex; align-items: center; justify-content: center;
+        background: rgba(255, 255, 255, .16); border: 2px solid rgba(255, 255, 255, .45);
+        color: #fff; font-size: 1.4rem; font-weight: 700; letter-spacing: .5px;
+    }
+    .fiche-pv .badge-entete { background: rgba(255, 255, 255, .16); color: #fff; font-weight: 500; border: 1px solid rgba(255, 255, 255, .3); }
+    .fiche-pv .infos-entete { color: rgba(255, 255, 255, .85); font-size: .875rem; }
+    .fiche-pv .infos-entete i { opacity: .75; }
+    .fiche-pv .infos-entete a { color: #fff; }
+    .fiche-pv .tuile-chiffre { border: 0; border-radius: .75rem; text-decoration: none; color: inherit; display: block; height: 100%; transition: transform .15s, box-shadow .15s; }
+    a.tuile-chiffre:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(18, 58, 94, .12) !important; }
+    .fiche-pv .tuile-chiffre .valeur { font-size: 1.5rem; font-weight: 700; line-height: 1.1; }
+    .fiche-pv .tuile-chiffre .icone { width: 40px; height: 40px; border-radius: .6rem; display: flex; align-items: center; justify-content: center; font-size: 1.2rem; }
+    .fiche-pv .theme-memoire { border-left: 4px solid var(--ingridd-accent, #f0a04b); background: rgba(var(--bs-primary-rgb), .05); border-radius: .5rem; padding: .9rem 1.1rem; font-size: 1.02rem; }
+    .fiche-pv .jury-item { padding: .6rem .8rem; border-radius: .5rem; background: var(--bs-tertiary-bg); height: 100%; }
+    .fiche-pv .jury-item .etiquette { font-size: .75rem; text-transform: uppercase; letter-spacing: .4px; color: var(--bs-secondary-color); }
+    .fiche-pv .onglets-pv .nav-link { font-weight: 600; }
+    .fiche-pv .min-w-0 { min-width: 0; }
+</style>
+@endpush
 
 @section('content')
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-    <div class="d-flex align-items-center gap-3">
-        @if ($pvSoutenance->photo)
-            <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($pvSoutenance->photo) }}" alt="Photo de {{ $pvSoutenance->nomComplet() }}"
-                 class="rounded-circle" style="width: 56px; height: 56px; object-fit: cover;">
-        @else
-            <div class="rounded-circle bg-secondary-subtle d-flex align-items-center justify-content-center flex-shrink-0" style="width: 56px; height: 56px;">
-                <i class="bi bi-person-fill fs-4 text-secondary"></i>
-            </div>
-        @endif
-        <div>
-            <h1 class="h3 mb-0">{{ $pvSoutenance->nomComplet() }}</h1>
-            <p class="text-muted small mb-0 d-flex align-items-center gap-2">
-                <span class="badge {{ $pvSoutenance->niveauBadgeClasse() }}">{{ $pvSoutenance->niveauLibelle() }}</span>
-                {{ $pvSoutenance->filiere->libelle }} — N° PV {{ $pvSoutenance->numero_pv }}
-            </p>
-        </div>
-    </div>
-    <div class="d-flex gap-2">
-        @if (\App\Support\ResourceAccess::can('pv_soutenances', 'edit'))
-            <a href="{{ route('gestion.pv-soutenances.edit', $pvSoutenance->id) }}" class="btn btn-outline-primary">
-                <i class="bi bi-pencil"></i> Modifier
-            </a>
-        @endif
-        {{-- PDF récapitulant toutes les informations de l'étudiant pour ce
-             PV — demande explicite du client, voir le docblock d'App\Http\
-             Controllers\PvSoutenanceController::telechargerPdf(). --}}
-        <a href="{{ route('gestion.pv-soutenances.pdf', $pvSoutenance->id) }}" class="btn btn-outline-secondary">
-            <i class="bi bi-file-earmark-pdf"></i> Télécharger PDF
-        </a>
-        <a href="{{ route('gestion.pv-soutenances.index') }}" class="btn btn-outline-secondary">
-            <i class="bi bi-arrow-left"></i> Retour
-        </a>
-    </div>
-</div>
-
-<div class="card shadow-sm mb-3">
-    <div class="card-header header-primary d-flex align-items-center gap-2">
-        <i class="bi bi-info-circle"></i> Détails
-    </div>
-    <div class="card-body">
-        <div class="row g-3">
-            <div class="col-md-3">
-                <div class="text-muted small">N° d'ordre du registre</div>
-                <div>{{ $pvSoutenance->numero_ordre_registre }}</div>
-            </div>
-            <div class="col-md-3">
-                <div class="text-muted small">Date de soutenance</div>
-                <div>{{ $pvSoutenance->date_soutenance?->format('d/m/Y') }}</div>
-            </div>
-            <div class="col-md-3">
-                <div class="text-muted small">Date et lieu de naissance</div>
-                <div>{{ $pvSoutenance->date_naissance?->format('d/m/Y') }} — {{ $pvSoutenance->lieu_naissance }}</div>
-            </div>
-            {{-- Contact/nationalité — demande explicite du client. --}}
-            <div class="col-md-3">
-                <div class="text-muted small">Contact de l'étudiant</div>
-                <div>{{ $pvSoutenance->contact_etudiant ?: '—' }}</div>
-            </div>
-            <div class="col-md-3">
-                <div class="text-muted small">Nationalité</div>
-                <div>{{ $pvSoutenance->nationalite ?: '—' }}</div>
-            </div>
-            <div class="col-md-3">
-                <div class="text-muted small">Décision du jury</div>
-                <div>
-                    <span class="badge {{ $pvSoutenance->decision_jury === \App\Models\PvSoutenance::DECISION_ADMIS ? 'text-bg-success' : 'text-bg-danger' }}">
-                        {{ $pvSoutenance->decisionLibelle() }}
-                    </span>
-                </div>
-            </div>
-            <div class="col-md-3">
-                <div class="text-muted small">Moyenne</div>
-                <div>{{ $pvSoutenance->moyenne }}/20</div>
-            </div>
-            <div class="col-md-3">
-                <div class="text-muted small">Mention</div>
-                <div>{{ $pvSoutenance->mentionLibelle() }}</div>
-            </div>
-            <div class="col-md-6">
-                <div class="text-muted small">Président du jury</div>
-                <div>{{ $pvSoutenance->president_jury }}</div>
-            </div>
-            <div class="col-12">
-                <div class="text-muted small">Thème</div>
-                <div>{{ $pvSoutenance->theme }}</div>
-            </div>
-            <div class="col-md-4">
-                <div class="text-muted small">Directeur de mémoire</div>
-                <div>{{ $pvSoutenance->directeur_memoire ?: '—' }}</div>
-            </div>
-            <div class="col-md-4">
-                <div class="text-muted small">Rapporteur</div>
-                <div>{{ $pvSoutenance->rapporteur ?: '—' }}</div>
-            </div>
-            <div class="col-md-4">
-                <div class="text-muted small">Maître de stage</div>
-                <div>{{ $pvSoutenance->maitre_stage ?: '—' }}</div>
-            </div>
-            {{-- Demande explicite du client ("la structure de stage"). --}}
-            <div class="col-md-4">
-                <div class="text-muted small">Structure de stage</div>
-                <div>{{ $pvSoutenance->structure_stage ?: '—' }}</div>
-            </div>
-        </div>
-    </div>
-</div>
-
 @php
     $peutModifier = \App\Support\ResourceAccess::can('pv_soutenances', 'edit');
     $peutSupprimer = \App\Support\ResourceAccess::can('pv_soutenances', 'delete');
+
+    $initiales = \Illuminate\Support\Str::upper(mb_substr(trim((string) $pvSoutenance->prenoms), 0, 1).mb_substr(trim((string) $pvSoutenance->nom), 0, 1));
+    $admis = $pvSoutenance->decision_jury === \App\Models\PvSoutenance::DECISION_ADMIS;
+    $moyenne = (float) $pvSoutenance->moyenne;
+    $couleurMoyenne = $moyenne >= 16 ? 'success' : ($moyenne >= 14 ? 'primary' : ($moyenne >= 10 ? 'warning' : 'danger'));
+    $tousFichiers = $fixes->concat($supplementaires);
+    $deposes = $tousFichiers->whereNotNull('document_id')->count();
+    $total = $tousFichiers->count();
+    $diplomeRetire = $pvSoutenance->estDiplomeRetire();
+    $attestationRetiree = $pvSoutenance->estAttestationSuccesRetiree();
+
+    $infos = collect([
+        ['bi-calendar-event', $pvSoutenance->date_soutenance ? 'Soutenu le '.$pvSoutenance->date_soutenance->format('d/m/Y') : null],
+        ['bi-cake2', $pvSoutenance->date_naissance ? 'Né(e) le '.$pvSoutenance->date_naissance->format('d/m/Y').($pvSoutenance->lieu_naissance ? ' à '.$pvSoutenance->lieu_naissance : '') : null],
+        ['bi-flag', $pvSoutenance->nationalite],
+        ['bi-telephone', $pvSoutenance->contact_etudiant],
+    ])->filter(fn ($info) => filled($info[1]));
+
+    // [onglet ouvert au clic (ou null), icône, couleur, valeur, libellé, détail]
+    $tuiles = [
+        [null, 'bi-123', $couleurMoyenne, number_format($moyenne, 2, ',', ' ').'/20', 'Moyenne', $pvSoutenance->mentionLibelle() ? 'mention '.$pvSoutenance->mentionLibelle() : '—'],
+        [null, $admis ? 'bi-patch-check' : 'bi-x-octagon', $admis ? 'success' : 'danger', $pvSoutenance->decisionLibelle(), 'Décision du jury', $pvSoutenance->date_soutenance?->format('d/m/Y') ?? '—'],
+        ['documents', 'bi-folder2-open', $total > 0 && $deposes === $total ? 'success' : 'warning', $deposes.'/'.$total, 'Documents déposés', $total - $deposes > 0 ? ($total - $deposes).' manquant(s)' : 'complet'],
+        ['diplome', 'bi-mortarboard', $diplomeRetire ? 'success' : 'secondary', $diplomeRetire ? 'Retiré' : 'Non retiré', 'Diplôme', $diplomeRetire ? 'le '.$pvSoutenance->diplome_date_retrait?->format('d/m/Y') : 'à remettre'],
+        ['attestation', 'bi-award', $attestationRetiree ? 'success' : 'secondary', $attestationRetiree ? 'Retirée' : 'Non retirée', 'Attestation de succès', $attestationRetiree ? 'le '.$pvSoutenance->attestation_succes_date_retrait?->format('d/m/Y') : 'à remettre'],
+    ];
+
+    $jury = [
+        ['bi-person-workspace', 'Président du jury', $pvSoutenance->president_jury],
+        ['bi-person-video3', 'Directeur de mémoire', $pvSoutenance->directeur_memoire],
+        ['bi-person-lines-fill', 'Rapporteur', $pvSoutenance->rapporteur],
+        ['bi-person-badge', 'Maître de stage', $pvSoutenance->maitre_stage],
+        ['bi-building', 'Structure de stage', $pvSoutenance->structure_stage],
+    ];
+
+    $erreursDiplome = $errors->has('diplome_retirant') || $errors->has('diplome_nom_retirant') || $errors->has('diplome_date_retrait');
+    $erreursAttestation = $errors->has('attestation_succes_retirant') || $errors->has('attestation_succes_nom_retirant') || $errors->has('attestation_succes_date_retrait');
+    $ongletForce = $erreursDiplome ? 'diplome' : ($erreursAttestation ? 'attestation' : null);
 @endphp
 
-<div class="card shadow-sm mb-3">
-    <div class="card-header header-info d-flex align-items-center gap-2">
-        <i class="bi bi-file-earmark-arrow-up"></i> Documents
+<div class="fiche-pv">
+    {{-- En-tête : qui, quel diplôme, quelle décision. --}}
+    <div class="page-header-hero mb-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+            <div class="d-flex align-items-center gap-3">
+                @if ($pvSoutenance->photo)
+                    <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($pvSoutenance->photo) }}" alt="Photo de {{ $pvSoutenance->nomComplet() }}" class="avatar-pv">
+                @else
+                    <div class="avatar-pv">{{ $initiales }}</div>
+                @endif
+                <div>
+                    <h1 class="h3 mb-1">{{ \Illuminate\Support\Str::upper($pvSoutenance->nom) }} {{ $pvSoutenance->prenoms }}</h1>
+                    <div class="d-flex flex-wrap gap-1 align-items-center">
+                        <span class="badge {{ $pvSoutenance->niveauBadgeClasse() }}">{{ $pvSoutenance->niveauLibelle() }}</span>
+                        <span class="badge badge-entete" title="{{ $pvSoutenance->filiere?->libelle }}"><i class="bi bi-diagram-3"></i> {{ $pvSoutenance->filiere?->libelle }}</span>
+                        <span class="badge badge-entete"><i class="bi bi-hash"></i> PV {{ $pvSoutenance->numero_pv }}</span>
+                        <span class="badge badge-entete"><i class="bi bi-journal-bookmark"></i> Registre n° {{ $pvSoutenance->numero_ordre_registre }}</span>
+                        <span class="badge {{ $admis ? 'text-bg-success' : 'text-bg-danger' }}">{{ $pvSoutenance->decisionLibelle() }}</span>
+                    </div>
+                </div>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                @if ($peutModifier)
+                    <a href="{{ route('gestion.pv-soutenances.edit', $pvSoutenance->id) }}" class="btn btn-primary">
+                        <i class="bi bi-pencil"></i> Modifier
+                    </a>
+                @endif
+                {{-- PDF récapitulatif — voir PvSoutenanceController::telechargerPdf(). --}}
+                <a href="{{ route('gestion.pv-soutenances.pdf', $pvSoutenance->id) }}" class="btn btn-outline-light">
+                    <i class="bi bi-file-earmark-pdf"></i> Télécharger PDF
+                </a>
+                <a href="{{ route('gestion.pv-soutenances.index') }}" class="btn btn-outline-light" title="Retour à la liste">
+                    <i class="bi bi-arrow-left"></i>
+                </a>
+            </div>
+        </div>
+        <div class="infos-entete d-flex flex-wrap gap-3 mt-3 pt-3 border-top" style="border-color: rgba(255,255,255,.2) !important;">
+            @foreach ($infos as [$icone, $texte])
+                <span><i class="bi {{ $icone }}"></i> {{ $texte }}</span>
+            @endforeach
+            @if ($pvSoutenance->sessionSoutenance)
+                <span><i class="bi bi-calendar2-range"></i> <a href="{{ route('gestion.sessions-soutenance.show', $pvSoutenance->sessionSoutenance) }}">{{ $pvSoutenance->sessionSoutenance->libelleAffiche() }}</a></span>
+            @endif
+            @if ($pvSoutenance->etudiant_id && \App\Support\ResourceAccess::can('etudiants', 'view'))
+                <span><i class="bi bi-person-vcard"></i> <a href="{{ route('gestion.etudiants.show', $pvSoutenance->etudiant_id) }}">Voir le dossier de l'étudiant</a></span>
+            @elseif (\App\Support\ResourceAccess::can('etudiants', 'view'))
+                <span><i class="bi bi-person-vcard"></i> Pas encore rattaché à un dossier étudiant</span>
+            @endif
+        </div>
     </div>
-    <div class="table-responsive">
-        <table class="table align-middle mb-0">
-            <thead>
-                <tr>
-                    <th style="width: 40%;">Pièce</th>
-                    <th>Fichier</th>
-                    <th style="width: 220px;">Verrouillage</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach ($fixes as $fichier)
-                    <tr>
-                        <td style="width: 40%;">{{ $fichier->libelle() }}</td>
-                        <td>
-                            @include('gestion.pv-soutenances._case', ['fichier' => $fichier, 'peutModifier' => $peutModifier, 'peutSupprimer' => $peutSupprimer, 'pvSoutenance' => $pvSoutenance])
-                        </td>
-                        <td>
-                            @include('gestion.partials._verrou_document', ['document' => $fichier->document])
-                        </td>
-                    </tr>
-                @endforeach
-            </tbody>
-        </table>
-    </div>
-</div>
 
-{{-- Retrait PHYSIQUE du diplôme — demande explicite du client : pas
-     seulement "retiré ou non", mais QUI est venu le chercher (l'étudiant
-     lui-même, ou une autre personne — avec son nom) et À QUELLE DATE. Voir
-     le docblock d'App\Models\PvSoutenance pour la distinction entre la date
-     de retrait (saisie à la main) et la date d'enregistrement (automatique,
-     "qui/quand dans l'application"). Rattaché au PV lui-même, pas au fichier
-     déposé : uniquement le diplôme est concerné, jamais l'image du registre
-     ni les champs supplémentaires. --}}
-<div class="card shadow-sm mb-3">
-    <div class="card-header header-accent d-flex align-items-center gap-2">
-        <i class="bi bi-person-check"></i> Retrait du diplôme
+    {{-- Chiffres clés : un clic ouvre l'onglet correspondant. --}}
+    <div class="row g-3 mb-3">
+        @foreach ($tuiles as [$onglet, $icone, $couleur, $valeur, $libelle, $detail])
+            <div class="col-6 col-md-4 col-xl">
+                @if ($onglet)
+                    <a href="#{{ $onglet }}" class="card shadow-sm tuile-chiffre" data-ouvrir-onglet="{{ $onglet }}">
+                @else
+                    <div class="card shadow-sm tuile-chiffre">
+                @endif
+                    <div class="card-body d-flex align-items-center gap-3">
+                        <div class="icone bg-{{ $couleur }}-subtle text-{{ $couleur }}-emphasis"><i class="bi {{ $icone }}"></i></div>
+                        <div class="min-w-0">
+                            <div class="valeur text-{{ $couleur }}-emphasis">{{ $valeur }}</div>
+                            <div class="small fw-semibold">{{ $libelle }}</div>
+                            <div class="small text-muted text-truncate">{{ $detail }}</div>
+                        </div>
+                    </div>
+                @if ($onglet)
+                    </a>
+                @else
+                    </div>
+                @endif
+            </div>
+        @endforeach
     </div>
-    <div class="card-body">
+
+    {{-- Le mémoire et le jury. --}}
+    <div class="card shadow-sm mb-3">
+        <div class="card-header header-primary d-flex align-items-center gap-2">
+            <i class="bi bi-journal-text"></i> Mémoire et jury
+        </div>
+        <div class="card-body">
+            <div class="theme-memoire mb-3">
+                <div class="small text-muted mb-1"><i class="bi bi-quote"></i> Thème</div>
+                <div class="fw-semibold">{{ $pvSoutenance->theme }}</div>
+            </div>
+            <div class="row g-2">
+                @foreach ($jury as [$icone, $libelle, $valeur])
+                    <div class="col-sm-6 col-lg">
+                        <div class="jury-item">
+                            <div class="etiquette"><i class="bi {{ $icone }}"></i> {{ $libelle }}</div>
+                            <div class="{{ $valeur ? 'fw-semibold' : 'text-muted' }}">{{ $valeur ?: '—' }}</div>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    </div>
+
+    {{-- Onglets : documents et retraits. --}}
+    <ul class="nav nav-tabs onglets-pv" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#onglet-documents" data-onglet="documents" type="button" role="tab">
+                <i class="bi bi-folder2-open"></i> Documents <span class="badge {{ $total > 0 && $deposes === $total ? 'text-bg-success' : 'text-bg-warning' }} ms-1">{{ $deposes }}/{{ $total }}</span>
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#onglet-diplome" data-onglet="diplome" type="button" role="tab">
+                <i class="bi bi-mortarboard"></i> Retrait du diplôme
+                <i class="bi {{ $diplomeRetire ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted' }} ms-1"></i>
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#onglet-attestation" data-onglet="attestation" type="button" role="tab">
+                <i class="bi bi-award"></i> Retrait de l'attestation de succès
+                <i class="bi {{ $attestationRetiree ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted' }} ms-1"></i>
+            </button>
+        </li>
+    </ul>
+
+    <div class="tab-content card shadow-sm border-top-0 rounded-top-0 mb-3">
+        {{-- Documents : cases fixes, puis champs supplémentaires
+             (Référentiels > Champs supplémentaires) s'il y en a. --}}
+        <div class="tab-pane fade" id="onglet-documents" role="tabpanel">
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th style="width: 40%;">Pièce</th>
+                            <th>Fichier</th>
+                            <th style="width: 220px;">Verrouillage</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($fixes as $fichier)
+                            <tr>
+                                <td>
+                                    <i class="bi {{ $fichier->document_id ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted' }} me-1"></i>
+                                    {{ $fichier->libelle() }}
+                                </td>
+                                <td>
+                                    @include('gestion.pv-soutenances._case', ['fichier' => $fichier, 'peutModifier' => $peutModifier, 'peutSupprimer' => $peutSupprimer, 'pvSoutenance' => $pvSoutenance])
+                                </td>
+                                <td>
+                                    @include('gestion.partials._verrou_document', ['document' => $fichier->document])
+                                </td>
+                            </tr>
+                        @endforeach
+                        @if ($supplementaires->isNotEmpty())
+                            <tr class="table-light">
+                                <td colspan="3" class="small fw-semibold text-muted"><i class="bi bi-file-earmark-plus"></i> Documents supplémentaires</td>
+                            </tr>
+                            @foreach ($supplementaires as $fichier)
+                                <tr>
+                                    <td>
+                                        <i class="bi {{ $fichier->document_id ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted' }} me-1"></i>
+                                        {{ $fichier->libelle() }}
+                                    </td>
+                                    <td>
+                                        @include('gestion.pv-soutenances._case', ['fichier' => $fichier, 'peutModifier' => $peutModifier, 'peutSupprimer' => $peutSupprimer, 'pvSoutenance' => $pvSoutenance])
+                                    </td>
+                                    <td>
+                                        @include('gestion.partials._verrou_document', ['document' => $fichier->document])
+                                    </td>
+                                </tr>
+                            @endforeach
+                        @endif
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        {{-- Retrait PHYSIQUE du diplôme — qui est venu le chercher (l'étudiant
+             ou une autre personne, avec son nom) et à quelle date. Voir le
+             docblock d'App\Models\PvSoutenance. --}}
+        <div class="tab-pane fade" id="onglet-diplome" role="tabpanel">
+            <div class="card-body">
         @if ($pvSoutenance->estDiplomeRetire())
             <div class="row g-3 align-items-start">
                 <div class="col-md-3">
@@ -304,20 +403,13 @@
                 })();
             </script>
         @endif
-    </div>
-</div>
+            </div>
+        </div>
 
-{{-- Retrait PHYSIQUE de l'attestation de succès — EXACT MIROIR de la carte
-     "Retrait du diplôme" ci-dessus (demande explicite du client, "comme pour
-     le diplôme"), mêmes champs/même logique sur ses propres colonnes
-     attestation_succes_* (voir le docblock d'App\Models\PvSoutenance). Les
-     identifiants DOM (select/groupe/collapse) sont suffixés "-attestation"
-     pour ne jamais entrer en conflit avec ceux de la carte "diplôme". --}}
-<div class="card shadow-sm mb-3">
-    <div class="card-header header-accent d-flex align-items-center gap-2">
-        <i class="bi bi-patch-check"></i> Retrait de l'attestation de succès
-    </div>
-    <div class="card-body">
+        {{-- Retrait PHYSIQUE de l'attestation de succès — même principe que
+             le diplôme, sur ses propres colonnes attestation_succes_*. --}}
+        <div class="tab-pane fade" id="onglet-attestation" role="tabpanel">
+            <div class="card-body">
         @if ($pvSoutenance->estAttestationSuccesRetiree())
             <div class="row g-3 align-items-start">
                 <div class="col-md-3">
@@ -454,41 +546,44 @@
                 })();
             </script>
         @endif
+            </div>
+        </div>
     </div>
 </div>
 
-{{-- Champs ajoutés depuis Référentiels > Champs supplémentaires (voir
-     App\Models\ChampSupplementaire) — n'apparaît que si au moins un champ
-     s'applique à ce niveau. --}}
-@if ($supplementaires->isNotEmpty())
-    <div class="card shadow-sm mb-3">
-        <div class="card-header header-success d-flex align-items-center gap-2">
-            <i class="bi bi-file-earmark-plus"></i> Documents supplémentaires
-        </div>
-        <div class="table-responsive">
-            <table class="table align-middle mb-0">
-                <thead>
-                    <tr>
-                        <th style="width: 40%;">Pièce</th>
-                        <th>Fichier</th>
-                        <th style="width: 220px;">Verrouillage</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach ($supplementaires as $fichier)
-                        <tr>
-                            <td style="width: 40%;">{{ $fichier->libelle() }}</td>
-                            <td>
-                                @include('gestion.pv-soutenances._case', ['fichier' => $fichier, 'peutModifier' => $peutModifier, 'peutSupprimer' => $peutSupprimer, 'pvSoutenance' => $pvSoutenance])
-                            </td>
-                            <td>
-                                @include('gestion.partials._verrou_document', ['document' => $fichier->document])
-                            </td>
-                        </tr>
-                    @endforeach
-                </tbody>
-            </table>
-        </div>
-    </div>
-@endif
+<script>
+    // Onglet ouvert : celui qui a une erreur de saisie, sinon celui de
+    // l'adresse (#diplome...), sinon le dernier consulté pour ce PV.
+    (function () {
+        const cle = 'ingridd-onglet-pv-{{ $pvSoutenance->id }}';
+        const valides = ['documents', 'diplome', 'attestation'];
+        let voulu = @json($ongletForce) || location.hash.replace('#', '');
+        if (! valides.includes(voulu)) {
+            try { voulu = sessionStorage.getItem(cle); } catch (e) { voulu = null; }
+        }
+        if (! valides.includes(voulu)) voulu = 'documents';
+
+        function ouvrir(onglet) {
+            const bouton = document.querySelector('.onglets-pv [data-onglet="' + onglet + '"]');
+            if (bouton) bootstrap.Tab.getOrCreateInstance(bouton).show();
+        }
+
+        document.querySelectorAll('.onglets-pv [data-onglet]').forEach(function (bouton) {
+            bouton.addEventListener('shown.bs.tab', function () {
+                try { sessionStorage.setItem(cle, bouton.dataset.onglet); } catch (e) {}
+                history.replaceState(null, '', '#' + bouton.dataset.onglet);
+            });
+        });
+        document.querySelectorAll('[data-ouvrir-onglet]').forEach(function (lien) {
+            lien.addEventListener('click', function (e) {
+                e.preventDefault();
+                ouvrir(lien.dataset.ouvrirOnglet);
+                document.querySelector('.onglets-pv').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+        });
+
+        // Le script Bootstrap est chargé en bas de la page.
+        window.addEventListener('DOMContentLoaded', function () { ouvrir(voulu); });
+    })();
+</script>
 @endsection

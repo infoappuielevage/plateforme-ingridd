@@ -379,7 +379,7 @@ class SauvegardeController extends Controller
     protected function paginer(Request $request, array $toutes): LengthAwarePaginator
     {
         $toutes = collect($toutes);
-        $parPage = 8;
+        $parPage = \App\Support\ParPage::valeur(8);
         $page = LengthAwarePaginator::resolveCurrentPage();
 
         return new LengthAwarePaginator(

@@ -57,7 +57,7 @@ class AssuranceController extends Controller
 
         $this->appliquerTri($assurances, $this->colonnesTriables(), [$triActuel, $directionActuelle]);
 
-        $assurances = $assurances->paginate(10)->withQueryString();
+        $assurances = $assurances->paginate(\App\Support\ParPage::valeur(10))->withQueryString();
 
         return view('gestion.assurances.index', [
             'assurances' => $assurances,

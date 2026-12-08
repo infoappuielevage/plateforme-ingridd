@@ -27,8 +27,9 @@
 <div class="card shadow-sm" style="max-width: 620px;">
     <div class="card-body">
         <p>
-            Téléchargez d'abord le modèle, remplissez une ligne par élément (sans toucher à
-            l'ordre des colonnes), puis renvoyez le fichier complété ci-dessous.
+            Téléchargez d'abord le modèle, remplissez une ligne par élément, puis renvoyez le fichier
+            complété ci-dessous. Vous pouvez aussi envoyer votre propre tableau : les colonnes sont reconnues
+            par leur titre (dans n'importe quel ordre, même avec des colonnes en plus ou un titre au-dessus).
         </p>
         <p class="text-muted small">
             @if ($definition['a_code'])

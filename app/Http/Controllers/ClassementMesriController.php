@@ -59,7 +59,7 @@ class ClassementMesriController extends Controller
 
         $this->appliquerTri($classements, $this->colonnesTriables(), [$triActuel, $directionActuelle]);
 
-        $classements = $classements->paginate(10)->withQueryString();
+        $classements = $classements->paginate(\App\Support\ParPage::valeur(10))->withQueryString();
 
         return view('gestion.classement-mesri.index', [
             'classements' => $classements,

@@ -64,7 +64,7 @@ class ReleveBancaireController extends Controller
         $this->appliquerTri($releves, $this->colonnesTriables(), [$triActuel, $directionActuelle]);
 
         return view('gestion.releves-bancaires.index', [
-            'releves' => $releves->paginate(15)->withQueryString(),
+            'releves' => $releves->paginate(\App\Support\ParPage::valeur(15))->withQueryString(),
             'corbeille' => $corbeille,
             'anneeFiltre' => $anneeFiltre,
             'moisFiltre' => $moisFiltre,

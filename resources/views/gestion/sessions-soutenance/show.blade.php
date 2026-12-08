@@ -185,10 +185,6 @@
         </table>
     </div>
 
-    @if ($pvSoutenances->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $pvSoutenances->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$pvSoutenances" />
 </div>
 @endsection

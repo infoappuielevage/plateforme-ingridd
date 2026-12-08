@@ -108,7 +108,7 @@ class EnseignantController extends Controller
 
         $this->appliquerTri($requete, $this->colonnesTriables(), $triResolu);
 
-        $enseignants = $requete->paginate(8)->withQueryString();
+        $enseignants = $requete->paginate(\App\Support\ParPage::valeur(8))->withQueryString();
 
         return view('gestion.enseignants.index', [
             'enseignants' => $enseignants,
@@ -428,10 +428,57 @@ class EnseignantController extends Controller
         return back()->with('succes', 'Fichier déposé.');
     }
 
+    /**
+     * Ajoute une pièce LIBRE au dossier (07/12/2026, demande du client) :
+     * un libellé saisi + un fichier, pour tout document qui n'a pas de case
+     * prévue (attestation ponctuelle, courrier, arrêté...). Même principe que
+     * les pièces jointes des PV de réunion.
+     */
+    public function ajouterPiece(Request $request, Enseignant $enseignant): RedirectResponse
+    {
+        abort_unless(ResourceAccess::can('enseignants', 'edit'), 403);
+
+        $donnees = $request->validate([
+            'libelle' => ['required', 'string', 'max:150'],
+        ], [
+            'libelle.required' => 'Indiquez le libellé du document (ex. Arrêté de nomination).',
+        ]);
+
+        $piece = new EnseignantFichier([
+            'enseignant_id' => $enseignant->id,
+            'type_piece_enseignant_id' => null,
+            'libelle' => trim($donnees['libelle']),
+        ]);
+
+        $document = $this->creerDocumentDepose($request, $enseignant, $piece, Auth::id());
+
+        $piece->fill([
+            'numero' => (int) EnseignantFichier::query()->where('enseignant_id', $enseignant->id)->max('numero') + 1,
+            'document_id' => $document->id,
+        ])->save();
+
+        AlerteDossierRh::apresModificationDossier($enseignant);
+
+        return back()->with('succes', "Document « {$piece->libelle} » ajouté au dossier.");
+    }
+
     public function supprimerFichier(Enseignant $enseignant, EnseignantFichier $fichier): RedirectResponse
     {
         abort_unless(ResourceAccess::can('enseignants', 'delete'), 403);
         abort_if($fichier->enseignant_id !== $enseignant->id, 404);
+
+        // Pièce libre : retirée entièrement (pas de case vide laissée derrière).
+        if ($fichier->estPieceLibre()) {
+            if ($fichier->document_id) {
+                Document::query()->find($fichier->document_id)?->delete();
+            }
+
+            $libelle = $fichier->libelle;
+            $fichier->delete();
+            AlerteDossierRh::apresModificationDossier($enseignant);
+
+            return back()->with('succes', "Document « {$libelle} » retiré du dossier.");
+        }
 
         if ($fichier->document_id) {
             Document::query()->find($fichier->document_id)?->delete();

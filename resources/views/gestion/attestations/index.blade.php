@@ -249,11 +249,7 @@
         </table>
     </div>
 
-    @if ($attestations->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $attestations->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$attestations" />
 </div>
 @endsection
 

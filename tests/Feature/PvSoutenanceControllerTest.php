@@ -1175,4 +1175,130 @@ class PvSoutenanceControllerTest extends TestCase
             ->post(route('gestion.pv-soutenances.corbeille.force-destroy-groupe'), ['pvSoutenances' => [$pv->id]])
             ->assertForbidden();
     }
+
+    /** Aperçu avant import (08/12/2026) : rien n'est enregistré avant « Confirmer ». */
+    public function test_apercu_puis_confirmation_de_limport(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->admin()->create();
+        Filiere::factory()->create(['code' => 'INFO']);
+
+        $fichier = $this->fichierExcelUploade($this->entetesImport(), [
+            $this->ligneImportValide(),
+            $this->ligneImportValide([0 => 'inconnu', 7 => 'PV-2026-002']),
+        ]);
+
+        $reponse = $this->actingAs($admin)->post(route('gestion.pv-soutenances.import.envoyer'), ['fichier' => $fichier]);
+        $jeton = basename((string) $reponse->headers->get('Location'));
+        $reponse->assertRedirect(route('gestion.pv-soutenances.import.apercu', $jeton));
+        $this->assertSame(0, PvSoutenance::query()->count());
+
+        $this->actingAs($admin)->get(route('gestion.pv-soutenances.import.apercu', $jeton))
+            ->assertOk()
+            ->assertSee('PV-2026-001')
+            ->assertSee('Nouveau PV')
+            ->assertSee('Niveau inconnu')
+            ->assertSee("Confirmer l'import (1 PV)", false);
+        $this->assertSame(0, PvSoutenance::query()->count());
+
+        $this->actingAs($admin)->post(route('gestion.pv-soutenances.import.confirmer', $jeton))
+            ->assertRedirect(route('gestion.pv-soutenances.index'))
+            ->assertSessionHas('resultatImport', fn ($r) => $r['crees'] === 1 && count($r['erreurs']) === 1);
+        $this->assertSame(1, PvSoutenance::query()->count());
+        $this->assertSame(3, PvSoutenance::query()->first()->fichiers()->count());
+
+        // L'aperçu a servi : il n'existe plus.
+        $this->actingAs($admin)->get(route('gestion.pv-soutenances.import.apercu', $jeton))->assertNotFound();
+    }
+
+    public function test_un_apercu_annule_nenregistre_rien(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->admin()->create();
+        Filiere::factory()->create(['code' => 'INFO']);
+
+        $reponse = $this->actingAs($admin)->post(route('gestion.pv-soutenances.import.envoyer'), [
+            'fichier' => $this->fichierExcelUploade($this->entetesImport(), [$this->ligneImportValide()]),
+        ]);
+        $jeton = basename((string) $reponse->headers->get('Location'));
+
+        $this->actingAs($admin)->post(route('gestion.pv-soutenances.import.annuler', $jeton))
+            ->assertRedirect(route('gestion.pv-soutenances.import.formulaire'));
+        $this->assertSame(0, PvSoutenance::query()->count());
+        $this->assertSame([], Storage::disk('local')->files('imports'));
+    }
+
+    public function test_lapercu_detaille_les_modifications_et_les_lignes_deja_a_jour(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->admin()->create();
+        Filiere::factory()->create(['code' => 'INFO']);
+        $this->actingAs($admin)->post(route('gestion.pv-soutenances.import'), [
+            'fichier' => $this->fichierExcelUploade($this->entetesImport(), [$this->ligneImportValide()]),
+        ]);
+
+        // Même fichier : rien ne change.
+        $this->actingAs($admin)->post(route('gestion.pv-soutenances.import'), [
+            'fichier' => $this->fichierExcelUploade($this->entetesImport(), [$this->ligneImportValide()]),
+        ])->assertSessionHas('resultatImport', fn ($r) => $r['inchanges'] === 1 && $r['mis_a_jour'] === 0 && $r['crees'] === 0);
+
+        // Moyenne corrigée : l'aperçu montre l'ancienne et la nouvelle valeur.
+        $reponse = $this->actingAs($admin)->post(route('gestion.pv-soutenances.import.envoyer'), [
+            'fichier' => $this->fichierExcelUploade($this->entetesImport(), [$this->ligneImportValide([11 => '15,25'])]),
+        ]);
+        $this->actingAs($admin)->get((string) $reponse->headers->get('Location'))
+            ->assertOk()
+            ->assertSee('moyenne (14,50 → 15,25)');
+        $this->assertEquals(14.5, PvSoutenance::query()->first()->moyenne);
+    }
+
+    public function test_la_fiche_dun_pv_affiche_le_jury_et_les_onglets(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $pv = PvSoutenance::factory()->create(['president_jury' => 'Pr ZOMBRE N. Prosper', 'theme' => 'Analyse environnementale']);
+
+        $this->actingAs($admin)->get(route('gestion.pv-soutenances.show', $pv))
+            ->assertOk()
+            ->assertSee('Mémoire et jury')
+            ->assertSee('Pr ZOMBRE N. Prosper')
+            ->assertSee('Analyse environnementale')
+            ->assertSee('Retrait du diplôme')
+            ->assertSee("Retrait de l'attestation de succès", false);
+    }
+
+    public function test_le_pdf_dun_pv_se_telecharge(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $pv = PvSoutenance::factory()->create(['numero_pv' => '1921026']);
+        $pv->fichiers()->create(['role' => PvSoutenanceFichier::ROLE_DIPLOME, 'document_id' => null]);
+
+        $reponse = $this->actingAs($admin)->get(route('gestion.pv-soutenances.pdf', $pv))->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $reponse->headers->get('Content-Type'));
+        $this->assertStringStartsWith('%PDF', $reponse->getContent());
+    }
+
+    public function test_les_nouveaux_filtres_de_la_liste(): void
+    {
+        $admin = User::factory()->admin()->create();
+        PvSoutenance::factory()->create([
+            'numero_pv' => 'PV-ADMIS-2025', 'decision_jury' => PvSoutenance::DECISION_ADMIS, 'mention' => PvSoutenance::MENTION_TRES_BIEN,
+            'date_soutenance' => '2025-06-15', 'theme' => 'Gestion des déchets miniers',
+        ]);
+        PvSoutenance::factory()->create([
+            'numero_pv' => 'PV-AJOURNE-2026', 'decision_jury' => PvSoutenance::DECISION_AJOURNE, 'mention' => PvSoutenance::MENTION_PASSABLE,
+            'date_soutenance' => '2026-10-16',
+        ]);
+        $liste = fn (array $filtres) => $this->actingAs($admin)->get(route('gestion.pv-soutenances.index', $filtres))->assertOk();
+
+        $liste(['decision' => 'admis'])->assertSee('PV-ADMIS-2025')->assertDontSee('PV-AJOURNE-2026');
+        $liste(['mention' => 'passable'])->assertSee('PV-AJOURNE-2026')->assertDontSee('PV-ADMIS-2025');
+        $liste(['annee' => 2026])->assertSee('PV-AJOURNE-2026')->assertDontSee('PV-ADMIS-2025');
+        $liste(['du' => '2025-01-01', 'au' => '2025-12-31'])->assertSee('PV-ADMIS-2025')->assertDontSee('PV-AJOURNE-2026');
+        $liste(['recherche' => 'déchets miniers'])->assertSee('PV-ADMIS-2025')->assertDontSee('PV-AJOURNE-2026');
+        $liste(['dossier' => 'non_rattache'])->assertSee('PV-ADMIS-2025')->assertSee('PV-AJOURNE-2026');
+        $liste(['dossier' => 'rattache'])->assertDontSee('PV-ADMIS-2025');
+        // Raccourci « À suivre » et filtre actif retirable.
+        $liste([])->assertSee('Diplômes à remettre')->assertSee('Sans dossier étudiant');
+        $liste(['decision' => 'admis'])->assertSee('Retirer ce filtre');
+    }
 }

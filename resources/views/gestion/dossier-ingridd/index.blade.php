@@ -151,9 +151,9 @@
     @endforelse
 </div>
 
-@if ($pieces->hasPages())
-    <div class="mt-3">
-        {{ $pieces->links('pagination::bootstrap-5') }}
+@if ($pieces->total() > 0)
+    <div class="card shadow-sm mt-3">
+        <x-pied-liste :liste="$pieces" />
     </div>
 @endif
 @endsection

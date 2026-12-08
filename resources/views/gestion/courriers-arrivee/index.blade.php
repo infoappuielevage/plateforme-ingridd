@@ -246,11 +246,7 @@
         </table>
     </div>
 
-    @if ($courriers->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $courriers->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$courriers" />
 </div>
 @endsection
 

@@ -243,11 +243,7 @@
         </table>
     </div>
 
-    @if ($conseils->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $conseils->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$conseils" />
 </div>
 @endsection
 

@@ -1,189 +1,258 @@
 {{--
-    PDF récapitulatif d'un PV de soutenance — demande explicite du client
-    ("pour le PV de soutenance... prepare un fichier qui puissent prendre en
-    compte tout les informations de l'etudiant en pdf"), voir le docblock
-    d'App\Http\Controllers\PvSoutenanceController::telechargerPdf().
+    PDF récapitulatif d'un PV de soutenance (bouton « Télécharger PDF » de
+    la fiche, voir PvSoutenanceController::telechargerPdf()).
 
-    Design SOBRE (demande explicite du client, d'abord "rendre les pdf plus
-    jolie et bien designé", PUIS précisé "pour les couleur je parlais de
-    fichier pdf générer pour dossier etudiant et soutenance" — donc moins de
-    couleur que la première version, qui reprenait 4 teintes de section +
-    5 teintes de badge niveau) — EXACT MIROIR du traitement appliqué à
-    resources/views/gestion/etudiants/pdf-dossier.blade.php : un SEUL accent
-    (--bs-primary #1c4e80 de public/css/style.css), le reste du document en
-    noir/gris. Les badges niveau (5 couleurs) disparaissent — le niveau est
-    déjà écrit en toutes lettres dans le sous-titre, la couleur n'y ajoutait
-    qu'une décoration. Seul le résultat (Admis/Ajourné) garde une couleur,
-    volontairement : c'est une information de statut, pas une décoration, et
-    elle ne mobilise que deux teintes (vert/rouge), en texte seul, sans fond.
+    Revu le 08/12/2026 pour suivre la nouvelle fiche à l'écran et la fiche
+    PDF du dossier étudiant : même sobriété (UN accent bleu #1c4e80 + filet
+    orange du logo, le reste en gris ; seul le résultat Admis/Ajourné garde
+    une couleur, c'est un statut). Ordre de lecture : carte d'identité avec
+    la décision → chiffres clés → informations → mémoire → jury → remise
+    du diplôme et de l'attestation → pièces du dossier. Tient sur une page
+    dans le cas courant.
 
-    Vue AUTONOME (pas de @extends('layouts.gestion')) : rendue par dompdf
-    (barryvdh/laravel-dompdf), pas par un navigateur — CSS volontairement
-    limité au sous-ensemble que dompdf sait interpréter. `counter(pages)`
-    dans le pied de page est une extension propre à dompdf.
+    Vue AUTONOME rendue par dompdf : CSS limité (tables, pas de flex/grid).
+    counter(pages) n'est pas fiable dans dompdf (affichait « Page 1 / 0 ») :
+    le pied n'indique que le numéro de page.
 
-    Variables attendues : $pvSoutenance (avec filiere/sessionSoutenance déjà
-    chargées), $photoBase64 et $logoBase64 (chaînes "data:image/...;base64,..."
-    ou null).
+    Variables : $pvSoutenance (filiere, sessionSoutenance, etudiant,
+    fichiers chargés), $photoBase64 et $logoBase64 (data URI ou null).
 --}}
+@php
+    $pv = $pvSoutenance;
+    $initiales = \Illuminate\Support\Str::upper(mb_substr(trim((string) $pv->prenoms), 0, 1).mb_substr(trim((string) $pv->nom), 0, 1));
+    $admis = $pv->decision_jury === \App\Models\PvSoutenance::DECISION_ADMIS;
+    $fichiers = $pv->fichiers
+        ->sortBy(fn ($f) => $f->role === \App\Models\PvSoutenanceFichier::ROLE_SUPPLEMENTAIRE
+            ? 100 + ($f->champSupplementaire?->ordre ?? 0)
+            : array_search($f->role, array_keys(\App\Models\PvSoutenanceFichier::ROLES_FIXES), true))
+        ->values();
+    $deposes = $fichiers->whereNotNull('document_id')->count();
+    $infos = array_values(array_filter([
+        ['Date de naissance', $pv->date_naissance?->format('d/m/Y')],
+        ['Lieu de naissance', $pv->lieu_naissance],
+        ['Nationalité', $pv->nationalite],
+        ['Contact', $pv->contact_etudiant],
+        ['Date de soutenance', $pv->date_soutenance?->format('d/m/Y')],
+        ['Session de soutenance', $pv->sessionSoutenance?->libelleAffiche()],
+        ["N° d'ordre au registre", $pv->numero_ordre_registre],
+        ['Dossier étudiant', $pv->etudiant ? $pv->etudiant->matricule : null],
+    ], fn ($i) => filled($i[1])));
+    $jury = [
+        ['Président du jury', $pv->president_jury],
+        ['Directeur de mémoire', $pv->directeur_memoire],
+        ['Rapporteur', $pv->rapporteur],
+        ['Maître de stage', $pv->maitre_stage],
+    ];
+    $remises = [
+        ['Diplôme', $pv->estDiplomeRetire(), $pv->diplomeRetirantLibelle(), $pv->diplome_date_retrait, $pv->diplome_contact_retirant],
+        ['Attestation de succès', $pv->estAttestationSuccesRetiree(), $pv->attestationSuccesRetirantLibelle(), $pv->attestation_succes_date_retrait, $pv->attestation_succes_contact_retirant],
+    ];
+@endphp
 <!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
 <style>
-    @page { margin: 95px 36px 60px 36px; }
+    @page { margin: 92px 38px 58px 38px; }
+    body { font-family: "DejaVu Sans", sans-serif; font-size: 10.5px; color: #2b2f36; line-height: 1.35; }
 
-    body { font-family: "DejaVu Sans", sans-serif; font-size: 11px; color: #2b2f36; }
+    header { position: fixed; top: -92px; left: 0; right: 0; height: 74px; }
+    header table { width: 100%; border-collapse: collapse; }
+    header td { padding: 0; vertical-align: middle; }
+    header .logo { height: 38px; }
+    header .etablissement { font-size: 15px; font-weight: 700; color: #1c4e80; letter-spacing: .5px; }
+    header .sous-titre { font-size: 9px; color: #6b7280; }
+    header .type { text-align: right; font-size: 9px; color: #6b7280; text-transform: uppercase; letter-spacing: .8px; }
+    header .type strong { display: block; font-size: 12px; color: #1c4e80; letter-spacing: .3px; }
+    .filet { height: 3px; background-color: #1c4e80; border-bottom: 2px solid #f0a04b; margin-top: 10px; }
 
-    /* ===== Entête / pied de page fixes (répétés sur chaque page, voir @page ci-dessus) ===== */
-    header { position: fixed; top: -95px; left: 0; right: 0; height: 75px; }
-    .bandeau { background-color: #ffffff; border-bottom: 1.5px solid #1c4e80; padding: 14px 0 10px; }
-    .bandeau table { width: 100%; }
-    .bandeau td { border: none; padding: 0; vertical-align: middle; }
-    .bandeau img.logo { height: 34px; }
-    .bandeau .etablissement { font-size: 14px; font-weight: 700; color: #212529; }
-    .bandeau .document-type { font-size: 10px; text-align: right; color: #6b7280; text-transform: uppercase; letter-spacing: .5px; }
-
-    footer { position: fixed; bottom: -60px; left: 0; right: 0; height: 50px; border-top: 1px solid #dde3ea; padding-top: 6px; font-size: 9px; color: #8a94a3; }
+    footer { position: fixed; bottom: -58px; left: 0; right: 0; height: 40px; border-top: 1px solid #dde3ea; padding-top: 6px; font-size: 8.5px; color: #8a94a3; }
     footer table { width: 100%; }
-    footer td { border: none; padding: 0; }
-    .pagination:after { content: "Page " counter(page) " / " counter(pages); }
+    footer td { padding: 0; }
+    .numero-page:after { content: "Page " counter(page); }
 
-    /* ===== Carte d'identité (avec photo) ===== */
-    .carte-identite { background-color: #f8f9fa; border: 1px solid #e4e9f0; border-radius: 4px; padding: 14px 18px; margin-bottom: 18px; }
-    .carte-identite table { width: 100%; }
-    .carte-identite td { border: none; padding: 0; vertical-align: middle; }
-    .photo { width: 64px; height: 64px; object-fit: cover; border: 1px solid #dde3ea; border-radius: 4px; }
-    .carte-identite h1 { font-size: 18px; color: #212529; margin: 0 0 4px; }
-    .carte-identite .sous-titre { color: #6b7280; font-size: 11px; }
+    /* Carte d'identité */
+    .identite { width: 100%; border-collapse: separate; background-color: #1c4e80; border-radius: 8px; margin-bottom: 12px; }
+    .identite td { padding: 14px 16px; vertical-align: middle; color: #ffffff; }
+    .initiales { width: 56px; height: 56px; border-radius: 28px; background-color: #f0a04b; color: #ffffff; font-size: 20px; font-weight: 700; text-align: center; line-height: 56px; }
+    .photo { width: 56px; height: 56px; border-radius: 6px; border: 2px solid #ffffff; }
+    .identite .nom { font-size: 18px; font-weight: 700; }
+    .identite .details { font-size: 10px; color: #d6e4f2; margin-top: 4px; }
+    .etiquette { display: inline-block; background-color: #2f6aa3; color: #ffffff; border-radius: 3px; padding: 2px 7px; font-size: 9.5px; margin-right: 4px; }
+    .decision { text-align: right; }
+    .decision .titre { font-size: 8.5px; text-transform: uppercase; letter-spacing: .6px; color: #d6e4f2; }
+    .decision .valeur { display: inline-block; margin-top: 3px; border-radius: 4px; padding: 3px 10px; font-size: 13px; font-weight: 700; color: #ffffff; }
+    .decision .admis { background-color: #198754; }
+    .decision .ajourne { background-color: #c0392b; }
 
-    /* Résultat uniquement (voir le docblock ci-dessus) : statut, pas décoration — texte seul, sans fond coloré. */
-    .resultat-admis { color: #198754; font-weight: 700; }
-    .resultat-ajourne { color: #c92a2a; font-weight: 700; }
+    /* Chiffres clés */
+    .chiffres { width: 100%; border-collapse: separate; border-spacing: 6px 0; margin: 0 -6px 6px; }
+    .chiffres td { background-color: #f4f7fb; border: 1px solid #e1e8f0; border-radius: 6px; padding: 8px 10px; text-align: center; width: 25%; }
+    .chiffres .valeur { font-size: 16px; font-weight: 700; color: #1c4e80; }
+    .chiffres .libelle { font-size: 9px; color: #6b7280; }
 
-    /* ===== En-têtes de section : texte + simple filet, un seul accent ===== */
-    .section { font-size: 12px; font-weight: 700; color: #212529; text-transform: uppercase; letter-spacing: .3px; padding-bottom: 4px; margin: 18px 0 8px; border-bottom: 1.5px solid #1c4e80; }
+    .section { margin: 16px 0 7px; padding-bottom: 4px; border-bottom: 1.5px solid #1c4e80; font-size: 11px; font-weight: 700; color: #1c4e80; text-transform: uppercase; letter-spacing: .5px; }
+    .section .compte { float: right; font-size: 9px; color: #8a94a3; font-weight: 400; text-transform: none; letter-spacing: 0; }
 
-    table.champs { width: 100%; border-collapse: collapse; }
-    table.champs td { border: none; padding: 4px 9px; vertical-align: top; }
-    table.champs tr:nth-child(even) td { background-color: #fafbfc; }
-    table.champs td.libelle { color: #6b7280; width: 180px; font-weight: 700; }
+    table.infos { width: 100%; border-collapse: collapse; }
+    table.infos td { padding: 5px 8px; border-bottom: 1px solid #eef1f5; width: 25%; vertical-align: top; }
+    table.infos td.libelle { color: #6b7280; font-size: 9.5px; }
+    table.infos td.valeur { font-weight: 700; color: #212529; }
 
-    .pied-section { margin-top: 24px; font-size: 9px; color: #adb5bd; }
+    .theme { background-color: #f4f7fb; border-left: 4px solid #f0a04b; border-radius: 4px; padding: 10px 12px; font-size: 11.5px; font-weight: 700; color: #212529; }
+    .theme .complement { margin-top: 5px; font-size: 9.5px; font-weight: 400; color: #6b7280; }
+
+    table.donnees { width: 100%; border-collapse: collapse; }
+    table.donnees th { background-color: #1c4e80; color: #ffffff; font-size: 9px; text-transform: uppercase; letter-spacing: .4px; text-align: left; padding: 6px 8px; }
+    table.donnees td { padding: 6px 8px; border-bottom: 1px solid #eef1f5; font-size: 10px; vertical-align: top; }
+    table.donnees tr:nth-child(even) td { background-color: #f9fbfd; }
+    .ok { color: #198754; font-weight: 700; }
+    .attente { color: #b7791f; font-weight: 700; }
+    .manque { color: #c0392b; }
+    .discret { color: #8a94a3; font-size: 9px; }
 </style>
 </head>
 <body>
     <header>
-        <div class="bandeau">
-            <table>
-                <tr>
-                    @if ($logoBase64)
-                        <td style="width: 44px;"><img src="{{ $logoBase64 }}" class="logo"></td>
-                    @endif
-                    <td class="etablissement">INGRIDD</td>
-                    <td class="document-type">PV de soutenance</td>
-                </tr>
-            </table>
-        </div>
+        <table>
+            <tr>
+                @if ($logoBase64)
+                    <td style="width: 48px;"><img src="{{ $logoBase64 }}" class="logo"></td>
+                @endif
+                <td>
+                    <div class="etablissement">INGRIDD</div>
+                    <div class="sous-titre">Archives &amp; Documents</div>
+                </td>
+                <td class="type">PV de soutenance<strong>N° {{ $pv->numero_pv }}</strong></td>
+            </tr>
+        </table>
+        <div class="filet"></div>
     </header>
 
     <footer>
         <table>
             <tr>
-                <td>Document généré automatiquement le {{ now()->format('d/m/Y à H:i') }} — plateforme INGRIDD.</td>
-                <td class="pagination" style="width: 90px; text-align: right;"></td>
+                <td>Fiche générée le {{ now()->format('d/m/Y à H:i') }} — plateforme INGRIDD. Document interne.</td>
+                <td class="numero-page" style="width: 70px; text-align: right;"></td>
             </tr>
         </table>
     </footer>
 
-    <div class="carte-identite">
-        <table>
-            <tr>
-                @if ($photoBase64)
-                    <td style="width: 80px;"><img src="{{ $photoBase64 }}" class="photo"></td>
-                @endif
-                <td>
-                    <h1>{{ $pvSoutenance->nomComplet() }}</h1>
-                    <div class="sous-titre">
-                        {{ $pvSoutenance->niveauLibelle() }} — {{ $pvSoutenance->filiere?->libelle }} — N° PV {{ $pvSoutenance->numero_pv }}
-                    </div>
-                </td>
-            </tr>
-        </table>
-    </div>
-
-    <div class="section">Identité de l'étudiant</div>
-    <table class="champs">
-        <tr><td class="libelle">Nom</td><td>{{ $pvSoutenance->nom }}</td></tr>
-        <tr><td class="libelle">Prénoms</td><td>{{ $pvSoutenance->prenoms }}</td></tr>
-        <tr><td class="libelle">Date de naissance</td><td>{{ $pvSoutenance->date_naissance?->format('d/m/Y') ?? '—' }}</td></tr>
-        <tr><td class="libelle">Lieu de naissance</td><td>{{ $pvSoutenance->lieu_naissance ?? '—' }}</td></tr>
-        <tr><td class="libelle">Nationalité</td><td>{{ $pvSoutenance->nationalite ?? '—' }}</td></tr>
-        <tr><td class="libelle">Contact</td><td>{{ $pvSoutenance->contact_etudiant ?? '—' }}</td></tr>
-    </table>
-
-    <div class="section">Soutenance</div>
-    <table class="champs">
-        <tr><td class="libelle">Niveau</td><td>{{ $pvSoutenance->niveauLibelle() }}</td></tr>
-        <tr><td class="libelle">Filière</td><td>{{ $pvSoutenance->filiere?->libelle ?? '—' }}</td></tr>
-        <tr><td class="libelle">Session de soutenance</td><td>{{ $pvSoutenance->sessionSoutenance?->libelle ?? '—' }}</td></tr>
-        <tr><td class="libelle">Date de soutenance</td><td>{{ $pvSoutenance->date_soutenance?->format('d/m/Y') ?? '—' }}</td></tr>
-        <tr><td class="libelle">N° d'ordre (registre)</td><td>{{ $pvSoutenance->numero_ordre_registre ?? '—' }}</td></tr>
-        <tr><td class="libelle">N° PV</td><td>{{ $pvSoutenance->numero_pv }}</td></tr>
-        <tr><td class="libelle">Thème</td><td>{{ $pvSoutenance->theme ?? '—' }}</td></tr>
-        <tr><td class="libelle">Structure de stage</td><td>{{ $pvSoutenance->structure_stage ?? '—' }}</td></tr>
-    </table>
-
-    <div class="section">Jury</div>
-    <table class="champs">
-        <tr><td class="libelle">Président du jury</td><td>{{ $pvSoutenance->president_jury ?? '—' }}</td></tr>
-        <tr><td class="libelle">Directeur de mémoire</td><td>{{ $pvSoutenance->directeur_memoire ?? '—' }}</td></tr>
-        <tr><td class="libelle">Rapporteur</td><td>{{ $pvSoutenance->rapporteur ?? '—' }}</td></tr>
-        <tr><td class="libelle">Maître de stage</td><td>{{ $pvSoutenance->maitre_stage ?? '—' }}</td></tr>
-    </table>
-
-    <div class="section">Résultat</div>
-    <table class="champs">
+    {{-- Identité et décision --}}
+    <table class="identite">
         <tr>
-            <td class="libelle">Décision</td>
+            <td style="width: 56px;">
+                @if ($photoBase64)
+                    <img src="{{ $photoBase64 }}" class="photo">
+                @else
+                    <div class="initiales">{{ $initiales }}</div>
+                @endif
+            </td>
             <td>
-                <span class="{{ $pvSoutenance->decision_jury === \App\Models\PvSoutenance::DECISION_ADMIS ? 'resultat-admis' : 'resultat-ajourne' }}">
-                    {{ $pvSoutenance->decisionLibelle() }}
-                </span>
+                <div class="nom">{{ \Illuminate\Support\Str::upper($pv->nom) }} {{ $pv->prenoms }}</div>
+                <div class="details">
+                    <span class="etiquette">{{ $pv->niveauLibelle() }}</span>
+                    <span class="etiquette">{{ $pv->filiere?->code ?? '—' }}</span>
+                    <span class="etiquette">Registre n° {{ $pv->numero_ordre_registre }}</span>
+                </div>
+                <div class="details">{{ $pv->filiere?->libelle }}</div>
+            </td>
+            <td class="decision" style="width: 130px;">
+                <div class="titre">Décision du jury</div>
+                <div class="valeur {{ $admis ? 'admis' : 'ajourne' }}">{{ $pv->decisionLibelle() }}</div>
             </td>
         </tr>
-        <tr><td class="libelle">Moyenne</td><td>{{ $pvSoutenance->moyenne ?? '—' }}</td></tr>
-        <tr><td class="libelle">Mention</td><td>{{ $pvSoutenance->mention ? $pvSoutenance->mentionLibelle() : '—' }}</td></tr>
     </table>
 
-    <div class="section">Retrait du diplôme</div>
-    <table class="champs">
+    {{-- Chiffres clés --}}
+    <table class="chiffres">
         <tr>
-            <td class="libelle">Statut</td>
-            <td>{{ $pvSoutenance->estDiplomeRetire() ? 'Retiré le '.$pvSoutenance->diplome_date_retrait->format('d/m/Y') : 'Non retiré' }}</td>
+            <td><div class="valeur">{{ $pv->moyenne !== null ? number_format((float) $pv->moyenne, 2, ',', ' ') : '—' }}<span style="font-size: 10px;">/20</span></div><div class="libelle">moyenne</div></td>
+            <td><div class="valeur">{{ $pv->mention ? $pv->mentionLibelle() : '—' }}</div><div class="libelle">mention</div></td>
+            <td><div class="valeur">{{ $pv->date_soutenance?->format('d/m/Y') ?? '—' }}</div><div class="libelle">date de soutenance</div></td>
+            <td><div class="valeur">{{ $deposes }} / {{ $fichiers->count() }}</div><div class="libelle">pièces déposées</div></td>
         </tr>
-        @if ($pvSoutenance->estDiplomeRetire())
-            <tr><td class="libelle">Retiré par</td><td>{{ $pvSoutenance->diplomeRetirantLibelle() }}</td></tr>
-            @if ($pvSoutenance->diplome_contact_retirant)
-                <tr><td class="libelle">Contact</td><td>{{ $pvSoutenance->diplome_contact_retirant }}</td></tr>
-            @endif
-        @endif
     </table>
 
-    <div class="section">Retrait de l'attestation de succès</div>
-    <table class="champs">
+    {{-- Informations --}}
+    <div class="section">Informations</div>
+    <table class="infos">
+        @foreach (array_chunk($infos, 2) as $paire)
+            <tr>
+                @foreach ($paire as [$libelle, $valeur])
+                    <td class="libelle">{{ $libelle }}</td>
+                    <td class="valeur">{{ $valeur }}</td>
+                @endforeach
+                @if (count($paire) === 1)
+                    <td></td><td></td>
+                @endif
+            </tr>
+        @endforeach
+    </table>
+
+    {{-- Mémoire --}}
+    <div class="section">Mémoire</div>
+    <div class="theme">
+        {{ $pv->theme ?: '—' }}
+        @if ($pv->structure_stage)
+            <div class="complement">Structure de stage : <strong>{{ $pv->structure_stage }}</strong></div>
+        @endif
+    </div>
+
+    {{-- Jury --}}
+    <div class="section">Jury</div>
+    <table class="infos">
+        @foreach (array_chunk($jury, 2) as $paire)
+            <tr>
+                @foreach ($paire as [$libelle, $valeur])
+                    <td class="libelle">{{ $libelle }}</td>
+                    <td class="valeur">{!! $valeur ? e($valeur) : '<span class="discret">—</span>' !!}</td>
+                @endforeach
+            </tr>
+        @endforeach
+    </table>
+
+    {{-- Remise du diplôme et de l'attestation --}}
+    <div class="section">Remise des documents</div>
+    <table class="donnees">
         <tr>
-            <td class="libelle">Statut</td>
-            <td>{{ $pvSoutenance->estAttestationSuccesRetiree() ? 'Retirée le '.$pvSoutenance->attestation_succes_date_retrait->format('d/m/Y') : 'Non retirée' }}</td>
+            <th style="width: 28%;">Document</th>
+            <th style="width: 18%;">Statut</th>
+            <th>Retiré par</th>
+            <th style="width: 15%;">Date</th>
+            <th style="width: 17%;">Contact</th>
         </tr>
-        @if ($pvSoutenance->estAttestationSuccesRetiree())
-            <tr><td class="libelle">Retirée par</td><td>{{ $pvSoutenance->attestationSuccesRetirantLibelle() }}</td></tr>
-            @if ($pvSoutenance->attestation_succes_contact_retirant)
-                <tr><td class="libelle">Contact</td><td>{{ $pvSoutenance->attestation_succes_contact_retirant }}</td></tr>
-            @endif
-        @endif
+        @foreach ($remises as [$libelle, $retire, $par, $date, $contact])
+            <tr>
+                <td><strong>{{ $libelle }}</strong></td>
+                <td>{!! $retire ? '<span class="ok">Retiré</span>' : '<span class="attente">À remettre</span>' !!}</td>
+                <td>{{ $retire ? $par : '—' }}</td>
+                <td>{{ $retire ? $date?->format('d/m/Y') : '—' }}</td>
+                <td>{{ $retire && $contact ? $contact : '—' }}</td>
+            </tr>
+        @endforeach
     </table>
 
-    <p class="pied-section">Les pièces jointes (diplôme, image du registre...) ne sont pas incluses dans ce PDF ; elles restent disponibles depuis la fiche du PV sur la plateforme.</p>
+    {{-- Pièces --}}
+    <div class="section">Pièces du dossier <span class="compte">{{ $deposes }} déposée(s) sur {{ $fichiers->count() }}</span></div>
+    @if ($fichiers->isEmpty())
+        <p class="discret">Aucune pièce prévue pour ce PV.</p>
+    @else
+        <table class="donnees">
+            <tr>
+                <th>Pièce</th>
+                <th style="width: 18%;">Statut</th>
+                <th style="width: 34%;">Fichier</th>
+            </tr>
+            @foreach ($fichiers as $fichier)
+                <tr>
+                    <td>{{ $fichier->libelle() }}</td>
+                    <td>{!! $fichier->document_id ? '<span class="ok">Déposée</span>' : '<span class="manque">Manquante</span>' !!}</td>
+                    <td class="discret">{{ $fichier->document?->nom_original ?? '—' }}</td>
+                </tr>
+            @endforeach
+        </table>
+        <p class="discret" style="margin-top: 6px;">Les fichiers eux-mêmes (diplôme, image du registre...) restent consultables depuis la fiche du PV sur la plateforme.</p>
+    @endif
 </body>
 </html>

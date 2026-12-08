@@ -57,7 +57,7 @@ class CertificatSalubriteController extends Controller
 
         $this->appliquerTri($certificats, $this->colonnesTriables(), [$triActuel, $directionActuelle]);
 
-        $certificats = $certificats->paginate(10)->withQueryString();
+        $certificats = $certificats->paginate(\App\Support\ParPage::valeur(10))->withQueryString();
 
         return view('gestion.certificats-salubrite.index', [
             'certificats' => $certificats,

@@ -66,7 +66,7 @@ class ImpotDocumentController extends Controller
         return view('gestion.impots.index', [
             'volet' => $volet,
             'definition' => $definition,
-            'documents' => $documents->paginate(15)->withQueryString(),
+            'documents' => $documents->paginate(\App\Support\ParPage::valeur(15))->withQueryString(),
             'corbeille' => $corbeille,
             'anneeFiltre' => $anneeFiltre,
             'recherche' => $recherche,

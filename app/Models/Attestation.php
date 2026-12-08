@@ -42,6 +42,8 @@ class Attestation extends Model
         'document_id',
         'observation',
         'created_by',
+        // Rattachement au dossier de l'étudiant (suivi des étudiants, 07/12/2026).
+        'etudiant_id',
     ];
 
     protected function casts(): array
@@ -119,5 +121,11 @@ class Attestation extends Model
     public function sousTypeEstSucces(): bool
     {
         return $this->sousTypeDocument && $this->sousTypeDocument->libelle === 'Succès';
+    }
+
+    /** Dossier de l'étudiant (suivi des étudiants, 07/12/2026) — facultatif. */
+    public function etudiant(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Etudiant::class);
     }
 }

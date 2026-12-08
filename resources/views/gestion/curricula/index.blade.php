@@ -266,11 +266,7 @@
         </table>
     </div>
 
-    @if ($programmes->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $programmes->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$programmes" />
 </div>
 @endsection
 

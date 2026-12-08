@@ -52,7 +52,10 @@ class RoleSeeder extends Seeder
             ['name' => 'Administrateur', 'permissions' => $permissionsCompletes]
         );
 
-        Role::query()->updateOrCreate(
+        // Gestionnaire / Consultation : créés s'ils manquent, mais leurs
+        // droits ne sont plus REMIS À ZÉRO à chaque `db:seed` (08/12/2026) —
+        // ce qui écrasait les réglages faits depuis Rôles & permissions.
+        Role::query()->firstOrCreate(
             ['slug' => 'gestionnaire'],
             [
                 'name' => 'Gestionnaire',
@@ -67,7 +70,7 @@ class RoleSeeder extends Seeder
             ]
         );
 
-        Role::query()->updateOrCreate(
+        Role::query()->firstOrCreate(
             ['slug' => 'consultation'],
             ['name' => 'Consultation', 'permissions' => $lectureSeule]
         );

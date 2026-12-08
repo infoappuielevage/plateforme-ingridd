@@ -27,6 +27,8 @@ class PersonnelFichier extends Model
         'personnel_id',
         'numero',
         'type_piece_personnel_id',
+        // Pièce libre (07/12/2026) : nom saisi à l'ajout, sans type de pièce.
+        'libelle',
         'document_id',
     ];
 
@@ -61,6 +63,17 @@ class PersonnelFichier extends Model
     /** Le libellé du type de pièce rattaché (ex. "CNIB") — repli sur le nom du fichier déposé (ou un texte générique) dans le cas résiduel d'un type supprimé définitivement, voir le docblock de la classe. */
     public function libelle(): string
     {
-        return $this->typePiecePersonnel?->libelle ?? ($this->document?->nom_original ?? 'Pièce du dossier');
+        return $this->typePiecePersonnel?->libelle
+            ?? ($this->libelle ?: ($this->document?->nom_original ?? 'Pièce du dossier'));
+    }
+
+    /**
+     * Pièce ajoutée librement par les Ressources humaines (libellé +
+     * fichier) — MIROIR de EnseignantFichier::estPieceLibre(). Toujours
+     * remplie, et supprimée entièrement quand on la retire.
+     */
+    public function estPieceLibre(): bool
+    {
+        return $this->type_piece_personnel_id === null && $this->libelle !== null;
     }
 }

@@ -220,11 +220,7 @@
         </table>
     </div>
 
-    @if ($candidats->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $candidats->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$candidats" />
 </div>
 @endsection
 

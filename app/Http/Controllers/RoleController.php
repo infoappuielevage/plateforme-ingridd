@@ -41,7 +41,7 @@ class RoleController extends Controller
         // paginate(8) plutôt que get() : demande explicite du client (voir
         // le commentaire équivalent dans UserController::index()).
         return view('gestion.roles.index', [
-            'roles' => $requete->paginate(8)->withQueryString(),
+            'roles' => $requete->paginate(\App\Support\ParPage::valeur(8))->withQueryString(),
             'triActuel' => $triResolu[0],
             'directionActuelle' => $triResolu[1],
         ]);

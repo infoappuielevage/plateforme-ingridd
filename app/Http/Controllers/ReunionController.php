@@ -58,7 +58,7 @@ class ReunionController extends Controller
         $anneesAcademiques = AnneeAcademique::query()->orderByDesc('libelle')->get();
         $anneeActifId = $this->ongletAnneeValide($request, $anneesAcademiques);
 
-        $reunions = $this->requeteListe($request, $corbeille, $anneeActifId)->paginate(8)->withQueryString();
+        $reunions = $this->requeteListe($request, $corbeille, $anneeActifId)->paginate(\App\Support\ParPage::valeur(8))->withQueryString();
 
         // [clé, direction] résolus SANS requête (voir ListeTriable) pour que
         // la vue marque la colonne active dans l'en-tête.

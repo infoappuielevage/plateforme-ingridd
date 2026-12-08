@@ -242,4 +242,63 @@ class PersonnelControllerTest extends TestCase
         $this->assertNotNull(User::find($compteExistant->id));
         $this->assertNull(Personnel::withTrashed()->find($personnel->id));
     }
+
+    /** Pièces libres (07/12/2026, demande du client) — MIROIR des tests de EnseignantControllerTest. */
+    public function test_un_administrateur_peut_ajouter_puis_retirer_un_document_libre(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('documents');
+        \App\Models\TypeDocument::factory()->create(['code' => 'DOSSIER_PERSONNEL', 'actif' => true]);
+        $admin = User::factory()->admin()->create();
+        $personnel = Personnel::factory()->create();
+
+        $this->actingAs($admin)
+            ->post(route('gestion.personnel.pieces.store', $personnel->id), [
+                'libelle' => 'Contrat de travail',
+                'fichier' => \Illuminate\Http\UploadedFile::fake()->createWithContent('contrat.pdf', '%PDF-1.4 test'),
+            ])
+            ->assertSessionHasNoErrors();
+
+        $piece = $personnel->fichiers()->where('libelle', 'Contrat de travail')->firstOrFail();
+        $this->assertTrue($piece->estPieceLibre());
+        $this->assertNotNull($piece->document_id);
+
+        $this->actingAs($admin)
+            ->get(route('gestion.personnel.show', $personnel->id))
+            ->assertOk()
+            ->assertSee('Contrat de travail');
+
+        $this->actingAs($admin)
+            ->delete(route('gestion.personnel.fichiers.destroy', ['personnel' => $personnel->id, 'fichier' => $piece->id]))
+            ->assertRedirect();
+
+        $this->assertDatabaseMissing('personnel_fichiers', ['id' => $piece->id]);
+        $this->assertSoftDeleted('documents', ['id' => $piece->document_id]);
+    }
+
+    public function test_un_document_libre_du_personnel_exige_un_libelle(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $personnel = Personnel::factory()->create();
+
+        $this->actingAs($admin)
+            ->post(route('gestion.personnel.pieces.store', $personnel->id), [])
+            ->assertSessionHasErrors('libelle');
+    }
+
+    /**
+     * Correctif du 07/12/2026 : ces notifications pointaient vers la route
+     * "Mon dossier", retirée — route() levait une erreur à l'envoi réel
+     * (Notification::fake() ne l'appelle jamais, d'où ce test sans fake).
+     */
+    public function test_les_notifications_de_dossier_ne_pointent_plus_vers_une_route_retiree(): void
+    {
+        $compte = User::factory()->create();
+        $personnel = Personnel::factory()->create(['user_id' => $compte->id]);
+
+        $valide = (new \App\Notifications\DossierRhValideNotification($personnel))->toArray($compte);
+        $disponible = (new \App\Notifications\DossierPersonnelDisponibleNotification)->toArray($compte);
+
+        $this->assertSame(route('gestion.dashboard'), $valide['url']);
+        $this->assertSame(route('gestion.dashboard'), $disponible['url']);
+    }
 }

@@ -45,9 +45,5 @@
         </table>
     </div>
 
-    @if ($entrees->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $entrees->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$entrees" />
 </div>

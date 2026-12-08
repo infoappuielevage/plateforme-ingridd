@@ -55,7 +55,9 @@ use App\Http\Controllers\SessionDeliberationController;
 use App\Http\Controllers\SessionReleveController;
 use App\Http\Controllers\SessionSoutenanceController;
 use App\Http\Controllers\SortieEtudeController;
+use App\Http\Controllers\StatistiqueEtudiantController;
 use App\Http\Controllers\StatistiqueIngriddController;
+use App\Http\Controllers\SuiviEtudiantController;
 use App\Http\Controllers\SyllabusController;
 use App\Http\Controllers\TypeAutreDocumentController;
 use App\Http\Controllers\TypeContratController;
@@ -278,6 +280,11 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::get('/import', [PvSoutenanceController::class, 'formulaireImport'])->name('import.formulaire');
         Route::get('/import/modele', [PvSoutenanceController::class, 'modeleImport'])->name('import.modele');
         Route::post('/import', [PvSoutenanceController::class, 'import'])->name('import');
+        // Aperçu avant import (08/12/2026) : envoyer → voir ligne par ligne → confirmer ou annuler.
+        Route::post('/import/apercu', [PvSoutenanceController::class, 'apercuImport'])->name('import.envoyer');
+        Route::get('/import/apercu/{jeton}', [PvSoutenanceController::class, 'afficherApercuImport'])->name('import.apercu');
+        Route::post('/import/apercu/{jeton}/confirmer', [PvSoutenanceController::class, 'confirmerImport'])->name('import.confirmer');
+        Route::post('/import/apercu/{jeton}/annuler', [PvSoutenanceController::class, 'annulerImport'])->name('import.annuler');
         // "Vider la corbeille" — MÊME PRINCIPE que documents.corbeille.vider plus haut.
         Route::delete('/corbeille/vider', [PvSoutenanceController::class, 'viderCorbeille'])->name('corbeille.vider');
         // Actions groupées (sélection multiple via cases à cocher, voir
@@ -376,6 +383,11 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
     // écran : un historique d'inscriptions par année académique (niveau +
     // filière changent chaque année) en plus des pièces en liste libre déjà
     // vues sur les réunions.
+    // Statistiques des étudiants (07/12/2026) — voir
+    // App\Http\Controllers\StatistiqueEtudiantController.
+    Route::get('/statistiques-etudiants', [StatistiqueEtudiantController::class, 'index'])->name('statistiques-etudiants.index');
+    Route::get('/statistiques-etudiants/export', [StatistiqueEtudiantController::class, 'export'])->name('statistiques-etudiants.export');
+
     Route::prefix('etudiants')->name('etudiants.')->group(function () {
         Route::get('/', [EtudiantController::class, 'index'])->name('index');
         Route::get('/creer', [EtudiantController::class, 'create'])->name('create');
@@ -389,6 +401,7 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         // déclarées AVANT les routes `{etudiant}` ci-dessous pour que
         // "corbeille-groupee" ne soit jamais pris pour un id d'étudiant.
         Route::post('/corbeille-groupee', [EtudiantController::class, 'mettreCorbeilleGroupee'])->name('corbeille-groupee');
+        Route::post('/actions-groupees', [EtudiantController::class, 'actionGroupee'])->name('actions-groupees');
         Route::post('/corbeille/restaurer-groupe', [EtudiantController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
         Route::post('/corbeille/definitivement-groupe', [EtudiantController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
         // "Vider la corbeille" — même principe que les actions groupées ci-dessus.
@@ -401,6 +414,15 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::get('/import', [EtudiantController::class, 'formulaireImport'])->name('import.formulaire');
         Route::get('/import/modele', [EtudiantController::class, 'modeleImport'])->name('import.modele');
         Route::post('/import', [EtudiantController::class, 'import'])->name('import');
+        // Import du suivi (identité complète, parcours, stages) — 07/12/2026,
+        // voir App\Support\Etudiants\ImportSuivi.
+        Route::get('/import-suivi/modele', [SuiviEtudiantController::class, 'modeleImport'])->name('import-suivi.modele');
+        Route::post('/import-suivi', [SuiviEtudiantController::class, 'import'])->name('import-suivi');
+        // Aperçu avant import (08/12/2026) : envoi → aperçu simulé → confirmer / annuler.
+        Route::post('/import-suivi/apercu', [SuiviEtudiantController::class, 'apercuImport'])->name('import-suivi.envoyer');
+        Route::get('/import-suivi/apercu/{jeton}', [SuiviEtudiantController::class, 'afficherApercu'])->name('import-suivi.apercu');
+        Route::post('/import-suivi/apercu/{jeton}/confirmer', [SuiviEtudiantController::class, 'confirmerImport'])->name('import-suivi.confirmer');
+        Route::post('/import-suivi/apercu/{jeton}/annuler', [SuiviEtudiantController::class, 'annulerImport'])->name('import-suivi.annuler');
         Route::get('/{etudiant}', [EtudiantController::class, 'show'])->name('show');
         // Archive ZIP du dossier complet — demande explicite du client, voir
         // le docblock d'App\Http\Controllers\EtudiantController::telechargerZip().
@@ -419,6 +441,19 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::delete('/{etudiant}/inscriptions/{inscription}', [EtudiantController::class, 'supprimerInscription'])->name('inscriptions.destroy');
         Route::post('/{etudiant}/fichiers/{fichier}', [EtudiantController::class, 'uploaderFichier'])->name('fichiers.store');
         Route::delete('/{etudiant}/fichiers/{fichier}', [EtudiantController::class, 'supprimerFichier'])->name('fichiers.destroy');
+        // Suivi des étudiants (07/12/2026) — parcours, stages, rattachement
+        // des PV/attestations, voir App\Http\Controllers\SuiviEtudiantController.
+        Route::post('/{etudiant}/parcours', [SuiviEtudiantController::class, 'ajouterParcours'])->name('parcours.store');
+        Route::put('/{etudiant}/parcours/{parcours}', [SuiviEtudiantController::class, 'modifierParcours'])->name('parcours.update');
+        Route::delete('/{etudiant}/parcours/{parcours}', [SuiviEtudiantController::class, 'supprimerParcours'])->name('parcours.destroy');
+        Route::post('/{etudiant}/stages', [SuiviEtudiantController::class, 'ajouterStage'])->name('stages.store');
+        Route::put('/{etudiant}/stages/{stage}', [SuiviEtudiantController::class, 'modifierStage'])->name('stages.update');
+        Route::delete('/{etudiant}/stages/{stage}', [SuiviEtudiantController::class, 'supprimerStage'])->name('stages.destroy');
+        Route::post('/{etudiant}/rattacher', [SuiviEtudiantController::class, 'rattacher'])->name('rattacher');
+        Route::post('/{etudiant}/pv/{pv}', [SuiviEtudiantController::class, 'lierPv'])->name('pv.lier');
+        Route::delete('/{etudiant}/pv/{pv}', [SuiviEtudiantController::class, 'delierPv'])->name('pv.delier');
+        Route::post('/{etudiant}/attestations/{attestation}', [SuiviEtudiantController::class, 'lierAttestation'])->name('attestations.lier');
+        Route::delete('/{etudiant}/attestations/{attestation}', [SuiviEtudiantController::class, 'delierAttestation'])->name('attestations.delier');
     });
 
     // Ressources humaines > Personnel — module dédié (demande explicite du
@@ -450,6 +485,8 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::post('/corbeille/definitivement-groupe', [PersonnelController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
         Route::post('/{personnel}/renvoyer-invitation', [PersonnelController::class, 'renvoyerInvitation'])->name('renvoyer-invitation');
         Route::post('/{personnel}/fichiers/{fichier}', [PersonnelController::class, 'uploaderFichier'])->name('fichiers.store');
+        // Pièce libre : libellé + fichier (07/12/2026, demande du client).
+        Route::post('/{personnel}/pieces', [PersonnelController::class, 'ajouterPiece'])->name('pieces.store');
         Route::delete('/{personnel}/fichiers/{fichier}', [PersonnelController::class, 'supprimerFichier'])->name('fichiers.destroy');
         // Validation du dossier (demande explicite du client, "permettre à
         // l'administrateur de valider le dossier d'un agent... si le
@@ -478,6 +515,8 @@ Route::middleware(['web', 'auth'])->prefix('gestion')->name('gestion.')->group(f
         Route::post('/corbeille/restaurer-groupe', [EnseignantController::class, 'restaurerGroupe'])->name('corbeille.restaurer-groupe');
         Route::post('/corbeille/definitivement-groupe', [EnseignantController::class, 'forceDestroyGroupe'])->name('corbeille.force-destroy-groupe');
         Route::post('/{enseignant}/fichiers/{fichier}', [EnseignantController::class, 'uploaderFichier'])->name('fichiers.store');
+        // Pièce libre : libellé + fichier (07/12/2026, demande du client).
+        Route::post('/{enseignant}/pieces', [EnseignantController::class, 'ajouterPiece'])->name('pieces.store');
         Route::delete('/{enseignant}/fichiers/{fichier}', [EnseignantController::class, 'supprimerFichier'])->name('fichiers.destroy');
         // MIROIR du groupe "personnel" ci-dessus — voir EnseignantController::valider().
         Route::post('/{enseignant}/valider', [EnseignantController::class, 'valider'])->name('valider');

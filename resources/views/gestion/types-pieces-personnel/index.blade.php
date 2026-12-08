@@ -175,11 +175,7 @@
         </table>
     </div>
 
-    @if ($types->hasPages())
-        <div class="card-footer bg-transparent">
-            {{ $types->links('pagination::bootstrap-5') }}
-        </div>
-    @endif
+    <x-pied-liste :liste="$types" />
 </div>
 @endsection
 
